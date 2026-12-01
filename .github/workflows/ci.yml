@@ -1,0 +1,61 @@
+name: ci
+
+# Nunca pull_request_target: el repositorio es público y ejecutaría código ajeno con secretos.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    uses: ./.github/workflows/quality.yml
+
+  # En un PR desde un fork no hay secretos ni token OIDC, así que falla. No se omite con `if`: GitHub
+  # cuenta un check omitido como aprobado.
+  package:
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ci
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          python-version: "3.13"
+          enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - run: npm ci --ignore-scripts
+      - run: uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: serverless package
+        env:
+          SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
+          # Rellenos: aquí no se despliega. PACKAGE_BUCKET evita que Serverless escriba en la cuenta.
+          ALARM_EMAIL: ci@example.invalid
+          PACKAGE_BUCKET: package-only
+        run: |
+          npx --no-install serverless package --stage pruebas --package .serverless-pruebas
+          npx --no-install serverless package --stage produccion --package .serverless-produccion
+      # Llega con T043
+      - name: políticas IAM
+        if: hashFiles('tests/unit/test_iam_policies.py') != ''
+        env:
+          IAM_TEMPLATES_DIR: .
+        run: uv run --frozen pytest tests/unit/test_iam_policies.py

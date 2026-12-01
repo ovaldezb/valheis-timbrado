@@ -1,0 +1,10 @@
+{
+  "name": "valheis-timbrado",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "serverless": "4.47.0"
+  }
+}

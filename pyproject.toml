@@ -1,0 +1,58 @@
+[project]
+name = "valheis-timbrado"
+version = "0.1.0"
+description = "Backend de timbrado CFDI"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "aws-lambda-powertools>=3",
+    "pymongo[aws]>=4.10",
+]
+
+[dependency-groups]
+dev = [
+    "boto3",
+    "boto3-stubs[apigateway,cloudformation,lambda,s3,secretsmanager,ssm]",
+    "moto[apigateway,cloudformation,s3,secretsmanager,ssm]>=5",
+    "mypy",
+    "pytest",
+    "pytest-cov",
+    "requests",
+    "ruff",
+    "types-requests",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/valheis_timbrado"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "N", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+strict = true
+packages = ["valheis_timbrado"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not smoke'"
+markers = [
+    "integration: requiere un MongoDB accesible en MONGODB_TEST_URI",
+    "smoke: se ejecuta contra un ambiente desplegado",
+]
+
+[tool.coverage.run]
+source = ["src/valheis_timbrado"]
+
+[tool.coverage.report]
+fail_under = 80

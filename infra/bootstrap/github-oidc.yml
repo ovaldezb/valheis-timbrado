@@ -1,0 +1,1099 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  valheis-timbrado - arranque: proveedor OIDC de GitHub y roles del pipeline. Se despliega una vez por
+  cuenta, en us-east-1, siguiendo docs/runbooks/bootstrap.md.
+
+Parameters:
+  GitHubOrg:
+    Type: String
+    Description: Organización o usuario de GitHub, con las mayúsculas exactas
+    AllowedPattern: "[A-Za-z0-9][A-Za-z0-9-]*"
+  GitHubRepo:
+    Type: String
+    Description: Nombre del repositorio, con las mayúsculas exactas
+    AllowedPattern: "[A-Za-z0-9._-]+"
+  GitHubOrgId:
+    Type: String
+    Description: Id numérico de la organización o usuario (gh api repos/ORG/REPO --jq .owner.id)
+    AllowedPattern: "[0-9]+"
+  GitHubRepoId:
+    Type: String
+    Description: Id numérico del repositorio (gh api repos/ORG/REPO --jq .id)
+    AllowedPattern: "[0-9]+"
+  ExistingOidcProviderArn:
+    Type: String
+    Default: ""
+    Description: >-
+      ARN del proveedor OIDC de GitHub si la cuenta ya tiene uno (solo puede haber uno). Vacío para
+      crearlo.
+    AllowedPattern: "(arn:aws:iam::[0-9]{12}:oidc-provider/token\\.actions\\.githubusercontent\\.com)?"
+
+# El claim sub es el formato inmutable de GitHub (con ids), personalizado con repo, context y ref.
+Conditions:
+  CreateOidcProvider: !Equals [!Ref ExistingOidcProviderArn, ""]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidcProvider
+    # Retain: otros repositorios de la cuenta pueden depender del proveedor
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # CI: solo lectura, para empaquetar en pull requests
+  GhaCiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: valheis-timbrado-gha-ci
+      Description: GitHub Actions - empaquetado en pull requests (solo lectura)
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [CreateOidcProvider, !Ref GitHubOidcProvider, !Ref ExistingOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:environment:ci:ref:*"
+      Policies:
+        - PolicyName: read-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadStacks
+                Effect: Allow
+                Action:
+                  - cloudformation:Describe*
+                  - cloudformation:GetTemplate*
+                Resource:
+                  - !Sub "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/valheis-timbrado-pruebas/*"
+                  - !Sub "arn:aws:cloudformation:us-west-1:${AWS::AccountId}:stack/valheis-timbrado-produccion/*"
+              # ValidateTemplate no admite restricción por recurso
+              - Sid: ValidateTemplate
+                Effect: Allow
+                Action: cloudformation:ValidateTemplate
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: [us-east-1, us-west-1]
+              - Sid: ReadServerlessParameters
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub "arn:aws:ssm:us-east-1:${AWS::AccountId}:parameter/serverless-framework/*"
+                  - !Sub "arn:aws:ssm:us-west-1:${AWS::AccountId}:parameter/serverless-framework/*"
+
+  # pruebas: despliegue
+  GhaDeployPruebasRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: valheis-timbrado-gha-deploy-pruebas
+      Description: GitHub Actions - despliegue a pruebas (us-east-1)
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [CreateOidcProvider, !Ref GitHubOidcProvider, !Ref ExistingOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:environment:pruebas:ref:refs/heads/main"
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Stack
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResource
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:ListStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:TagResource
+                  - cloudformation:UntagResource
+                Resource: !Sub "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/valheis-timbrado-pruebas/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # ValidateTemplate no admite restricción por recurso
+              - Sid: ValidateTemplate
+                Effect: Allow
+                Action: cloudformation:ValidateTemplate
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: CreateDeploymentBucket
+                Effect: Allow
+                Action: s3:CreateBucket
+                Resource: "arn:aws:s3:::serverless-framework-deployments-us-east-1-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: DeploymentBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                  - s3:GetBucketPolicy
+                  - s3:PutBucketPolicy
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:GetEncryptionConfiguration
+                  - s3:PutEncryptionConfiguration
+                  - s3:GetBucketTagging
+                  - s3:PutBucketTagging
+                  - s3:GetBucketVersioning
+                  - s3:PutBucketVersioning
+                Resource: "arn:aws:s3:::serverless-framework-deployments-us-east-1-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+                    aws:ResourceAccount: !Ref AWS::AccountId
+              # DeleteObject: Serverless depura los artefactos de despliegues anteriores
+              - Sid: DeploymentArtifacts
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: "arn:aws:s3:::serverless-framework-deployments-us-east-1-*/serverless/valheis-timbrado/pruebas/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+                    aws:ResourceAccount: !Ref AWS::AccountId
+              - Sid: DeploymentBucketParameter
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:PutParameter
+                Resource: !Sub "arn:aws:ssm:us-east-1:${AWS::AccountId}:parameter/serverless-framework/deployment/s3-bucket"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: PassExecutionRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-cfn-exec-pruebas"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Sid: InvokeMigrate
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:valheis-timbrado-pruebas-migrate"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # API Gateway no admite restringir las API keys por nombre
+              - Sid: ReadSmokeToken
+                Effect: Allow
+                Action: apigateway:GET
+                Resource:
+                  - "arn:aws:apigateway:us-east-1::/apikeys"
+                  - "arn:aws:apigateway:us-east-1::/apikeys/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: SmokeBucket
+                Effect: Allow
+                Action:
+                  - s3:GetBucketObjectLockConfiguration
+                  - s3:ListBucketVersions
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-cfdi-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # Prueba de borrado bajo Object Lock; solo existe en pruebas
+              - Sid: SmokeObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObjectVersion
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-cfdi-${AWS::AccountId}/smoke/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+        # Lecturas que necesita la detección de drift
+        - PolicyName: drift
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Drift
+                Effect: Allow
+                Action:
+                  - cloudformation:DetectStackDrift
+                  - cloudformation:DetectStackResourceDrift
+                  - cloudformation:DescribeStackResourceDrifts
+                Resource: !Sub "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/valheis-timbrado-pruebas/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # DescribeStackDriftDetectionStatus no admite restricción por recurso
+              - Sid: DriftStatus
+                Effect: Allow
+                Action: cloudformation:DescribeStackDriftDetectionStatus
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ReadLambda
+                Effect: Allow
+                Action:
+                  - lambda:Get*
+                  - lambda:List*
+                Resource: !Sub "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ReadApi
+                Effect: Allow
+                Action: apigateway:GET
+                Resource:
+                  - "arn:aws:apigateway:us-east-1::/restapis"
+                  - "arn:aws:apigateway:us-east-1::/restapis/*"
+                  - "arn:aws:apigateway:us-east-1::/usageplans"
+                  - "arn:aws:apigateway:us-east-1::/usageplans/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # Solo el ARN del bucket: no permite leer comprobantes
+              - Sid: ReadBucket
+                Effect: Allow
+                Action: s3:Get*
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-cfdi-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ReadTopic
+                Effect: Allow
+                Action:
+                  - sns:Get*
+                  - sns:List*
+                Resource: !Sub "arn:aws:sns:us-east-1:${AWS::AccountId}:valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ReadAlarms
+                Effect: Allow
+                Action:
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:ListTagsForResource
+                Resource: !Sub "arn:aws:cloudwatch:us-east-1:${AWS::AccountId}:alarm:valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # Metadatos de log groups (DescribeLogGroups no admite prefijo); no permite leer eventos
+              - Sid: ReadLogGroups
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:ListTagsForResource
+                Resource: !Sub "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ReadSecretMetadata
+                Effect: Allow
+                Action: secretsmanager:DescribeSecret
+                Resource: !Sub "arn:aws:secretsmanager:us-east-1:${AWS::AccountId}:secret:valheis-timbrado/pruebas/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # IAM es global: sin condición de región
+              - Sid: ReadRoles
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-pruebas-*"
+
+  # pruebas: tope de permisos de todo rol que crea el pipeline. Aunque un cambio en serverless.yml pida
+  # más, AWS solo concede lo que también está aquí. Ampliarlo exige actualizar este stack.
+  BoundaryPruebasPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: valheis-timbrado-boundary-pruebas
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Logs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !Sub "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/aws/lambda/valheis-timbrado-pruebas-*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          - Sid: Parameters
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource: !Sub "arn:aws:ssm:us-east-1:${AWS::AccountId}:parameter/valheis-timbrado/pruebas/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          - Sid: Secrets
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Sub "arn:aws:secretsmanager:us-east-1:${AWS::AccountId}:secret:valheis-timbrado/pruebas/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          # Comprobantes (spec 002): nunca borrar ni saltar Object Lock
+          - Sid: Cfdi
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+            Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-cfdi-${AWS::AccountId}/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          # Rol de operador: administración de tokens
+          - Sid: OperatorStack
+            Effect: Allow
+            Action: cloudformation:DescribeStacks
+            Resource: !Sub "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/valheis-timbrado-pruebas/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          - Sid: OperatorApiKeys
+            Effect: Allow
+            Action:
+              - apigateway:GET
+              - apigateway:POST
+              - apigateway:PATCH
+              - apigateway:DELETE
+            Resource:
+              - "arn:aws:apigateway:us-east-1::/apikeys"
+              - "arn:aws:apigateway:us-east-1::/apikeys/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          - Sid: OperatorUsagePlanKeys
+            Effect: Allow
+            Action: apigateway:POST
+            Resource: "arn:aws:apigateway:us-east-1::/usageplans/*/keys"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+
+  # pruebas: rol con el que CloudFormation crea los recursos
+  CfnExecPruebasRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: valheis-timbrado-cfn-exec-pruebas
+      Description: CloudFormation - recursos de pruebas (us-east-1)
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: resources
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Código de las Lambdas que sube el pipeline
+              - Sid: ReadArtifacts
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: "arn:aws:s3:::serverless-framework-deployments-us-east-1-*/serverless/valheis-timbrado/pruebas/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+                    aws:ResourceAccount: !Ref AWS::AccountId
+              - Sid: Lambda
+                Effect: Allow
+                Action:
+                  - lambda:CreateFunction
+                  - lambda:DeleteFunction
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:PublishVersion
+                  - lambda:DeleteFunctionConcurrency
+                  - lambda:PutFunctionConcurrency
+                  - lambda:AddPermission
+                  - lambda:RemovePermission
+                  - lambda:TagResource
+                  - lambda:UntagResource
+                  - lambda:Get*
+                  - lambda:List*
+                Resource: !Sub "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # API Gateway no admite prefijo de nombre. Sin /apikeys: los tokens los administra el operador
+              - Sid: ApiGateway
+                Effect: Allow
+                Action:
+                  - apigateway:GET
+                  - apigateway:POST
+                  - apigateway:PUT
+                  - apigateway:PATCH
+                  - apigateway:DELETE
+                Resource:
+                  - "arn:aws:apigateway:us-east-1::/restapis"
+                  - "arn:aws:apigateway:us-east-1::/restapis/*"
+                  - "arn:aws:apigateway:us-east-1::/usageplans"
+                  - "arn:aws:apigateway:us-east-1::/usageplans/*"
+                  - "arn:aws:apigateway:us-east-1::/tags/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: LogGroups
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:DeleteRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                  - logs:ListTagsForResource
+                Resource: !Sub "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/aws/lambda/valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: DescribeLogGroups
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: !Sub "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: Sns
+                Effect: Allow
+                Action:
+                  - sns:CreateTopic
+                  - sns:DeleteTopic
+                  - sns:SetTopicAttributes
+                  - sns:Subscribe
+                  - sns:Unsubscribe
+                  - sns:SetSubscriptionAttributes
+                  - sns:TagResource
+                  - sns:UntagResource
+                  - sns:Get*
+                  - sns:List*
+                Resource: !Sub "arn:aws:sns:us-east-1:${AWS::AccountId}:valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: Alarms
+                Effect: Allow
+                Action:
+                  - cloudwatch:PutMetricAlarm
+                  - cloudwatch:DeleteAlarms
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:TagResource
+                  - cloudwatch:UntagResource
+                  - cloudwatch:ListTagsForResource
+                Resource: !Sub "arn:aws:cloudwatch:us-east-1:${AWS::AccountId}:alarm:valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # Sin GetSecretValue: CloudFormation nunca lee el pepper ni las credenciales del PAC
+              - Sid: Secrets
+                Effect: Allow
+                Action:
+                  - secretsmanager:CreateSecret
+                  - secretsmanager:UpdateSecret
+                  - secretsmanager:DeleteSecret
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:TagResource
+                  - secretsmanager:UntagResource
+                Resource: !Sub "arn:aws:secretsmanager:us-east-1:${AWS::AccountId}:secret:valheis-timbrado/pruebas/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # GetRandomPassword no admite restricción por recurso
+              - Sid: GeneratePepper
+                Effect: Allow
+                Action: secretsmanager:GetRandomPassword
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # Solo el ARN del bucket: no permite leer ni escribir comprobantes, ni borrar el bucket
+              - Sid: CfdiBucket
+                Effect: Allow
+                Action:
+                  - s3:CreateBucket
+                  - s3:PutBucketVersioning
+                  - s3:PutBucketObjectLockConfiguration
+                  - s3:PutEncryptionConfiguration
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:PutBucketOwnershipControls
+                  - s3:PutBucketPolicy
+                  - s3:DeleteBucketPolicy
+                  - s3:PutBucketTagging
+                  - s3:Get*
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-cfdi-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # Solo crea o amplía roles que llevan el tope de permisos del ambiente. IAM es global: sin
+              # condición de región, acotado por nombre. Sin DeleteRolePermissionsBoundary
+              - Sid: RolesWithBoundary
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:PutRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:PutRolePermissionsBoundary
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Ref BoundaryPruebasPolicy
+              - Sid: Roles
+                Effect: Allow
+                Action:
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:UpdateRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:TagRole
+                  - iam:UntagRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-pruebas-*"
+              - Sid: PassFunctionRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: lambda.amazonaws.com
+
+  # produccion: despliegue
+  GhaDeployProduccionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: valheis-timbrado-gha-deploy-produccion
+      Description: GitHub Actions - despliegue a produccion (us-west-1)
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [CreateOidcProvider, !Ref GitHubOidcProvider, !Ref ExistingOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:environment:produccion:ref:refs/tags/v*"
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Stack
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResource
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:ListStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:TagResource
+                  - cloudformation:UntagResource
+                Resource: !Sub "arn:aws:cloudformation:us-west-1:${AWS::AccountId}:stack/valheis-timbrado-produccion/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # ValidateTemplate no admite restricción por recurso
+              - Sid: ValidateTemplate
+                Effect: Allow
+                Action: cloudformation:ValidateTemplate
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: CreateDeploymentBucket
+                Effect: Allow
+                Action: s3:CreateBucket
+                Resource: "arn:aws:s3:::serverless-framework-deployments-us-west-1-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: DeploymentBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                  - s3:GetBucketPolicy
+                  - s3:PutBucketPolicy
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:GetEncryptionConfiguration
+                  - s3:PutEncryptionConfiguration
+                  - s3:GetBucketTagging
+                  - s3:PutBucketTagging
+                  - s3:GetBucketVersioning
+                  - s3:PutBucketVersioning
+                Resource: "arn:aws:s3:::serverless-framework-deployments-us-west-1-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+                    aws:ResourceAccount: !Ref AWS::AccountId
+              # DeleteObject: Serverless depura los artefactos de despliegues anteriores
+              - Sid: DeploymentArtifacts
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: "arn:aws:s3:::serverless-framework-deployments-us-west-1-*/serverless/valheis-timbrado/produccion/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+                    aws:ResourceAccount: !Ref AWS::AccountId
+              - Sid: DeploymentBucketParameter
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:PutParameter
+                Resource: !Sub "arn:aws:ssm:us-west-1:${AWS::AccountId}:parameter/serverless-framework/deployment/s3-bucket"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: PassExecutionRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-cfn-exec-produccion"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Sid: InvokeMigrate
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub "arn:aws:lambda:us-west-1:${AWS::AccountId}:function:valheis-timbrado-produccion-migrate"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # API Gateway no admite restringir las API keys por nombre
+              - Sid: ReadSmokeToken
+                Effect: Allow
+                Action: apigateway:GET
+                Resource:
+                  - "arn:aws:apigateway:us-west-1::/apikeys"
+                  - "arn:aws:apigateway:us-west-1::/apikeys/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: SmokeBucket
+                Effect: Allow
+                Action: s3:GetBucketObjectLockConfiguration
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-produccion-cfdi-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+        # Lecturas que necesita la detección de drift
+        - PolicyName: drift
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Drift
+                Effect: Allow
+                Action:
+                  - cloudformation:DetectStackDrift
+                  - cloudformation:DetectStackResourceDrift
+                  - cloudformation:DescribeStackResourceDrifts
+                Resource: !Sub "arn:aws:cloudformation:us-west-1:${AWS::AccountId}:stack/valheis-timbrado-produccion/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # DescribeStackDriftDetectionStatus no admite restricción por recurso
+              - Sid: DriftStatus
+                Effect: Allow
+                Action: cloudformation:DescribeStackDriftDetectionStatus
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ReadLambda
+                Effect: Allow
+                Action:
+                  - lambda:Get*
+                  - lambda:List*
+                Resource: !Sub "arn:aws:lambda:us-west-1:${AWS::AccountId}:function:valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ReadApi
+                Effect: Allow
+                Action: apigateway:GET
+                Resource:
+                  - "arn:aws:apigateway:us-west-1::/restapis"
+                  - "arn:aws:apigateway:us-west-1::/restapis/*"
+                  - "arn:aws:apigateway:us-west-1::/usageplans"
+                  - "arn:aws:apigateway:us-west-1::/usageplans/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # Solo el ARN del bucket: no permite leer comprobantes
+              - Sid: ReadBucket
+                Effect: Allow
+                Action: s3:Get*
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-produccion-cfdi-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ReadTopic
+                Effect: Allow
+                Action:
+                  - sns:Get*
+                  - sns:List*
+                Resource: !Sub "arn:aws:sns:us-west-1:${AWS::AccountId}:valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ReadAlarms
+                Effect: Allow
+                Action:
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:ListTagsForResource
+                Resource: !Sub "arn:aws:cloudwatch:us-west-1:${AWS::AccountId}:alarm:valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # Metadatos de log groups (DescribeLogGroups no admite prefijo); no permite leer eventos
+              - Sid: ReadLogGroups
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:ListTagsForResource
+                Resource: !Sub "arn:aws:logs:us-west-1:${AWS::AccountId}:log-group:*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ReadSecretMetadata
+                Effect: Allow
+                Action: secretsmanager:DescribeSecret
+                Resource: !Sub "arn:aws:secretsmanager:us-west-1:${AWS::AccountId}:secret:valheis-timbrado/produccion/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # IAM es global: sin condición de región
+              - Sid: ReadRoles
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-produccion-*"
+
+  # produccion: tope de permisos de todo rol que crea el pipeline. Aunque un cambio en serverless.yml pida
+  # más, AWS solo concede lo que también está aquí. Ampliarlo exige actualizar este stack.
+  BoundaryProduccionPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: valheis-timbrado-boundary-produccion
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Logs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !Sub "arn:aws:logs:us-west-1:${AWS::AccountId}:log-group:/aws/lambda/valheis-timbrado-produccion-*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-west-1
+          - Sid: Parameters
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource: !Sub "arn:aws:ssm:us-west-1:${AWS::AccountId}:parameter/valheis-timbrado/produccion/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-west-1
+          - Sid: Secrets
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Sub "arn:aws:secretsmanager:us-west-1:${AWS::AccountId}:secret:valheis-timbrado/produccion/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-west-1
+          # Comprobantes (spec 002): nunca borrar ni saltar Object Lock
+          - Sid: Cfdi
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+            Resource: !Sub "arn:aws:s3:::valheis-timbrado-produccion-cfdi-${AWS::AccountId}/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-west-1
+          # Rol de operador: administración de tokens
+          - Sid: OperatorStack
+            Effect: Allow
+            Action: cloudformation:DescribeStacks
+            Resource: !Sub "arn:aws:cloudformation:us-west-1:${AWS::AccountId}:stack/valheis-timbrado-produccion/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-west-1
+          - Sid: OperatorApiKeys
+            Effect: Allow
+            Action:
+              - apigateway:GET
+              - apigateway:POST
+              - apigateway:PATCH
+              - apigateway:DELETE
+            Resource:
+              - "arn:aws:apigateway:us-west-1::/apikeys"
+              - "arn:aws:apigateway:us-west-1::/apikeys/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-west-1
+          - Sid: OperatorUsagePlanKeys
+            Effect: Allow
+            Action: apigateway:POST
+            Resource: "arn:aws:apigateway:us-west-1::/usageplans/*/keys"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-west-1
+
+  # produccion: rol con el que CloudFormation crea los recursos
+  CfnExecProduccionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: valheis-timbrado-cfn-exec-produccion
+      Description: CloudFormation - recursos de produccion (us-west-1)
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: resources
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Código de las Lambdas que sube el pipeline
+              - Sid: ReadArtifacts
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: "arn:aws:s3:::serverless-framework-deployments-us-west-1-*/serverless/valheis-timbrado/produccion/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+                    aws:ResourceAccount: !Ref AWS::AccountId
+              - Sid: Lambda
+                Effect: Allow
+                Action:
+                  - lambda:CreateFunction
+                  - lambda:DeleteFunction
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:PublishVersion
+                  - lambda:DeleteFunctionConcurrency
+                  - lambda:PutFunctionConcurrency
+                  - lambda:AddPermission
+                  - lambda:RemovePermission
+                  - lambda:TagResource
+                  - lambda:UntagResource
+                  - lambda:Get*
+                  - lambda:List*
+                Resource: !Sub "arn:aws:lambda:us-west-1:${AWS::AccountId}:function:valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # API Gateway no admite prefijo de nombre. Sin /apikeys: los tokens los administra el operador
+              - Sid: ApiGateway
+                Effect: Allow
+                Action:
+                  - apigateway:GET
+                  - apigateway:POST
+                  - apigateway:PUT
+                  - apigateway:PATCH
+                  - apigateway:DELETE
+                Resource:
+                  - "arn:aws:apigateway:us-west-1::/restapis"
+                  - "arn:aws:apigateway:us-west-1::/restapis/*"
+                  - "arn:aws:apigateway:us-west-1::/usageplans"
+                  - "arn:aws:apigateway:us-west-1::/usageplans/*"
+                  - "arn:aws:apigateway:us-west-1::/tags/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: LogGroups
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:DeleteRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                  - logs:ListTagsForResource
+                Resource: !Sub "arn:aws:logs:us-west-1:${AWS::AccountId}:log-group:/aws/lambda/valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: DescribeLogGroups
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: !Sub "arn:aws:logs:us-west-1:${AWS::AccountId}:log-group:*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: Sns
+                Effect: Allow
+                Action:
+                  - sns:CreateTopic
+                  - sns:DeleteTopic
+                  - sns:SetTopicAttributes
+                  - sns:Subscribe
+                  - sns:Unsubscribe
+                  - sns:SetSubscriptionAttributes
+                  - sns:TagResource
+                  - sns:UntagResource
+                  - sns:Get*
+                  - sns:List*
+                Resource: !Sub "arn:aws:sns:us-west-1:${AWS::AccountId}:valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: Alarms
+                Effect: Allow
+                Action:
+                  - cloudwatch:PutMetricAlarm
+                  - cloudwatch:DeleteAlarms
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:TagResource
+                  - cloudwatch:UntagResource
+                  - cloudwatch:ListTagsForResource
+                Resource: !Sub "arn:aws:cloudwatch:us-west-1:${AWS::AccountId}:alarm:valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # Sin GetSecretValue: CloudFormation nunca lee el pepper ni las credenciales del PAC
+              - Sid: Secrets
+                Effect: Allow
+                Action:
+                  - secretsmanager:CreateSecret
+                  - secretsmanager:UpdateSecret
+                  - secretsmanager:DeleteSecret
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:TagResource
+                  - secretsmanager:UntagResource
+                Resource: !Sub "arn:aws:secretsmanager:us-west-1:${AWS::AccountId}:secret:valheis-timbrado/produccion/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # GetRandomPassword no admite restricción por recurso
+              - Sid: GeneratePepper
+                Effect: Allow
+                Action: secretsmanager:GetRandomPassword
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # Solo el ARN del bucket: no permite leer ni escribir comprobantes, ni borrar el bucket
+              - Sid: CfdiBucket
+                Effect: Allow
+                Action:
+                  - s3:CreateBucket
+                  - s3:PutBucketVersioning
+                  - s3:PutBucketObjectLockConfiguration
+                  - s3:PutEncryptionConfiguration
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:PutBucketOwnershipControls
+                  - s3:PutBucketPolicy
+                  - s3:DeleteBucketPolicy
+                  - s3:PutBucketTagging
+                  - s3:Get*
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-produccion-cfdi-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # Solo crea o amplía roles que llevan el tope de permisos del ambiente. IAM es global: sin
+              # condición de región, acotado por nombre. Sin DeleteRolePermissionsBoundary
+              - Sid: RolesWithBoundary
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:PutRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:PutRolePermissionsBoundary
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Ref BoundaryProduccionPolicy
+              - Sid: Roles
+                Effect: Allow
+                Action:
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:UpdateRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:TagRole
+                  - iam:UntagRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-produccion-*"
+              - Sid: PassFunctionRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: lambda.amazonaws.com
+
+Outputs:
+  GhaCiRoleArn:
+    Description: AWS_ROLE_ARN del environment ci
+    Value: !GetAtt GhaCiRole.Arn
+  GhaDeployPruebasRoleArn:
+    Description: AWS_ROLE_ARN del environment pruebas
+    Value: !GetAtt GhaDeployPruebasRole.Arn
+  GhaDeployProduccionRoleArn:
+    Description: AWS_ROLE_ARN del environment produccion
+    Value: !GetAtt GhaDeployProduccionRole.Arn
+  CfnExecPruebasRoleArn:
+    Description: Rol de CloudFormation de pruebas
+    Value: !GetAtt CfnExecPruebasRole.Arn
+  CfnExecProduccionRoleArn:
+    Description: Rol de CloudFormation de produccion
+    Value: !GetAtt CfnExecProduccionRole.Arn

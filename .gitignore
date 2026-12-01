@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Pruebas, tipos y lint
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Generado por `uv export` al empaquetar; la fuente es uv.lock
+/requirements.txt
+
+# Serverless y Node
+.serverless/
+.serverless-*/
+node_modules/
+*.log
+
+# Secretos y configuración local
+.env
+.env.*
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.idea/
+.vscode/
+
+# Datos de clientes y documentos comerciales (no se versionan)
+/clientes/
+/docs/cotizacion-*

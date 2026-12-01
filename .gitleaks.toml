@@ -1,0 +1,23 @@
+title = "valheis-timbrado"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "mongodb-uri-credentials"
+description = "URI de MongoDB con usuario y contraseña"
+regex = '''mongodb(\+srv)?://[^/\s:@]+:[^/\s@]+@'''
+keywords = ["mongodb"]
+
+[[rules]]
+id = "valheis-timbrado-tenant-token"
+description = "Token de tenant en texto plano"
+regex = '''vht_[0-9A-Za-z]{43}'''
+keywords = ["vht_"]
+
+[allowlist]
+description = "Archivos de bloqueo generados"
+paths = [
+    '''(^|/)uv\.lock$''',
+    '''(^|/)package-lock\.json$''',
+]

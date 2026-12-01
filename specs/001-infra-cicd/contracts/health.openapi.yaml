@@ -1,0 +1,94 @@
+openapi: 3.0.3
+info:
+  title: valheis-timbrado — Health
+  version: 1.0.0
+  description: >
+    Endpoint de salud por ambiente. Lo usan las pruebas de humo del pipeline
+    y los operadores. Requiere API key y pasa por el autorizador.
+servers:
+  - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/pruebas
+    description: Pruebas
+    variables:
+      apiId: { default: example }
+  - url: https://{apiId}.execute-api.us-west-1.amazonaws.com/produccion
+    description: Producción
+    variables:
+      apiId: { default: example }
+security:
+  - ApiKeyAuth: []
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Estado del ambiente, versión desplegada y conectividad con la base de datos
+      parameters:
+        - in: header
+          name: x-correlation-id
+          required: false
+          schema: { type: string, maxLength: 64 }
+          description: Si no se envía, se usa el request id de API Gateway.
+      responses:
+        "200":
+          description: Ambiente sano. `not_configured` solo se ve al invocar la función directamente, porque sin base de datos el autorizador responde 503
+          headers:
+            x-correlation-id: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+              examples:
+                ok:
+                  value:
+                    status: ok
+                    environment: pruebas
+                    region: us-east-1
+                    version: main-1a2b3c4
+                    commit: 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b
+                    database: connected
+                    checked_at: "2026-11-27T18:00:00Z"
+        "503":
+          description: La base de datos no responde. El cuerpo es Health si la autorización estaba en caché; si no, es Error (falla del autorizador)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/Health" }
+                  - { $ref: "#/components/schemas/Error" }
+        "401":
+          description: Falta el header x-api-key (API Gateway responde sin invocar el autorizador)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: API key no registrada en este ambiente (incluye las de otro ambiente), con formato inválido, revocado o de un tenant inactivo (Deny del autorizador)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Límite excedido (5 rps o 1,000 por día)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, environment, region, version, commit, database, checked_at]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        environment: { type: string, enum: [pruebas, produccion] }
+        region: { type: string, enum: [us-east-1, us-west-1] }
+        version: { type: string, description: "vX.Y.Z en producción o main-<sha7> en pruebas" }
+        commit: { type: string, pattern: "^[0-9a-f]{40}$" }
+        database: { type: string, enum: [connected, unavailable, not_configured] }
+        checked_at: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }

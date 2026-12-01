@@ -1,0 +1,107 @@
+service: valheis-timbrado
+frameworkVersion: "4"
+
+# Solo existen dos stages. Sin `stages.default`, cualquier otro falla al resolver ${param:region}.
+stages:
+  pruebas:
+    params:
+      region: us-east-1
+      logRetentionDays: 30
+      objectLockMode: GOVERNANCE
+      objectLockYears: 5
+      swMode: test
+      alarmEmail: ${env:ALARM_EMAIL}
+  produccion:
+    params:
+      region: us-west-1
+      logRetentionDays: 365
+      objectLockMode: COMPLIANCE
+      objectLockYears: 5
+      swMode: production
+      alarmEmail: ${env:ALARM_EMAIL}
+
+provider:
+  name: aws
+  runtime: python3.13
+  architecture: x86_64
+  region: ${param:region}
+  memorySize: 256
+  timeout: 10
+  logRetentionInDays: ${param:logRetentionDays}
+  # Al empaquetar sin desplegar se define PACKAGE_BUCKET: evita que Serverless busque o cree el bucket
+  # de despliegue en la cuenta. Un despliegue real no la define.
+  deploymentBucket: ${env:PACKAGE_BUCKET, null}
+  iam:
+    deploymentRole: arn:aws:iam::${aws:accountId}:role/valheis-timbrado-cfn-exec-${sls:stage}
+  stackTags:
+    Service: ${self:service}
+    Stage: ${sls:stage}
+  environment:
+    STAGE: ${sls:stage}
+    APP_VERSION: ${env:APP_VERSION, 'main-0000000'}
+    APP_COMMIT: ${env:APP_COMMIT, '0000000000000000000000000000000000000000'}
+    PYTHONPATH: /var/task/src:/var/runtime
+  apiGateway:
+    apiKeySourceType: HEADER
+    # Sin apiKeys: los tokens los emite el CLI (tools/tokens.py), cada uno con su propia cuota.
+    usagePlan:
+      quota:
+        limit: 1000
+        period: DAY
+      throttle:
+        rateLimit: 5
+        burstLimit: 5
+
+custom:
+  # Empaquetado de Python integrado en Serverless v4 (no requiere plugin)
+  pythonRequirements:
+    installer: uv
+    fileName: requirements.txt
+    dockerizePip: false
+    slim: true
+
+package:
+  patterns:
+    - "!**"
+    - src/**
+    - "!src/**/__pycache__/**"
+
+functions:
+  health:
+    handler: src/valheis_timbrado/handlers/health.handler
+    role: LambdaRole
+    events:
+      - http:
+          method: get
+          path: /v1/health
+          private: true
+
+resources:
+  Resources:
+    LambdaRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-lambda
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: logs
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-*:*
+  Outputs:
+    UsagePlanId:
+      Value: !Ref ApiGatewayUsagePlan
+    LambdaRoleArn:
+      Value: !GetAtt LambdaRole.Arn
