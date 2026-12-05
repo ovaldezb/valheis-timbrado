@@ -4,10 +4,14 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
+from botocore.exceptions import ClientError
+from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
 
 from valheis_timbrado.config import get_settings
+from valheis_timbrado.handlers import health
 from valheis_timbrado.handlers.health import handler
 
 EventFactory = Callable[..., dict[str, Any]]
@@ -31,6 +35,14 @@ def clear_cache() -> Iterator[None]:
     get_settings.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def get_database(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Por defecto, la base de datos aún no está configurada."""
+    mock = MagicMock(name="get_database", return_value=None)
+    monkeypatch.setattr(health, "get_database", mock)
+    return mock
+
+
 def test_reports_environment(apigw_event: EventFactory, lambda_context: SimpleNamespace) -> None:
     response = handler(apigw_event(), lambda_context)
 
@@ -47,9 +59,76 @@ def test_reports_environment(apigw_event: EventFactory, lambda_context: SimpleNa
 def test_database_not_configured(
     apigw_event: EventFactory, lambda_context: SimpleNamespace
 ) -> None:
-    body = json.loads(handler(apigw_event(), lambda_context)["body"])
+    response = handler(apigw_event(), lambda_context)
 
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["status"] == "ok"
     assert body["database"] == "not_configured"
+
+
+def test_database_connected(
+    get_database: MagicMock, apigw_event: EventFactory, lambda_context: SimpleNamespace
+) -> None:
+    database = MagicMock()
+    get_database.return_value = database
+
+    response = handler(apigw_event(), lambda_context)
+
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["status"] == "ok"
+    assert body["database"] == "connected"
+    database.command.assert_called_once_with("ping")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ServerSelectionTimeoutError("detalle-interno"),
+        OperationFailure("detalle-interno"),
+    ],
+)
+def test_database_unavailable_when_ping_fails(
+    get_database: MagicMock,
+    apigw_event: EventFactory,
+    lambda_context: SimpleNamespace,
+    error: Exception,
+) -> None:
+    database = MagicMock()
+    database.command.side_effect = error
+    get_database.return_value = database
+
+    response = handler(apigw_event(), lambda_context)
+
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert set(body) == HEALTH_KEYS
+    assert body["status"] == "degraded"
+    assert body["database"] == "unavailable"
+    assert "detalle-interno" not in response["body"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("detalle-interno"),
+        ClientError({"Error": {"Code": "AccessDenied", "Message": "detalle-interno"}}, "x"),
+    ],
+)
+def test_database_unavailable_when_connection_fails(
+    get_database: MagicMock,
+    apigw_event: EventFactory,
+    lambda_context: SimpleNamespace,
+    error: Exception,
+) -> None:
+    get_database.side_effect = error
+
+    response = handler(apigw_event(), lambda_context)
+
+    assert response["statusCode"] == 503
+    assert json.loads(response["body"])["database"] == "unavailable"
+    assert "detalle-interno" not in response["body"]
 
 
 def test_reports_production(

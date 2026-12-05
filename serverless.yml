@@ -75,6 +75,11 @@ functions:
           method: get
           path: /v1/health
           private: true
+  # Sin eventos: solo la invoca el pipeline o un operador
+  migrate:
+    handler: src/valheis_timbrado/handlers/migrate.handler
+    role: LambdaRole
+    timeout: 60
 
 resources:
   Resources:
@@ -100,6 +105,13 @@ resources:
                     - logs:CreateLogStream
                     - logs:PutLogEvents
                   Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-*:*
+          - PolicyName: mongodb-uri
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
   Outputs:
     UsagePlanId:
       Value: !Ref ApiGatewayUsagePlan
