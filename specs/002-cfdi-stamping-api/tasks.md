@@ -32,7 +32,7 @@
 ## Phase 5: HTTP y despliegue
 - [X] T012 `internal/handler/cfdi` y `cmd/cfdi`; función `cfdi` en `serverless.yml` (permisos de S3 y
   SW, alarmas de errores y de `bitacora_write_failed`).
-- [ ] T013 Runbook y quickstart; decisiones en `docs/decisiones.md`.
+- [X] T013 Runbook y quickstart; decisiones en `docs/decisiones.md`.
 
 ## Phase 6: Validación en pruebas (administrador)
 - [ ] T014 Timbrar los cuatro tipos con el emisor de prueba `EKU9003173C9` (SC-006) y verificar R2
