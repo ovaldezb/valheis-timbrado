@@ -66,7 +66,7 @@ Pruebas primero en cada fase (Principio VI). `[P]` = paralelizable.
   `authorizer: aws_iam`), rol `valheis-timbrado-<stage>-admin` (logs, SSM de la URI, secretos de
   pepper y SW, `cloudformation:DescribeStacks` del stack, API keys y usage plan), alarma de
   errores, filtro de métricas `audit_write_failed`.
-- [ ] T021 Usuario de base de datos de la Lambda de administración en `docs/runbooks/atlas.md`;
+- [X] T021 Usuario de base de datos de la Lambda de administración en `docs/runbooks/atlas.md`;
   sección de administración en `docs/runbooks/bootstrap.md` (llamadas firmadas con
   `curl --aws-sigv4`) y `quickstart.md`.
 
