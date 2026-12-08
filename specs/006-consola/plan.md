@@ -17,7 +17,7 @@ navegador ──SRP + TOTP──▶ Cognito user pool ──id token──▶ id
 | Control de acceso | `internal/handler/admin/access.go` | `Access.Authorize` (operador o consola), `ConsoleFromEnv`, CORS por origen exacto |
 | Infra | `serverless.yml` | Cognito (user pool, cliente, identity pool, roles), rol `-console`, política de recurso, CORS, gateway responses, S3 + CloudFront + headers |
 | Permisos del pipeline | `infra/bootstrap/github-oidc.yml` | CfnExec: Cognito, CloudFront, bucket web, `PassRole` del rol de consola; deploy: publicar e invalidar; boundary: usuarios de Cognito para el operador |
-| App | `web/` | Angular 22: standalone, signals, Signal Forms, zoneless, Vitest, angular-eslint |
+| App | `web/` | Angular 22 (standalone, signals, Signal Forms, zoneless) + Tailwind 4 + daisyUI 5 (tema `cisco`) + Remix Icon; Vitest, angular-eslint |
 | Configuración | `scripts/console-config.sh` | outputs del stack → `config.json` |
 | Despliegue | `.github/workflows/deploy.yml` | build, publicar con cache-control, invalidar, humo |
 

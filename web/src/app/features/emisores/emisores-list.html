@@ -1,104 +1,161 @@
-<h1>Emisores</h1>
-<section class="card" aria-labelledby="lista">
-  <h2 id="lista">Emisores registrados</h2>
-  <table>
-    <caption class="visually-hidden">
-      Emisores
-    </caption>
-    <thead>
-      <tr>
-        <th scope="col">RFC</th>
-        <th scope="col">Nombre</th>
-        <th scope="col">Puede timbrar</th>
-        <th scope="col">Estado</th>
-      </tr>
-    </thead>
-    <tbody>
-      @for (e of pager.items(); track e.rfc) {
-        <tr>
-          <td>
-            <a [routerLink]="['/emisores', e.rfc]">{{ e.rfc }}</a>
-          </td>
-          <td>{{ e.nombre }}</td>
-          <td>{{ listos(e) }}</td>
-          <td>
-            <span class="pill" [class.pill-off]="!e.active">{{
-              e.active ? 'Activo' : 'Inactivo'
-            }}</span>
-          </td>
-        </tr>
-      } @empty {
-        @if (!pager.loading()) {
+<header class="mb-8 motion-safe:animate-entrada">
+  <h1 class="page-title">
+    <i class="ri-file-list-3-line text-primary" aria-hidden="true"></i> Emisores
+  </h1>
+  <p class="mt-1 text-base-content/75">RFC, CSD, series, folios y plantillas de concepto.</p>
+</header>
+<section
+  class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+  aria-labelledby="lista"
+>
+  <div class="card-body">
+    <h2 class="section-title" id="lista">
+      <i class="ri-list-check-3 text-primary" aria-hidden="true"></i> Emisores registrados
+    </h2>
+    <div class="table-box">
+      <table class="table">
+        <caption class="sr-only">
+          Emisores
+        </caption>
+        <thead>
           <tr>
-            <td colspan="4" class="muted">No hay emisores.</td>
+            <th scope="col">RFC</th>
+            <th scope="col">Nombre</th>
+            <th scope="col">Puede timbrar</th>
+            <th scope="col">Estado</th>
           </tr>
-        }
-      }
-    </tbody>
-  </table>
-  <app-problem [problem]="pager.problem()" />
-  @if (pager.loading()) {
-    <p aria-live="polite">Cargando…</p>
-  }
-  @if (pager.hasMore()) {
-    <button type="button" class="btn btn-secondary" (click)="pager.more()">Cargar más</button>
-  }
+        </thead>
+        <tbody>
+          @for (e of pager.items(); track e.rfc) {
+            <tr>
+              <td>
+                <a
+                  class="link font-mono font-medium link-primary link-hover"
+                  [routerLink]="['/emisores', e.rfc]"
+                  >{{ e.rfc }}</a
+                >
+              </td>
+              <td>{{ e.nombre }}</td>
+              <td>{{ listos(e) }}</td>
+              <td>
+                <span
+                  class="badge badge-sm"
+                  [class.badge-neutral]="!e.active"
+                  [class.badge-success]="!!e.active"
+                  >{{ e.active ? 'Activo' : 'Inactivo' }}</span
+                >
+              </td>
+            </tr>
+          } @empty {
+            @if (!pager.loading()) {
+              <tr>
+                <td colspan="4" class="text-base-content/75">No hay emisores.</td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+    <app-problem [problem]="pager.problem()" />
+    @if (pager.loading()) {
+      <div class="space-y-2" aria-live="polite">
+        <span class="sr-only">Cargando…</span>
+        <div class="skeleton h-8 w-full"></div>
+        <div class="skeleton h-8 w-full"></div>
+      </div>
+    }
+    @if (pager.hasMore()) {
+      <button type="button" class="btn btn-outline btn-primary btn-sm" (click)="pager.more()">
+        Cargar más
+      </button>
+    }
+  </div>
 </section>
 
-<section class="card" aria-labelledby="nuevo">
-  <h2 id="nuevo">Nuevo emisor</h2>
-  <form [formRoot]="nuevo" novalidate class="form-grid">
-    <div>
-      <label for="e-rfc">RFC</label>
-      <input id="e-rfc" autocapitalize="characters" [formField]="nuevo.rfc" />
-      @if (nuevo.rfc().touched() && nuevo.rfc().invalid()) {
-        <p class="field-error">{{ nuevo.rfc().errors()[0]?.message }}</p>
-      }
-    </div>
-    <div>
-      <label for="e-nombre"
-        >Nombre o razón social (como en la constancia, sin régimen societario)</label
-      >
-      <input id="e-nombre" [formField]="nuevo.nombre" />
-      @if (nuevo.nombre().touched() && nuevo.nombre().invalid()) {
-        <p class="field-error">{{ nuevo.nombre().errors()[0]?.message }}</p>
-      }
-    </div>
-    <div>
-      <label for="e-regimen">Régimen fiscal</label>
-      <input id="e-regimen" inputmode="numeric" [formField]="nuevo.regimen_fiscal" />
-      @if (nuevo.regimen_fiscal().touched() && nuevo.regimen_fiscal().invalid()) {
-        <p class="field-error">{{ nuevo.regimen_fiscal().errors()[0]?.message }}</p>
-      }
-    </div>
-    <div>
-      <label for="e-cp">Código postal del domicilio fiscal</label>
-      <input id="e-cp" inputmode="numeric" [formField]="nuevo.codigo_postal" />
-      @if (nuevo.codigo_postal().touched() && nuevo.codigo_postal().invalid()) {
-        <p class="field-error">{{ nuevo.codigo_postal().errors()[0]?.message }}</p>
-      }
-    </div>
-    <div>
-      <label for="e-rp">Registro patronal (nómina, opcional)</label>
-      <input id="e-rp" [formField]="nuevo.registro_patronal" />
-    </div>
-    <fieldset class="span-2">
-      <legend>Serie por tipo de documento (vacío = no lo emite)</legend>
-      <div class="form-grid">
-        @for (t of tipos; track t.clave) {
-          <div>
-            <label [for]="'e-serie-' + t.clave">{{ t.nombre }}</label>
-            <input [id]="'e-serie-' + t.clave" [formField]="nuevo.series[t.clave]" />
-            @if (nuevo.series[t.clave]().invalid()) {
-              <p class="field-error">{{ nuevo.series[t.clave]().errors()[0]?.message }}</p>
-            }
-          </div>
+<section
+  class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+  aria-labelledby="nuevo"
+>
+  <div class="card-body">
+    <h2 class="section-title" id="nuevo">
+      <i class="ri-add-circle-line text-primary" aria-hidden="true"></i> Nuevo emisor
+    </h2>
+    <form [formRoot]="nuevo" novalidate class="grid gap-4 md:grid-cols-2">
+      <div>
+        <label class="field-label" for="e-rfc">RFC</label>
+        <input
+          class="input w-full"
+          id="e-rfc"
+          autocapitalize="characters"
+          [formField]="nuevo.rfc"
+        />
+        @if (nuevo.rfc().touched() && nuevo.rfc().invalid()) {
+          <p class="field-error">{{ nuevo.rfc().errors()[0]?.message }}</p>
         }
       </div>
-    </fieldset>
-    <app-problem class="span-2" [problem]="createProblem()" />
-    <div>
-      <button type="submit" class="btn btn-primary" [disabled]="nuevo().submitting()">Crear</button>
-    </div>
-  </form>
+      <div>
+        <label class="field-label" for="e-nombre"
+          >Nombre o razón social (como en la constancia, sin régimen societario)</label
+        >
+        <input class="input w-full" id="e-nombre" [formField]="nuevo.nombre" />
+        @if (nuevo.nombre().touched() && nuevo.nombre().invalid()) {
+          <p class="field-error">{{ nuevo.nombre().errors()[0]?.message }}</p>
+        }
+      </div>
+      <div>
+        <label class="field-label" for="e-regimen">Régimen fiscal</label>
+        <input
+          class="input w-full"
+          id="e-regimen"
+          inputmode="numeric"
+          [formField]="nuevo.regimen_fiscal"
+        />
+        @if (nuevo.regimen_fiscal().touched() && nuevo.regimen_fiscal().invalid()) {
+          <p class="field-error">{{ nuevo.regimen_fiscal().errors()[0]?.message }}</p>
+        }
+      </div>
+      <div>
+        <label class="field-label" for="e-cp">Código postal del domicilio fiscal</label>
+        <input
+          class="input w-full"
+          id="e-cp"
+          inputmode="numeric"
+          [formField]="nuevo.codigo_postal"
+        />
+        @if (nuevo.codigo_postal().touched() && nuevo.codigo_postal().invalid()) {
+          <p class="field-error">{{ nuevo.codigo_postal().errors()[0]?.message }}</p>
+        }
+      </div>
+      <div>
+        <label class="field-label" for="e-rp">Registro patronal (nómina, opcional)</label>
+        <input class="input w-full" id="e-rp" [formField]="nuevo.registro_patronal" />
+      </div>
+      <fieldset class="fieldset rounded-box border border-base-300 p-4 md:col-span-2">
+        <legend class="fieldset-legend px-1 text-secondary">
+          Serie por tipo de documento (vacío = no lo emite)
+        </legend>
+        <div class="grid gap-4 md:grid-cols-2">
+          @for (t of tipos; track t.clave) {
+            <div>
+              <label [for]="'e-serie-' + t.clave">{{ t.nombre }}</label>
+              <input
+                class="input w-full"
+                [id]="'e-serie-' + t.clave"
+                [formField]="nuevo.series[t.clave]"
+              />
+              @if (nuevo.series[t.clave]().invalid()) {
+                <p class="field-error">{{ nuevo.series[t.clave]().errors()[0]?.message }}</p>
+              }
+            </div>
+          }
+        </div>
+      </fieldset>
+      <app-problem class="md:col-span-2" [problem]="createProblem()" />
+      <div>
+        <button type="submit" class="btn btn-primary" [disabled]="nuevo().submitting()">
+          Crear
+        </button>
+      </div>
+    </form>
+  </div>
 </section>

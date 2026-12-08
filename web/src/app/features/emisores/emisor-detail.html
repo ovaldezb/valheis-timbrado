@@ -1,417 +1,566 @@
-<p><a routerLink="/emisores">← Emisores</a></p>
-<h1>
-  Emisor <code>{{ rfc() }}</code>
+<nav class="breadcrumbs mb-2 text-sm" aria-label="Ruta">
+  <ul>
+    <li>
+      <a routerLink="/emisores" class="link link-hover"
+        ><i class="ri-file-list-3-line" aria-hidden="true"></i> Emisores</a
+      >
+    </li>
+    <li aria-current="page">
+      <code>{{ rfc() }}</code>
+    </li>
+  </ul>
+</nav>
+<h1 class="page-title mb-6 motion-safe:animate-entrada">
+  <i class="ri-file-list-3-line text-primary" aria-hidden="true"></i>
+  Emisor <code class="text-primary">{{ rfc() }}</code>
 </h1>
 <app-problem [problem]="loadProblem()" />
 <div aria-live="polite">
   <app-problem [problem]="problem()" />
   @if (notice(); as n) {
-    <div class="alert alert-ok" role="status">{{ n }}</div>
+    <div class="alert alert-success mb-4 motion-safe:animate-aparece" role="status">
+      <i class="ri-checkbox-circle-line text-xl" aria-hidden="true"></i><span>{{ n }}</span>
+    </div>
   }
 </div>
 
 @if (value(); as e) {
-  <section class="card" aria-labelledby="completitud">
-    <h2 id="completitud">¿Qué puede timbrar?</h2>
-    @for (a of e.advertencias ?? []; track a) {
-      <div class="alert alert-warn">{{ motivo(a) }}</div>
-    }
-    <table>
-      <caption class="visually-hidden">
-        Completitud por tipo de documento
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Documento</th>
-          <th scope="col">Estado</th>
-          <th scope="col">Qué falta</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (t of tipos; track t.clave) {
-          @let c = e.completitud[t.clave];
-          <tr>
-            <td>{{ t.nombre }}</td>
-            <td>
-              <span class="pill" [class.pill-off]="!c?.completo">{{
-                c?.completo ? 'Listo' : 'Incompleto'
-              }}</span>
-            </td>
-            <td>
-              @for (m of c?.motivos ?? []; track m; let last = $last) {
-                {{ motivo(m) }}{{ last ? '' : ', ' }}
-              }
-            </td>
-          </tr>
-        }
-      </tbody>
-    </table>
+  <section
+    class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+    aria-labelledby="completitud"
+  >
+    <div class="card-body">
+      <h2 class="section-title" id="completitud">
+        <i class="ri-checkbox-multiple-line text-primary" aria-hidden="true"></i> ¿Qué puede
+        timbrar?
+      </h2>
+      @for (a of e.advertencias ?? []; track a) {
+        <div class="alert alert-warning mb-2">
+          <i class="ri-alarm-warning-line text-xl" aria-hidden="true"></i>{{ motivo(a) }}
+        </div>
+      }
+      <div class="table-box">
+        <table class="table">
+          <caption class="sr-only">
+            Completitud por tipo de documento
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Documento</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Qué falta</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (t of tipos; track t.clave) {
+              @let c = e.completitud[t.clave];
+              <tr>
+                <td>{{ t.nombre }}</td>
+                <td>
+                  <span
+                    class="badge badge-sm"
+                    [class.badge-neutral]="!c?.completo"
+                    [class.badge-success]="!!c?.completo"
+                    >{{ c?.completo ? 'Listo' : 'Incompleto' }}</span
+                  >
+                </td>
+                <td>
+                  @for (m of c?.motivos ?? []; track m; let last = $last) {
+                    {{ motivo(m) }}{{ last ? '' : ', ' }}
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
-  <section class="card" aria-labelledby="datos">
-    <h2 id="datos">Datos fiscales y series</h2>
-    <p class="muted small">Persona {{ e.persona }} · versión {{ e.version }}</p>
-    <form [formRoot]="datos" novalidate class="form-grid">
-      <div>
-        <label for="d-nombre">Nombre o razón social</label>
-        <input id="d-nombre" [formField]="datos.nombre" />
-        @if (datos.nombre().touched() && datos.nombre().invalid()) {
-          <p class="field-error">{{ datos.nombre().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label for="d-regimen">Régimen fiscal</label>
-        <input id="d-regimen" inputmode="numeric" [formField]="datos.regimen_fiscal" />
-        @if (datos.regimen_fiscal().invalid()) {
-          <p class="field-error">{{ datos.regimen_fiscal().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label for="d-cp">Código postal</label>
-        <input id="d-cp" inputmode="numeric" [formField]="datos.codigo_postal" />
-        @if (datos.codigo_postal().invalid()) {
-          <p class="field-error">{{ datos.codigo_postal().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label for="d-rp">Registro patronal</label>
-        <input id="d-rp" [formField]="datos.registro_patronal" />
-      </div>
-      <fieldset class="span-2">
-        <legend>Serie por tipo de documento (vacío = no lo emite)</legend>
-        <div class="form-grid">
-          @for (t of tipos; track t.clave) {
-            <div>
-              <label [for]="'d-serie-' + t.clave">{{ t.nombre }}</label>
-              <input [id]="'d-serie-' + t.clave" [formField]="datos.series[t.clave]" />
-              @if (datos.series[t.clave]().invalid()) {
-                <p class="field-error">{{ datos.series[t.clave]().errors()[0]?.message }}</p>
-              }
-            </div>
+  <section
+    class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+    aria-labelledby="datos"
+  >
+    <div class="card-body">
+      <h2 class="section-title" id="datos">
+        <i class="ri-bank-card-line text-primary" aria-hidden="true"></i> Datos fiscales y series
+      </h2>
+      <p class="text-xs text-base-content/70">Persona {{ e.persona }} · versión {{ e.version }}</p>
+      <form [formRoot]="datos" novalidate class="grid gap-4 md:grid-cols-2">
+        <div>
+          <label class="field-label" for="d-nombre">Nombre o razón social</label>
+          <input class="input w-full" id="d-nombre" [formField]="datos.nombre" />
+          @if (datos.nombre().touched() && datos.nombre().invalid()) {
+            <p class="field-error">{{ datos.nombre().errors()[0]?.message }}</p>
           }
         </div>
-      </fieldset>
-      <div class="span-2 checkbox">
-        <input id="d-active" type="checkbox" [formField]="datos.active" />
-        <label for="d-active">Activo</label>
-      </div>
-      <div><button type="submit" class="btn btn-primary" [disabled]="busy()">Guardar</button></div>
-    </form>
-  </section>
-
-  <section class="card" aria-labelledby="csd">
-    <h2 id="csd">Certificados de sello digital (CSD)</h2>
-    <table>
-      <caption class="visually-hidden">
-        Certificados
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Número</th>
-          <th scope="col">Vigencia</th>
-          <th scope="col">Estado</th>
-          <th scope="col"><span class="visually-hidden">Acciones</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        @if (csd.hasValue()) {
-          @for (c of csd.value().items; track c.numero) {
-            <tr>
-              <td>
-                <code>{{ c.numero }}</code>
-              </td>
-              <td>
-                {{ c.valido_desde | date: 'mediumDate' }} –
-                {{ c.valido_hasta | date: 'mediumDate' }}
-              </td>
-              <td>
-                <span class="pill" [class.pill-off]="c.activo === false">{{
-                  c.activo === false ? 'Inactivo' : 'Activo'
-                }}</span>
-              </td>
-              <td>
-                @if (c.activo !== false) {
-                  @if (confirmDisable() === c.numero) {
-                    <span>¿Desactivar? No se podrá timbrar con él.</span>
-                    <button
-                      type="button"
-                      class="btn btn-danger"
-                      (click)="disableCsd(c.numero)"
-                      [disabled]="busy()"
-                    >
-                      Sí, desactivar
-                    </button>
-                    <button type="button" class="btn btn-link" (click)="confirmDisable.set(null)">
-                      Cancelar
-                    </button>
-                  } @else {
-                    <button
-                      type="button"
-                      class="btn btn-secondary"
-                      (click)="confirmDisable.set(c.numero)"
-                    >
-                      Desactivar
-                    </button>
-                  }
+        <div>
+          <label class="field-label" for="d-regimen">Régimen fiscal</label>
+          <input
+            class="input w-full"
+            id="d-regimen"
+            inputmode="numeric"
+            [formField]="datos.regimen_fiscal"
+          />
+          @if (datos.regimen_fiscal().invalid()) {
+            <p class="field-error">{{ datos.regimen_fiscal().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="d-cp">Código postal</label>
+          <input
+            class="input w-full"
+            id="d-cp"
+            inputmode="numeric"
+            [formField]="datos.codigo_postal"
+          />
+          @if (datos.codigo_postal().invalid()) {
+            <p class="field-error">{{ datos.codigo_postal().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="d-rp">Registro patronal</label>
+          <input class="input w-full" id="d-rp" [formField]="datos.registro_patronal" />
+        </div>
+        <fieldset class="fieldset rounded-box border border-base-300 p-4 md:col-span-2">
+          <legend class="fieldset-legend px-1 text-secondary">
+            Serie por tipo de documento (vacío = no lo emite)
+          </legend>
+          <div class="grid gap-4 md:grid-cols-2">
+            @for (t of tipos; track t.clave) {
+              <div>
+                <label [for]="'d-serie-' + t.clave">{{ t.nombre }}</label>
+                <input
+                  class="input w-full"
+                  [id]="'d-serie-' + t.clave"
+                  [formField]="datos.series[t.clave]"
+                />
+                @if (datos.series[t.clave]().invalid()) {
+                  <p class="field-error">{{ datos.series[t.clave]().errors()[0]?.message }}</p>
                 }
-              </td>
-            </tr>
-          } @empty {
-            <tr>
-              <td colspan="4" class="muted">Sin certificados.</td>
-            </tr>
-          }
-        }
-      </tbody>
-    </table>
-    <app-problem [problem]="csdProblem()" />
-
-    <h3>Cargar CSD</h3>
-    <p class="muted small">
-      La llave y su contraseña se envían a SW, que las valida y guarda. Esta plataforma no las
-      conserva ni las registra.
-    </p>
-    <form [formRoot]="csdForm" novalidate class="form-grid">
-      <div>
-        <label for="cer">Certificado (.cer)</label>
-        <input id="cer" type="file" accept=".cer" (change)="pick('cer', $event)" />
-      </div>
-      <div>
-        <label for="key">Llave privada (.key)</label>
-        <input id="key" type="file" accept=".key" (change)="pick('key', $event)" />
-      </div>
-      <div>
-        <label for="pass">Contraseña de la llave</label>
-        <input id="pass" type="password" autocomplete="off" [formField]="csdForm.password" />
-        @if (csdForm.password().touched() && csdForm.password().invalid()) {
-          <p class="field-error">{{ csdForm.password().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div><button type="submit" class="btn btn-primary" [disabled]="busy()">Cargar</button></div>
-    </form>
-  </section>
-
-  <section class="card" aria-labelledby="series">
-    <h2 id="series">Folios por serie</h2>
-    <table>
-      <caption class="visually-hidden">
-        Series
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Serie</th>
-          <th scope="col">Siguiente folio</th>
-          <th scope="col">Asignados</th>
-          <th scope="col">Último uso</th>
-        </tr>
-      </thead>
-      <tbody>
-        @if (series.hasValue()) {
-          @for (s of series.value().items; track s.serie) {
-            <tr>
-              <td>
-                <code>{{ s.serie }}</code>
-              </td>
-              <td>{{ s.siguiente | number }}</td>
-              <td>{{ s.asignados | number }}</td>
-              <td>{{ s.ultimo_uso ? (s.ultimo_uso | date: 'medium') : '—' }}</td>
-            </tr>
-          } @empty {
-            <tr>
-              <td colspan="4" class="muted">Sin series.</td>
-            </tr>
-          }
-        }
-      </tbody>
-    </table>
-    <app-problem [problem]="seriesProblem()" />
-    <h3>Folio inicial</h3>
-    <p class="muted small">
-      Para continuar la numeración de otro sistema. Solo puede avanzar, nunca retroceder.
-    </p>
-    <form [formRoot]="folio" novalidate class="form-grid">
-      <div>
-        <label for="f-serie">Serie</label>
-        <select id="f-serie" [formField]="folio.serie">
-          <option value="">Elige…</option>
-          @if (series.hasValue()) {
-            @for (s of series.value().items; track s.serie) {
-              <option [value]="s.serie">{{ s.serie }}</option>
+              </div>
             }
-          }
-        </select>
-      </div>
-      <div>
-        <label for="f-folio">Siguiente folio</label>
-        <input id="f-folio" type="number" [formField]="folio.folio" />
-        @if (folio.folio().invalid()) {
-          <p class="field-error">{{ folio.folio().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div><button type="submit" class="btn btn-primary" [disabled]="busy()">Fijar</button></div>
-    </form>
+          </div>
+        </fieldset>
+        <div class="flex items-center gap-3 rounded-box bg-base-200 p-3 md:col-span-2">
+          <input
+            class="toggle toggle-success"
+            id="d-active"
+            type="checkbox"
+            [formField]="datos.active"
+          />
+          <label class="text-sm font-medium" for="d-active">Activo</label>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">Guardar</button>
+        </div>
+      </form>
+    </div>
   </section>
 
-  <section class="card" aria-labelledby="plantillas">
-    <h2 id="plantillas">Plantillas de concepto</h2>
-    <table>
-      <caption class="visually-hidden">
-        Plantillas
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Clave</th>
-          <th scope="col">Descripción</th>
-          <th scope="col">ProdServ / Unidad</th>
-          <th scope="col">Estado</th>
-          <th scope="col"><span class="visually-hidden">Acciones</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (p of plantillas.items(); track p.clave) {
-          <tr>
-            <td>
-              <code>{{ p.clave }}</code>
-            </td>
-            <td>{{ p.descripcion }}</td>
-            <td>{{ p.clave_prod_serv }} / {{ p.clave_unidad }}</td>
-            <td>
-              <span class="pill" [class.pill-off]="!p.active">{{
-                p.active ? 'Activa' : 'Inactiva'
-              }}</span>
-            </td>
-            <td>
-              <button type="button" class="btn btn-secondary" (click)="editPlantilla(p)">
-                Editar
-              </button>
-              <button
-                type="button"
-                class="btn btn-link"
-                (click)="togglePlantilla(p)"
-                [disabled]="busy()"
-              >
-                {{ p.active ? 'Desactivar' : 'Activar' }}
-              </button>
-            </td>
-          </tr>
-        } @empty {
-          @if (!plantillas.loading()) {
+  <section
+    class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+    aria-labelledby="csd"
+  >
+    <div class="card-body">
+      <h2 class="section-title" id="csd">
+        <i class="ri-shield-keyhole-line text-primary" aria-hidden="true"></i> Certificados de sello
+        digital (CSD)
+      </h2>
+      <div class="table-box">
+        <table class="table">
+          <caption class="sr-only">
+            Certificados
+          </caption>
+          <thead>
             <tr>
-              <td colspan="5" class="muted">Sin plantillas.</td>
+              <th scope="col">Número</th>
+              <th scope="col">Vigencia</th>
+              <th scope="col">Estado</th>
+              <th scope="col"><span class="sr-only">Acciones</span></th>
             </tr>
-          }
-        }
-      </tbody>
-    </table>
-    <app-problem [problem]="plantillas.problem()" />
-    @if (plantillas.hasMore()) {
-      <button type="button" class="btn btn-secondary" (click)="plantillas.more()">
-        Cargar más
-      </button>
-    }
-
-    <h3>{{ editing() ? 'Editar plantilla ' + editing() : 'Nueva plantilla' }}</h3>
-    <form [formRoot]="plantilla" novalidate class="form-grid">
-      <div>
-        <label for="p-clave">Clave</label>
-        <input id="p-clave" [formField]="plantilla.clave" />
-        @if (plantilla.clave().touched() && plantilla.clave().invalid()) {
-          <p class="field-error">{{ plantilla.clave().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label for="p-desc">Descripción</label>
-        <input id="p-desc" [formField]="plantilla.descripcion" />
-        @if (plantilla.descripcion().touched() && plantilla.descripcion().invalid()) {
-          <p class="field-error">{{ plantilla.descripcion().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label for="p-ps">Clave de producto o servicio</label>
-        <input id="p-ps" inputmode="numeric" [formField]="plantilla.clave_prod_serv" />
-        @if (plantilla.clave_prod_serv().touched() && plantilla.clave_prod_serv().invalid()) {
-          <p class="field-error">{{ plantilla.clave_prod_serv().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label for="p-cu">Clave de unidad</label>
-        <input id="p-cu" [formField]="plantilla.clave_unidad" />
-        @if (plantilla.clave_unidad().touched() && plantilla.clave_unidad().invalid()) {
-          <p class="field-error">{{ plantilla.clave_unidad().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label for="p-u">Unidad (texto, opcional)</label>
-        <input id="p-u" [formField]="plantilla.unidad" />
-      </div>
-      <div>
-        <label for="p-obj">Objeto de impuesto</label>
-        <select id="p-obj" [formField]="plantilla.objeto_imp">
-          <option value="01">01 · No objeto de impuesto</option>
-          <option value="02">02 · Sí objeto de impuesto</option>
-          <option value="03">03 · Sí objeto, no obligado al desglose</option>
-          <option value="04">04 · Sí objeto, no causa impuesto</option>
-        </select>
-      </div>
-      <fieldset class="span-2">
-        <legend>Impuestos</legend>
-        @for (imp of plantillaModel().impuestos; track $index; let i = $index) {
-          <div class="form-row">
-            <div>
-              <label [for]="'i-tipo-' + i">Tipo</label>
-              <select [id]="'i-tipo-' + i" [formField]="plantilla.impuestos[i].tipo">
-                <option value="traslado">Traslado</option>
-                <option value="retencion">Retención</option>
-              </select>
-            </div>
-            <div>
-              <label [for]="'i-imp-' + i">Impuesto</label>
-              <select [id]="'i-imp-' + i" [formField]="plantilla.impuestos[i].impuesto">
-                <option value="002">IVA</option>
-                <option value="001">ISR</option>
-                <option value="003">IEPS</option>
-              </select>
-            </div>
-            <div>
-              <label [for]="'i-factor-' + i">Factor</label>
-              <select [id]="'i-factor-' + i" [formField]="plantilla.impuestos[i].tipo_factor">
-                <option value="Tasa">Tasa</option>
-                <option value="Cuota">Cuota</option>
-                <option value="Exento">Exento</option>
-              </select>
-            </div>
-            <div>
-              <label [for]="'i-tasa-' + i">Tasa o cuota</label>
-              <input
-                [id]="'i-tasa-' + i"
-                inputmode="decimal"
-                [formField]="plantilla.impuestos[i].tasa_o_cuota"
-              />
-              @if (plantilla.impuestos[i].tasa_o_cuota().invalid()) {
-                <p class="field-error">
-                  {{ plantilla.impuestos[i].tasa_o_cuota().errors()[0]?.message }}
-                </p>
+          </thead>
+          <tbody>
+            @if (csd.hasValue()) {
+              @for (c of csd.value().items; track c.numero) {
+                <tr>
+                  <td>
+                    <code>{{ c.numero }}</code>
+                  </td>
+                  <td>
+                    {{ c.valido_desde | date: 'mediumDate' }} –
+                    {{ c.valido_hasta | date: 'mediumDate' }}
+                  </td>
+                  <td>
+                    <span
+                      class="badge badge-sm"
+                      [class.badge-neutral]="c.activo === false"
+                      [class.badge-success]="!(c.activo === false)"
+                      >{{ c.activo === false ? 'Inactivo' : 'Activo' }}</span
+                    >
+                  </td>
+                  <td>
+                    @if (c.activo !== false) {
+                      @if (confirmDisable() === c.numero) {
+                        <span>¿Desactivar? No se podrá timbrar con él.</span>
+                        <button
+                          type="button"
+                          class="btn btn-error btn-sm"
+                          (click)="disableCsd(c.numero)"
+                          [disabled]="busy()"
+                        >
+                          Sí, desactivar
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-sm"
+                          (click)="confirmDisable.set(null)"
+                        >
+                          Cancelar
+                        </button>
+                      } @else {
+                        <button
+                          type="button"
+                          class="btn btn-outline btn-primary btn-sm"
+                          (click)="confirmDisable.set(c.numero)"
+                        >
+                          Desactivar
+                        </button>
+                      }
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="4" class="text-base-content/75">Sin certificados.</td>
+                </tr>
               }
-            </div>
-            <div class="align-end">
-              <button type="button" class="btn btn-link" (click)="removeImpuesto(i)">
-                Quitar<span class="visually-hidden"> impuesto {{ i + 1 }}</span>
-              </button>
-            </div>
-          </div>
-        }
-        <button type="button" class="btn btn-secondary" (click)="addImpuesto()">
-          Agregar impuesto
-        </button>
-      </fieldset>
-      <div class="span-2">
-        <button type="submit" class="btn btn-primary" [disabled]="busy()">
-          {{ editing() ? 'Guardar' : 'Crear' }}
-        </button>
-        @if (editing()) {
-          <button type="button" class="btn btn-link" (click)="cancelPlantilla()">Cancelar</button>
-        }
+            }
+          </tbody>
+        </table>
       </div>
-    </form>
+      <app-problem [problem]="csdProblem()" />
+
+      <h3 class="mt-4 flex items-center gap-2 font-semibold text-secondary">
+        <i class="ri-upload-cloud-2-line text-primary" aria-hidden="true"></i> Cargar CSD
+      </h3>
+      <p class="text-xs text-base-content/70">
+        La llave y su contraseña se envían a SW, que las valida y guarda. Esta plataforma no las
+        conserva ni las registra.
+      </p>
+      <form [formRoot]="csdForm" novalidate class="grid gap-4 md:grid-cols-2">
+        <div>
+          <label class="field-label" for="cer">Certificado (.cer)</label>
+          <input
+            class="file-input w-full"
+            id="cer"
+            type="file"
+            accept=".cer"
+            (change)="pick('cer', $event)"
+          />
+        </div>
+        <div>
+          <label class="field-label" for="key">Llave privada (.key)</label>
+          <input
+            class="file-input w-full"
+            id="key"
+            type="file"
+            accept=".key"
+            (change)="pick('key', $event)"
+          />
+        </div>
+        <div>
+          <label class="field-label" for="pass">Contraseña de la llave</label>
+          <input
+            class="input w-full"
+            id="pass"
+            type="password"
+            autocomplete="off"
+            [formField]="csdForm.password"
+          />
+          @if (csdForm.password().touched() && csdForm.password().invalid()) {
+            <p class="field-error">{{ csdForm.password().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div><button type="submit" class="btn btn-primary" [disabled]="busy()">Cargar</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section
+    class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+    aria-labelledby="series"
+  >
+    <div class="card-body">
+      <h2 class="section-title" id="series">
+        <i class="ri-hashtag text-primary" aria-hidden="true"></i> Folios por serie
+      </h2>
+      <div class="table-box">
+        <table class="table">
+          <caption class="sr-only">
+            Series
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Serie</th>
+              <th scope="col">Siguiente folio</th>
+              <th scope="col">Asignados</th>
+              <th scope="col">Último uso</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (series.hasValue()) {
+              @for (s of series.value().items; track s.serie) {
+                <tr>
+                  <td>
+                    <code>{{ s.serie }}</code>
+                  </td>
+                  <td>{{ s.siguiente | number }}</td>
+                  <td>{{ s.asignados | number }}</td>
+                  <td>{{ s.ultimo_uso ? (s.ultimo_uso | date: 'medium') : '—' }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="4" class="text-base-content/75">Sin series.</td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-problem [problem]="seriesProblem()" />
+      <h3 class="mt-4 flex items-center gap-2 font-semibold text-secondary">
+        <i class="ri-sort-number-asc text-primary" aria-hidden="true"></i> Folio inicial
+      </h3>
+      <p class="text-xs text-base-content/70">
+        Para continuar la numeración de otro sistema. Solo puede avanzar, nunca retroceder.
+      </p>
+      <form [formRoot]="folio" novalidate class="grid gap-4 md:grid-cols-2">
+        <div>
+          <label class="field-label" for="f-serie">Serie</label>
+          <select class="select w-full" id="f-serie" [formField]="folio.serie">
+            <option value="">Elige…</option>
+            @if (series.hasValue()) {
+              @for (s of series.value().items; track s.serie) {
+                <option [value]="s.serie">{{ s.serie }}</option>
+              }
+            }
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="f-folio">Siguiente folio</label>
+          <input class="input w-full" id="f-folio" type="number" [formField]="folio.folio" />
+          @if (folio.folio().invalid()) {
+            <p class="field-error">{{ folio.folio().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div><button type="submit" class="btn btn-primary" [disabled]="busy()">Fijar</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section
+    class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+    aria-labelledby="plantillas"
+  >
+    <div class="card-body">
+      <h2 class="section-title" id="plantillas">
+        <i class="ri-file-copy-2-line text-primary" aria-hidden="true"></i> Plantillas de concepto
+      </h2>
+      <div class="table-box">
+        <table class="table">
+          <caption class="sr-only">
+            Plantillas
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Clave</th>
+              <th scope="col">Descripción</th>
+              <th scope="col">ProdServ / Unidad</th>
+              <th scope="col">Estado</th>
+              <th scope="col"><span class="sr-only">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of plantillas.items(); track p.clave) {
+              <tr>
+                <td>
+                  <code>{{ p.clave }}</code>
+                </td>
+                <td>{{ p.descripcion }}</td>
+                <td>{{ p.clave_prod_serv }} / {{ p.clave_unidad }}</td>
+                <td>
+                  <span
+                    class="badge badge-sm"
+                    [class.badge-neutral]="!p.active"
+                    [class.badge-success]="!!p.active"
+                    >{{ p.active ? 'Activa' : 'Inactiva' }}</span
+                  >
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-primary btn-sm"
+                    (click)="editPlantilla(p)"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    (click)="togglePlantilla(p)"
+                    [disabled]="busy()"
+                  >
+                    {{ p.active ? 'Desactivar' : 'Activar' }}
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              @if (!plantillas.loading()) {
+                <tr>
+                  <td colspan="5" class="text-base-content/75">Sin plantillas.</td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-problem [problem]="plantillas.problem()" />
+      @if (plantillas.hasMore()) {
+        <button
+          type="button"
+          class="btn btn-outline btn-primary btn-sm"
+          (click)="plantillas.more()"
+        >
+          Cargar más
+        </button>
+      }
+
+      <h3 class="mt-4 flex items-center gap-2 font-semibold text-secondary">
+        {{ editing() ? 'Editar plantilla ' + editing() : 'Nueva plantilla' }}
+      </h3>
+      <form [formRoot]="plantilla" novalidate class="grid gap-4 md:grid-cols-2">
+        <div>
+          <label class="field-label" for="p-clave">Clave</label>
+          <input class="input w-full" id="p-clave" [formField]="plantilla.clave" />
+          @if (plantilla.clave().touched() && plantilla.clave().invalid()) {
+            <p class="field-error">{{ plantilla.clave().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="p-desc">Descripción</label>
+          <input class="input w-full" id="p-desc" [formField]="plantilla.descripcion" />
+          @if (plantilla.descripcion().touched() && plantilla.descripcion().invalid()) {
+            <p class="field-error">{{ plantilla.descripcion().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="p-ps">Clave de producto o servicio</label>
+          <input
+            class="input w-full"
+            id="p-ps"
+            inputmode="numeric"
+            [formField]="plantilla.clave_prod_serv"
+          />
+          @if (plantilla.clave_prod_serv().touched() && plantilla.clave_prod_serv().invalid()) {
+            <p class="field-error">{{ plantilla.clave_prod_serv().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="p-cu">Clave de unidad</label>
+          <input class="input w-full" id="p-cu" [formField]="plantilla.clave_unidad" />
+          @if (plantilla.clave_unidad().touched() && plantilla.clave_unidad().invalid()) {
+            <p class="field-error">{{ plantilla.clave_unidad().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="p-u">Unidad (texto, opcional)</label>
+          <input class="input w-full" id="p-u" [formField]="plantilla.unidad" />
+        </div>
+        <div>
+          <label class="field-label" for="p-obj">Objeto de impuesto</label>
+          <select class="select w-full" id="p-obj" [formField]="plantilla.objeto_imp">
+            <option value="01">01 · No objeto de impuesto</option>
+            <option value="02">02 · Sí objeto de impuesto</option>
+            <option value="03">03 · Sí objeto, no obligado al desglose</option>
+            <option value="04">04 · Sí objeto, no causa impuesto</option>
+          </select>
+        </div>
+        <fieldset class="fieldset rounded-box border border-base-300 p-4 md:col-span-2">
+          <legend class="fieldset-legend px-1 text-secondary">Impuestos</legend>
+          @for (imp of plantillaModel().impuestos; track $index; let i = $index) {
+            <div class="flex flex-wrap items-end gap-3">
+              <div>
+                <label [for]="'i-tipo-' + i">Tipo</label>
+                <select
+                  class="select w-full"
+                  [id]="'i-tipo-' + i"
+                  [formField]="plantilla.impuestos[i].tipo"
+                >
+                  <option value="traslado">Traslado</option>
+                  <option value="retencion">Retención</option>
+                </select>
+              </div>
+              <div>
+                <label [for]="'i-imp-' + i">Impuesto</label>
+                <select
+                  class="select w-full"
+                  [id]="'i-imp-' + i"
+                  [formField]="plantilla.impuestos[i].impuesto"
+                >
+                  <option value="002">IVA</option>
+                  <option value="001">ISR</option>
+                  <option value="003">IEPS</option>
+                </select>
+              </div>
+              <div>
+                <label [for]="'i-factor-' + i">Factor</label>
+                <select
+                  class="select w-full"
+                  [id]="'i-factor-' + i"
+                  [formField]="plantilla.impuestos[i].tipo_factor"
+                >
+                  <option value="Tasa">Tasa</option>
+                  <option value="Cuota">Cuota</option>
+                  <option value="Exento">Exento</option>
+                </select>
+              </div>
+              <div>
+                <label [for]="'i-tasa-' + i">Tasa o cuota</label>
+                <input
+                  class="input w-full"
+                  [id]="'i-tasa-' + i"
+                  inputmode="decimal"
+                  [formField]="plantilla.impuestos[i].tasa_o_cuota"
+                />
+                @if (plantilla.impuestos[i].tasa_o_cuota().invalid()) {
+                  <p class="field-error">
+                    {{ plantilla.impuestos[i].tasa_o_cuota().errors()[0]?.message }}
+                  </p>
+                }
+              </div>
+              <div class="self-end">
+                <button type="button" class="btn btn-ghost btn-sm" (click)="removeImpuesto(i)">
+                  Quitar<span class="sr-only"> impuesto {{ i + 1 }}</span>
+                </button>
+              </div>
+            </div>
+          }
+          <button type="button" class="btn btn-outline btn-primary btn-sm" (click)="addImpuesto()">
+            Agregar impuesto
+          </button>
+        </fieldset>
+        <div class="md:col-span-2">
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">
+            {{ editing() ? 'Guardar' : 'Crear' }}
+          </button>
+          @if (editing()) {
+            <button type="button" class="btn btn-ghost btn-sm" (click)="cancelPlantilla()">
+              Cancelar
+            </button>
+          }
+        </div>
+      </form>
+    </div>
   </section>
 }

@@ -9,8 +9,8 @@
     "test": "ng test --watch=false",
     "lint": "ng lint",
     "test:coverage": "ng test --watch=false --coverage",
-    "format:check": "prettier --check \"src/**/*.{ts,html,scss}\"",
-    "format": "prettier --write \"src/**/*.{ts,html,scss}\""
+    "format:check": "prettier --check \"src/**/*.{ts,html,css}\"",
+    "format": "prettier --write \"src/**/*.{ts,html,css}\""
   },
   "private": true,
   "packageManager": "pnpm@12.25.1",
@@ -24,6 +24,7 @@
     "aws-amplify": "^6.22.2",
     "aws4fetch": "^1.0.20",
     "qrcode": "^1.5.4",
+    "remixicon": "^4.9.1",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
@@ -33,12 +34,16 @@
     "@angular/cli": "^22.3.0",
     "@angular/compiler-cli": "^22.3.0",
     "@eslint/js": "^10.0.1",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/qrcode": "^1.5.6",
     "@vitest/coverage-v8": "^5.1.2",
     "angular-eslint": "22.8.0",
+    "daisyui": "^5.8.3",
     "eslint": "^10.14.0",
     "jsdom": "^31.0.0",
+    "postcss": "^8.5.34",
     "prettier": "^3.8.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "~6.0.2",
     "typescript-eslint": "8.72.2",
     "vitest": "^5.0.0"

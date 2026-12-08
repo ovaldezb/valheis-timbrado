@@ -1,6 +1,7 @@
 # Consola de administración (spec 006)
 
-Angular 22 (standalone, signals, Signal Forms, zoneless) sobre la API `/v1/admin/*`. Las decisiones
+Angular 22 (standalone, signals, Signal Forms, zoneless) con **Tailwind 4 + daisyUI 5 + Remix Icon**
+sobre la API `/v1/admin/*`. Las decisiones
 están en [`docs/decisiones.md`](../docs/decisiones.md) (D-026) y la operación en
 [`docs/runbooks/consola.md`](../docs/runbooks/consola.md).
 
@@ -12,6 +13,20 @@ pnpm lint              # angular-eslint, incluye accesibilidad de templates
 pnpm format:check
 pnpm build             # dist/consola/browser
 ```
+
+## Estilo
+
+- Tema daisyUI `cisco` en `src/styles.css`: colores sólidos (midnight `#0D274D`, azul `#1D69CC`,
+  Cisco blue `#049FD9`), sin degradados; contraste AA en cada par de texto y fondo. Si cambias un
+  color, verifica el contraste (≥ 4.5:1 para texto).
+- Componentes de daisyUI (`btn`, `card`, `table`, `alert`, `badge`, `stats`, `drawer`, `toggle`,
+  `skeleton`) y utilidades propias: `page-title`, `section-title`, `field-label`, `field-error`,
+  `lift` y `table-box`.
+- Íconos: `<i class="ri-…" aria-hidden="true"></i>`, y siempre con un texto visible o en `sr-only`
+  al lado.
+- Animaciones: `motion-safe:animate-entrada | animate-aparece | animate-desliza`, más las
+  transiciones entre rutas. Se apagan con `prefers-reduced-motion`.
+- Sin estilos por componente: todo con clases en el template.
 
 ## Desarrollo local contra pruebas
 

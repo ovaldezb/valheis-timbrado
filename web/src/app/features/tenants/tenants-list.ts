@@ -13,86 +13,152 @@ import { rfcList } from '../../shared/text';
   selector: 'app-tenants-list',
   imports: [RouterLink, FormField, FormRoot, ProblemBox],
   template: `
-    <h1>Tenants</h1>
-    <section class="card" aria-labelledby="lista">
-      <h2 id="lista">Clientes de la API</h2>
-      <table>
-        <caption class="visually-hidden">
-          Tenants
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Id</th>
-            <th scope="col">Nombre</th>
-            <th scope="col">Emisores</th>
-            <th scope="col">Estado</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (t of pager.items(); track t.id) {
-            <tr>
-              <td>
-                <a [routerLink]="['/tenants', t.id]">{{ t.id }}</a>
-              </td>
-              <td>{{ t.name }}</td>
-              <td>{{ t.emisores.join(', ') || '—' }}</td>
-              <td>
-                <span class="pill" [class.pill-off]="!t.active">{{
-                  t.active ? 'Activo' : 'Inactivo'
-                }}</span>
-              </td>
-            </tr>
-          } @empty {
-            @if (!pager.loading()) {
-              <tr>
-                <td colspan="4" class="muted">No hay tenants.</td>
-              </tr>
-            }
-          }
-        </tbody>
-      </table>
-      <app-problem [problem]="pager.problem()" />
-      @if (pager.loading()) {
-        <p aria-live="polite">Cargando…</p>
-      }
-      @if (pager.hasMore()) {
-        <button type="button" class="btn btn-secondary" (click)="pager.more()">Cargar más</button>
-      }
-    </section>
+    <header class="mb-8 motion-safe:animate-entrada">
+      <h1 class="page-title">
+        <i class="ri-building-2-line text-primary" aria-hidden="true"></i> Tenants
+      </h1>
+      <p class="mt-1 text-base-content/75">
+        Clientes de la API, los emisores que pueden usar y sus tokens.
+      </p>
+    </header>
 
-    <section class="card" aria-labelledby="nuevo">
-      <h2 id="nuevo">Nuevo tenant</h2>
-      <form [formRoot]="nuevo" novalidate class="form-grid">
-        <div>
-          <label for="t-id">Id</label>
-          <input id="t-id" [formField]="nuevo.id" aria-describedby="t-id-ayuda" />
-          <p id="t-id-ayuda" class="muted small">
-            3 a 40: minúsculas, números y guiones. No se puede cambiar.
-          </p>
-          @if (nuevo.id().touched() && nuevo.id().invalid()) {
-            <p class="field-error">{{ nuevo.id().errors()[0]?.message }}</p>
+    <div class="grid gap-6 xl:grid-cols-3">
+      <section
+        class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada xl:col-span-2"
+        aria-labelledby="lista"
+      >
+        <div class="card-body">
+          <h2 id="lista" class="section-title">
+            <i class="ri-list-check-3 text-primary" aria-hidden="true"></i> Clientes de la API
+          </h2>
+          <div class="table-box">
+            <table class="table">
+              <caption class="sr-only">
+                Tenants
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Id</th>
+                  <th scope="col">Nombre</th>
+                  <th scope="col">Emisores</th>
+                  <th scope="col">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (t of pager.items(); track t.id) {
+                  <tr class="motion-safe:animate-aparece">
+                    <td>
+                      <a
+                        class="link font-mono font-medium link-primary link-hover"
+                        [routerLink]="['/tenants', t.id]"
+                        >{{ t.id }}</a
+                      >
+                    </td>
+                    <td>{{ t.name }}</td>
+                    <td class="font-mono text-sm">{{ t.emisores.join(', ') || '—' }}</td>
+                    <td>
+                      <span
+                        class="badge badge-sm gap-1"
+                        [class.badge-success]="t.active"
+                        [class.badge-neutral]="!t.active"
+                      >
+                        <i
+                          [class]="t.active ? 'ri-checkbox-circle-fill' : 'ri-pause-circle-fill'"
+                          aria-hidden="true"
+                        ></i>
+                        {{ t.active ? 'Activo' : 'Inactivo' }}
+                      </span>
+                    </td>
+                  </tr>
+                } @empty {
+                  @if (!pager.loading()) {
+                    <tr>
+                      <td colspan="4" class="py-10 text-center text-base-content/70">
+                        <i class="ri-inbox-line block text-3xl" aria-hidden="true"></i>
+                        No hay tenants.
+                      </td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+          <app-problem [problem]="pager.problem()" />
+          @if (pager.loading()) {
+            <div class="space-y-2" aria-live="polite">
+              <span class="sr-only">Cargando…</span>
+              <div class="skeleton h-8 w-full"></div>
+              <div class="skeleton h-8 w-full"></div>
+            </div>
+          }
+          @if (pager.hasMore()) {
+            <button type="button" class="btn btn-ghost btn-sm self-center" (click)="pager.more()">
+              <i class="ri-arrow-down-line" aria-hidden="true"></i> Cargar más
+            </button>
           }
         </div>
-        <div>
-          <label for="t-name">Nombre</label>
-          <input id="t-name" [formField]="nuevo.name" />
-          @if (nuevo.name().touched() && nuevo.name().invalid()) {
-            <p class="field-error">{{ nuevo.name().errors()[0]?.message }}</p>
-          }
+      </section>
+
+      <section
+        class="card h-fit border-t-4 border-primary bg-base-100 shadow-sm motion-safe:animate-entrada"
+        aria-labelledby="nuevo"
+      >
+        <div class="card-body">
+          <h2 id="nuevo" class="section-title">
+            <i class="ri-add-circle-line text-primary" aria-hidden="true"></i> Nuevo tenant
+          </h2>
+          <form [formRoot]="nuevo" novalidate class="space-y-4">
+            <div>
+              <label class="field-label" for="t-id">Id</label>
+              <input
+                id="t-id"
+                class="input w-full font-mono"
+                [formField]="nuevo.id"
+                aria-describedby="t-id-ayuda"
+              />
+              <p id="t-id-ayuda" class="mt-1 text-xs text-base-content/70">
+                3 a 40: minúsculas, números y guiones. No se puede cambiar.
+              </p>
+              @if (nuevo.id().touched() && nuevo.id().invalid()) {
+                <p class="field-error">{{ nuevo.id().errors()[0]?.message }}</p>
+              }
+            </div>
+            <div>
+              <label class="field-label" for="t-name">Nombre</label>
+              <input id="t-name" class="input w-full" [formField]="nuevo.name" />
+              @if (nuevo.name().touched() && nuevo.name().invalid()) {
+                <p class="field-error">{{ nuevo.name().errors()[0]?.message }}</p>
+              }
+            </div>
+            <div>
+              <label class="field-label" for="t-emisores">RFC de los emisores que puede usar</label>
+              <input
+                id="t-emisores"
+                class="input w-full font-mono"
+                [formField]="nuevo.emisores"
+                aria-describedby="t-em-ayuda"
+              />
+              <p id="t-em-ayuda" class="mt-1 text-xs text-base-content/70">
+                Separados por coma. Puede quedar vacío.
+              </p>
+            </div>
+            <app-problem [problem]="createProblem()" />
+            <button
+              type="submit"
+              class="btn btn-primary btn-block"
+              [disabled]="nuevo().submitting()"
+            >
+              @if (nuevo().submitting()) {
+                <span class="loading loading-spinner loading-sm" aria-hidden="true"></span>
+              } @else {
+                <i class="ri-add-line" aria-hidden="true"></i>
+              }
+              Crear
+            </button>
+          </form>
         </div>
-        <div class="span-2">
-          <label for="t-emisores">RFC de los emisores que puede usar</label>
-          <input id="t-emisores" [formField]="nuevo.emisores" aria-describedby="t-em-ayuda" />
-          <p id="t-em-ayuda" class="muted small">Separados por coma. Puede quedar vacío.</p>
-        </div>
-        <app-problem class="span-2" [problem]="createProblem()" />
-        <div>
-          <button type="submit" class="btn btn-primary" [disabled]="nuevo().submitting()">
-            Crear
-          </button>
-        </div>
-      </form>
-    </section>
+      </section>
+    </div>
   `,
 })
 export class TenantsList {

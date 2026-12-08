@@ -1,128 +1,227 @@
-<p><a routerLink="/tenants">← Tenants</a></p>
-<h1>
-  Tenant <code>{{ id() }}</code>
-</h1>
-<app-problem [problem]="loadProblem()" />
-<app-problem [problem]="problem()" />
+<nav class="breadcrumbs mb-2 text-sm" aria-label="Ruta">
+  <ul>
+    <li>
+      <a routerLink="/tenants" class="link link-hover"
+        ><i class="ri-building-2-line" aria-hidden="true"></i> Tenants</a
+      >
+    </li>
+    <li aria-current="page">
+      <code>{{ id() }}</code>
+    </li>
+  </ul>
+</nav>
+<header class="mb-8 motion-safe:animate-entrada">
+  <h1 class="page-title">
+    <i class="ri-building-2-line text-primary" aria-hidden="true"></i>
+    Tenant <code class="text-primary">{{ id() }}</code>
+  </h1>
+</header>
+<div class="space-y-4">
+  <app-problem [problem]="loadProblem()" />
+  <app-problem [problem]="problem()" />
+</div>
 
 @if (tenantValue(); as t) {
-  <section class="card" aria-labelledby="datos">
-    <h2 id="datos">Datos</h2>
-    <form [formRoot]="edit" novalidate class="form-grid">
-      <div>
-        <label for="name">Nombre</label>
-        <input id="name" [formField]="edit.name" />
-        @if (edit.name().touched() && edit.name().invalid()) {
-          <p class="field-error">{{ edit.name().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label for="emisores">Emisores (RFC separados por coma)</label>
-        <input id="emisores" [formField]="edit.emisores" />
-      </div>
-      <div class="span-2 checkbox">
-        <input id="active" type="checkbox" [formField]="edit.active" />
-        <label for="active">Activo (un tenant inactivo no puede timbrar)</label>
-      </div>
-      <div class="span-2">
-        <button type="submit" class="btn btn-primary" [disabled]="busy()">Guardar</button>
-        @if (saved()) {
-          <span class="ok" role="status">Guardado (versión {{ t.version }}).</span>
-        }
-      </div>
-    </form>
-  </section>
-
-  <section class="card" aria-labelledby="tokens">
-    <h2 id="tokens">Tokens</h2>
-    @if (issued(); as tok) {
-      <div class="alert alert-warn" role="alert">
-        <p><strong>Copia el token ahora: no se vuelve a mostrar.</strong></p>
-        <p>
-          Entrégalo por un canal seguro (gestor de contraseñas compartido), nunca por correo ni
-          chat.
-        </p>
-        <code class="secret">{{ tok.token }}</code>
-        <p>
-          <button type="button" class="btn btn-secondary" (click)="copy(tok.token)">Copiar</button>
-          @if (copied()) {
-            <span class="ok" role="status">Copiado.</span>
-          }
-          <button type="button" class="btn btn-primary" (click)="dismiss()">Ya lo guardé</button>
-        </p>
-      </div>
-    }
-    <table>
-      <caption class="visually-hidden">
-        Tokens del tenant
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Termina en</th>
-          <th scope="col">Emitido</th>
-          <th scope="col">Estado</th>
-          <th scope="col"><span class="visually-hidden">Acciones</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        @if (tokens.hasValue()) {
-          @for (k of tokens.value().items; track k.last4 + k.created_at) {
-            <tr>
-              <td>
-                <code>…{{ k.last4 }}</code>
-              </td>
-              <td>{{ k.created_at | date: 'medium' }}</td>
-              <td>
-                @if (k.active) {
-                  <span class="pill">Activo</span>
-                } @else {
-                  <span class="pill pill-off">Revocado {{ k.revoked_at | date: 'short' }}</span>
-                }
-              </td>
-              <td>
-                @if (k.active) {
-                  @if (confirmRevoke() === k.last4) {
-                    <span>¿Revocar …{{ k.last4 }}? El cliente deja de poder timbrar con él.</span>
-                    <button
-                      type="button"
-                      class="btn btn-danger"
-                      (click)="revoke(k.last4)"
-                      [disabled]="busy()"
-                    >
-                      Sí, revocar
-                    </button>
-                    <button type="button" class="btn btn-link" (click)="confirmRevoke.set(null)">
-                      Cancelar
-                    </button>
-                  } @else {
-                    <button
-                      type="button"
-                      class="btn btn-secondary"
-                      (click)="confirmRevoke.set(k.last4)"
-                    >
-                      Revocar
-                    </button>
-                  }
-                }
-              </td>
-            </tr>
-          } @empty {
-            <tr>
-              <td colspan="4" class="muted">Sin tokens.</td>
-            </tr>
-          }
-        }
-      </tbody>
-    </table>
-    <app-problem [problem]="tokensProblem()" />
-    <p class="muted small">Una revocación tarda hasta unos 6 minutos en surtir efecto (cachés).</p>
-    <button
-      type="button"
-      class="btn btn-primary"
-      (click)="issue()"
-      [disabled]="busy() || !t.active"
+  <div class="grid gap-6 xl:grid-cols-5">
+    <section
+      class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada xl:col-span-2"
+      aria-labelledby="datos"
     >
-      Emitir token
-    </button>
-  </section>
+      <div class="card-body">
+        <h2 id="datos" class="section-title">
+          <i class="ri-edit-box-line text-primary" aria-hidden="true"></i> Datos
+        </h2>
+        <form [formRoot]="edit" novalidate class="space-y-4">
+          <div>
+            <label class="field-label" for="name">Nombre</label>
+            <input id="name" class="input w-full" [formField]="edit.name" />
+            @if (edit.name().touched() && edit.name().invalid()) {
+              <p class="field-error">{{ edit.name().errors()[0]?.message }}</p>
+            }
+          </div>
+          <div>
+            <label class="field-label" for="emisores">Emisores (RFC separados por coma)</label>
+            <input id="emisores" class="input w-full font-mono" [formField]="edit.emisores" />
+          </div>
+          <div class="flex items-start gap-3 rounded-box bg-base-200 p-3">
+            <input
+              id="active"
+              type="checkbox"
+              class="toggle toggle-success mt-0.5"
+              [formField]="edit.active"
+            />
+            <label for="active" class="text-sm"
+              ><span class="font-medium">Activo</span><br />Un tenant inactivo no puede
+              timbrar.</label
+            >
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="submit" class="btn btn-primary" [disabled]="busy()">
+              @if (busy()) {
+                <span class="loading loading-spinner loading-sm" aria-hidden="true"></span>
+              } @else {
+                <i class="ri-save-3-line" aria-hidden="true"></i>
+              }
+              Guardar
+            </button>
+            @if (saved()) {
+              <span
+                class="flex items-center gap-1 text-sm font-medium text-success motion-safe:animate-aparece"
+                role="status"
+              >
+                <i class="ri-checkbox-circle-fill" aria-hidden="true"></i>
+                Guardado (versión {{ t.version }}).
+              </span>
+            }
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section
+      class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada xl:col-span-3"
+      aria-labelledby="tokens"
+    >
+      <div class="card-body">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="tokens" class="section-title">
+            <i class="ri-key-2-line text-primary" aria-hidden="true"></i> Tokens
+          </h2>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            (click)="issue()"
+            [disabled]="busy() || !t.active"
+          >
+            <i class="ri-add-line" aria-hidden="true"></i>
+            Emitir token
+          </button>
+        </div>
+
+        @if (issued(); as tok) {
+          <div
+            class="alert alert-warning items-start shadow-md motion-safe:animate-aparece"
+            role="alert"
+          >
+            <i class="ri-alarm-warning-line text-2xl" aria-hidden="true"></i>
+            <div class="w-full min-w-0 space-y-2">
+              <p class="font-semibold">Copia el token ahora: no se vuelve a mostrar.</p>
+              <p class="text-sm">
+                Entrégalo por un canal seguro (gestor de contraseñas compartido), nunca por correo
+                ni chat.
+              </p>
+              <code
+                class="secret block rounded-field bg-base-100 p-3 break-all text-base-content select-all"
+                >{{ tok.token }}</code
+              >
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" class="btn btn-secondary btn-sm" (click)="copy(tok.token)">
+                  <i class="ri-file-copy-line" aria-hidden="true"></i>
+                  Copiar
+                </button>
+                @if (copied()) {
+                  <span class="flex items-center gap-1 text-sm font-medium" role="status">
+                    <i class="ri-check-line" aria-hidden="true"></i> Copiado.
+                  </span>
+                }
+                <button type="button" class="btn btn-primary btn-sm" (click)="dismiss()">
+                  Ya lo guardé
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+
+        <div class="table-box">
+          <table class="table">
+            <caption class="sr-only">
+              Tokens del tenant
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Termina en</th>
+                <th scope="col">Emitido</th>
+                <th scope="col">Estado</th>
+                <th scope="col"><span class="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @if (tokens.hasValue()) {
+                @for (k of tokens.value().items; track k.last4 + k.created_at) {
+                  <tr>
+                    <td>
+                      <code>…{{ k.last4 }}</code>
+                    </td>
+                    <td class="text-sm">{{ k.created_at | date: 'medium' }}</td>
+                    <td>
+                      @if (k.active) {
+                        <span class="badge badge-sm badge-success gap-1"
+                          ><i class="ri-checkbox-circle-fill" aria-hidden="true"></i> Activo</span
+                        >
+                      } @else {
+                        <span class="badge badge-sm badge-neutral gap-1"
+                          ><i class="ri-forbid-line" aria-hidden="true"></i> Revocado
+                          {{ k.revoked_at | date: 'short' }}</span
+                        >
+                      }
+                    </td>
+                    <td class="text-right">
+                      @if (k.active) {
+                        @if (confirmRevoke() === k.last4) {
+                          <div
+                            class="flex flex-wrap items-center justify-end gap-2 motion-safe:animate-desliza"
+                          >
+                            <span class="text-sm"
+                              >¿Revocar …{{ k.last4 }}? El cliente deja de poder timbrar con
+                              él.</span
+                            >
+                            <button
+                              type="button"
+                              class="btn btn-error btn-sm"
+                              (click)="revoke(k.last4)"
+                              [disabled]="busy()"
+                            >
+                              Sí, revocar
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-ghost btn-sm"
+                              (click)="confirmRevoke.set(null)"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        } @else {
+                          <button
+                            type="button"
+                            class="btn btn-outline btn-error btn-sm"
+                            (click)="confirmRevoke.set(k.last4)"
+                          >
+                            <i class="ri-forbid-line" aria-hidden="true"></i>
+                            Revocar
+                          </button>
+                        }
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="4" class="py-8 text-center text-base-content/70">
+                      <i class="ri-key-line block text-3xl" aria-hidden="true"></i>
+                      Sin tokens.
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+        <app-problem [problem]="tokensProblem()" />
+        <p class="flex items-center gap-2 text-xs text-base-content/70">
+          <i class="ri-time-line" aria-hidden="true"></i>
+          Una revocación tarda hasta unos 6 minutos en surtir efecto (cachés).
+        </p>
+      </div>
+    </section>
+  </div>
 }

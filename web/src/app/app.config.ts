@@ -5,7 +5,7 @@ import {
   LOCALE_ID,
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideRouter, withComponentInputBinding, withViewTransitions } from '@angular/router';
 
 import { routes } from './app.routes';
 import { AmplifyAuthGateway } from './core/auth/amplify-auth-gateway';
@@ -21,7 +21,7 @@ export function appConfig(config: RuntimeConfig): ApplicationConfig {
   return {
     providers: [
       provideBrowserGlobalErrorListeners(),
-      provideRouter(routes, withComponentInputBinding()),
+      provideRouter(routes, withComponentInputBinding(), withViewTransitions()),
       { provide: LOCALE_ID, useValue: 'es-MX' },
       { provide: RUNTIME_CONFIG, useValue: config },
       { provide: AuthGateway, useValue: auth },

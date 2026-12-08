@@ -519,8 +519,35 @@ usa la CLI.
   puertos `AuthGateway` y `SignedHttp`, con implementaciones elegidas solo en `app.config.ts`, así
   las pruebas no necesitan AWS. **aws4fetch** para firmar: pequeño y basado en WebCrypto. Amplify
   solo para Auth.
+- **Estilo: el stack del equipo** (Tailwind 4 + daisyUI 5 + Remix Icon). Tema daisyUI propio,
+  `cisco`, en `web/src/styles.css`: colores sólidos (midnight `#0D274D`, azul de acción `#1D69CC`
+  y Cisco blue `#049FD9` de acento), sin degradados (`--depth: 0`), y cada par de texto y fondo con
+  contraste AA. Animaciones cortas (entrada, aparición, skeletons, transiciones entre rutas con
+  `withViewTransitions`) que se apagan con `prefers-reduced-motion`. La primera versión usaba SCSS
+  propio: se cambió para que el frontend se mantenga con el mismo stack que los otros proyectos.
 - **Sin roles dentro de la consola** (todos pueden todo, como con la CLI). Si se necesita
   solo-lectura, se agrega un segundo rol en el identity pool por grupo de Cognito.
+
+**Alternativa considerada: un token por operador (propuesta de Omar, para rastrear quién hace qué)**.
+El rastreo por persona se cumple con Cognito sin una credencial nueva:
+- **Auditoría por persona**: cada cambio queda en la auditoría como `console/<sub>`, con el antes y el
+  después, la fecha y el `X-Correlation-Id`, y se filtra por actor en la consola.
+- **Persona detrás del `sub`**: se obtiene con `list-users` ([runbook](runbooks/consola.md) §2).
+- **Altas, bajas y reinicios de MFA**: quedan en CloudTrail.
+
+Frente a un token estático, Cognito agrega tres cosas:
+1. **MFA obligatorio.** Un token guardado en el navegador o en un gestor es una credencial de larga
+   vida sin segundo factor, y quien lo copia administra todo: tenants, CSD y tokens de clientes.
+2. **Credenciales que caducan solas** (1 h, renovables hasta 8 h). La salida de una persona
+   se resuelve con `admin-user-global-sign-out`, sin rotar ni volver a repartir tokens.
+3. **Un solo esquema de autenticación en `/v1/admin/*`** (firma IAM y política de recurso). Un
+   token pediría un autorizador más, su propia emisión y revocación, y que la Lambda distinguiera
+   dos tipos de llamante.
+
+Los tokens con hash, emisión única y revocación (spec 003, historia 2) siguen siendo el mecanismo para los
+**sistemas de los clientes**, que no tienen una persona que pueda contestar un TOTP. Si lo que se
+quiere es un identificador por operación, ya existe: el `X-Correlation-Id`, que la consola
+muestra en cada error y que está en los logs y en la auditoría.
 
 **Los permisos del bootstrap se ampliaron** (Cognito, CloudFront, bucket web, `PassRole` del rol de
 consola solo hacia `cognito-identity`). CloudFront y la creación de pools no admiten prefijo de
