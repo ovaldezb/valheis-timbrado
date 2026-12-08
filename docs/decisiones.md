@@ -336,3 +336,30 @@ interoceánico, transporte marítimo/aéreo/ferroviario.
 
 Si `c_Moneda` no trae `decimales`, la validación falla cerrada (503), igual que con un catálogo no
 cargado.
+
+## D-022 — Qué queda ligado a la llave de idempotencia y cómo se resuelven los pendientes
+
+**Decisión**:
+- Los rechazos **previos al PAC** (JSON inválido, emisor no autorizado o incompleto, validación
+  fiscal) **no** crean la llave ni consumen folio. El cliente corrige y reintenta con la misma llave.
+  Es el criterio de Stripe: solo se guarda el resultado si la operación empezó a ejecutarse.
+- A partir de que la validación pasa, la llave queda ligada a la **huella** del comprobante (el
+  JSON ya normalizado: los prefijos o una lista enviada como objeto no la cambian). Otra huella con
+  la misma llave es `409 idempotency_conflict`. Un rechazo del PAC sí queda guardado y el reintento
+  devuelve el mismo error sin volver a llamar al PAC (FR-007).
+- El folio se asigna **una vez** y el XML enviado se guarda en la solicitud: todo reintento envía
+  exactamente el mismo XML con el mismo `customid`.
+- Ante una respuesta ambigua del PAC se reintenta una vez en la misma invocación. Si sigue ambigua,
+  la respuesta es `202` con `estado: pendiente` y la llave queda libre. El siguiente reintento
+  vuelve a enviar el mismo XML: si SW ya lo había timbrado, responde `CFDI3307` con el UUID y el
+  servicio recupera el XML (`pendiente_resuelto`). **No hay proceso en segundo plano**: el
+  reintento del cliente (o la consulta por llave, que muestra el estado) resuelve el pendiente.
+- Una llave en proceso por otra invocación responde `409 in_progress` con `Retry-After: 5`. El
+  lease (60 s) es mayor que el timeout de la Lambda, así que nunca hay dos procesos sobre la misma
+  llave.
+- Si el PDF falla, el timbrado es exitoso (`pdf_url: null`) y la consulta lo vuelve a intentar.
+- Los UUID se guardan y buscan en mayúsculas (SW los devuelve en minúsculas en algunos servicios).
+
+**FR-026**: para REP y notas de crédito, los UUID relacionados que este servicio emitió se
+verifican (mismo emisor y receptor; REP sobre PPD; la nota no excede el total original si es de la
+misma moneda). Los UUID que no conoce (emitidos con otro PAC) no se validan.

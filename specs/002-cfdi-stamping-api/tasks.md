@@ -17,16 +17,16 @@
   complemento, REP (cero/XXX, saldos, impuestos DR/P/Totales), egreso (relación 01).
 
 ## Phase 3: Timbrado (US1, US2)
-- [ ] T006 Puertos y `stamping.Service`: idempotencia (R3), folio (R4), emisión, almacenamiento,
+- [X] T006 Puertos y `stamping.Service`: idempotencia (R3), folio (R4), emisión, almacenamiento,
   bitácora; pruebas con dobles de cada falla (conflicto, en curso, CFDI3307, timeout, rechazo).
 - [ ] T007 Adaptador SW: emisión V4 con `customid` (multipart), recuperación por UUID y PDF.
 - [ ] T008 Almacenamiento S3 y URLs prefirmadas.
 - [ ] T009 Repositorios MongoDB (`solicitudes`, `comprobantes`, `bitacora`, folio atómico) e índices.
 
 ## Phase 4: Consulta, bitácora y uso (US6, US7)
-- [ ] T010 Consultas por UUID, llave y serie+folio (404 para emisores no autorizados), bitácora del
+- [X] T010 Consultas por UUID, llave y serie+folio (404 para emisores no autorizados), bitácora del
   tenant y uso por periodo.
-- [ ] T011 FR-026: relacionados emitidos por el servicio (mismo emisor y receptor, PPD en REP, total
+- [X] T011 FR-026: relacionados emitidos por el servicio (mismo emisor y receptor, PPD en REP, total
   de la nota ≤ total original).
 
 ## Phase 5: HTTP y despliegue
