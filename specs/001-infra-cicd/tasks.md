@@ -163,35 +163,35 @@ despliega nada.
 
 ### Pruebas (escribir primero)
 
-- [ ] T046 [P] [US5] Escribir `tests/unit/test_db_client.py`:
+- [X] T046 [P] [US5] Escribir `tests/unit/test_db_client.py`:
   - `get_database(settings, ssm)` devuelve `None` si no existe `/valheis-timbrado/<stage>/mongodb/uri`.
   - Rechaza (`ValueError`) cualquier URI con usuario o contraseña (userinfo antes de `@`) o sin `authMechanism=MONGODB-AWS` y `authSource=$external`.
   - Crea un único `MongoClient` reutilizado entre invocaciones, con `serverSelectionTimeoutMS=2000` y `tls=True`.
   - Usa la base `valheis_timbrado_<stage>`.
-- [ ] T047 [P] [US5] Escribir `tests/integration/test_indexes.py` (marcador `integration`; usa `MONGODB_TEST_URI` y hace `skip` si falta):
+- [X] T047 [P] [US5] Escribir `tests/integration/test_indexes.py` (marcador `integration`; usa `MONGODB_TEST_URI` y hace `skip` si falta):
   - `apply_indexes(db)` crea `api_keys_tenant` (`{tenant_id: 1, last4: 1}`) y `api_keys_api_key_id_unique` (`{api_key_id: 1}`, único).
   - Ejecutarla dos veces deja el mismo estado.
   - Un índice existente con el mismo nombre y opciones distintas → `IndexConflictError`, sin borrar nada.
-- [ ] T048 [P] [US5] Escribir `tests/unit/test_migrate.py` (con dobles de `get_database` y de `apply_indexes` creados con `unittest.mock`), según `contracts/migrate.md`:
+- [X] T048 [P] [US5] Escribir `tests/unit/test_migrate.py` (con dobles de `get_database` y de `apply_indexes` creados con `unittest.mock`), según `contracts/migrate.md`:
   - Sin URI → `status: "skipped"`.
   - Conflicto de índice → `status: "error"` con `error: {code, message}`.
   - Éxito → `status: "ok"`, `environment`, `database` e `indexes_applied`; el contenido del evento no cambia el resultado.
-- [ ] T049 [P] [US5] Ampliar `tests/unit/test_health.py` con los estados de base de datos:
+- [X] T049 [P] [US5] Ampliar `tests/unit/test_health.py` con los estados de base de datos:
   - `ping` ok → 200, `status: ok`, `database: connected`.
   - `ping` con excepción o timeout → 503, `status: degraded`, `database: unavailable`, sin el mensaje de la excepción en el cuerpo.
   - Sin URI → 200, `database: not_configured`.
 
 ### Implementación
 
-- [ ] T050 [US5] Implementar `src/valheis_timbrado/db/client.py` (cliente de MongoDB cacheado a nivel módulo, validación de la URI y lectura del parámetro SSM). Hace pasar T046.
-- [ ] T051 [US5] Implementar `src/valheis_timbrado/db/indexes.py`: lista versionada `INDEXES` (nombre, colección, llaves y opciones) con los índices de data-model §4; `apply_indexes(db) -> list[str]`, que compara con `index_information()` antes de `create_index`; `IndexConflictError`. Hace pasar T047.
-- [ ] T052 [US5] Implementar `src/valheis_timbrado/handlers/migrate.py` según `contracts/migrate.md`. Hace pasar T048.
-- [ ] T053 [US5] Actualizar `src/valheis_timbrado/handlers/health.py`: usa `get_database` y `db.command("ping")` con timeout de 2 s; mapea los estados de T049 y registra el error solo en el log. Hace pasar T049.
-- [ ] T054 [US5] Actualizar `serverless.yml`:
+- [X] T050 [US5] Implementar `src/valheis_timbrado/db/client.py` (cliente de MongoDB cacheado a nivel módulo, validación de la URI y lectura del parámetro SSM). Hace pasar T046.
+- [X] T051 [US5] Implementar `src/valheis_timbrado/db/indexes.py`: lista versionada `INDEXES` (nombre, colección, llaves y opciones) con los índices de data-model §4; `apply_indexes(db) -> list[str]`, que compara con `index_information()` antes de `create_index`; `IndexConflictError`. Hace pasar T047.
+- [X] T052 [US5] Implementar `src/valheis_timbrado/handlers/migrate.py` según `contracts/migrate.md`. Hace pasar T048.
+- [X] T053 [US5] Actualizar `src/valheis_timbrado/handlers/health.py`: usa `get_database` y `db.command("ping")` con timeout de 2 s; mapea los estados de T049 y registra el error solo en el log. Hace pasar T049.
+- [X] T054 [US5] Actualizar `serverless.yml`:
   - Al rol `valheis-timbrado-${sls:stage}-lambda` agregar `ssm:GetParameter` sobre `/valheis-timbrado/${sls:stage}/mongodb/uri`.
   - Agregar la función `migrate` (sin eventos, `timeout: 60`, mismo rol, sin `vpc`). Su alarma se crea en T039, junto con el SNS topic.
   - Ninguna función declara `vpc`: la conexión a Atlas es directa (constitución v1.5.0).
-- [ ] T058 [US5] Escribir `docs/runbooks/atlas.md` (FR-019, SC-007), un procedimiento por ambiente con objetivo de menos de 1 hora:
+- [X] T058 [US5] Escribir `docs/runbooks/atlas.md` (FR-019, SC-007), un procedimiento por ambiente con objetivo de menos de 1 hora:
   - Crear un proyecto por ambiente y un cluster en la región AWS más cercana a la del stage. El tier debe soportar autenticación AWS IAM: verificar antes de crear.
   - Poner la lista de acceso del proyecto en `0.0.0.0/0` (conexión directa; constitución v1.5.0) y anotar que la advertencia de Atlas es esperada.
   - Crear los tres Database Users de tipo AWS IAM Role de data-model §5: `-lambda` (`readWrite` sobre `valheis_timbrado_<stage>`), `-authorizer` (`read` sobre `tenants` y `api_keys`) y `-operator` (`readWrite` sobre `tenants` y `api_keys`). Los ARN son fijos por nombre, así que se puede hacer antes del primer despliegue.
