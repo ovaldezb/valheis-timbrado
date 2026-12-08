@@ -123,6 +123,44 @@ functions:
           path: /v1/admin/{proxy+}
           authorizer: aws_iam
 
+  # API de timbrado (spec 002): API key + autorizador de tenants. 29 s: el límite de API Gateway;
+  # cada llamada a SW tiene 10 s y se reintenta una vez (research R3).
+  cfdi:
+    handler: bootstrap
+    role: CfdiRole
+    timeout: 29
+    memorySize: 512
+    package:
+      artifact: bin/cfdi.zip
+    environment:
+      CFDI_BUCKET: !Ref CfdiBucket
+    events:
+      - http:
+          method: post
+          path: /v1/emisores/{rfc}/cfdi/{tipo}
+          private: true
+          authorizer: *tenantAuthorizer
+      - http:
+          method: get
+          path: /v1/emisores/{rfc}/cfdi
+          private: true
+          authorizer: *tenantAuthorizer
+      - http:
+          method: get
+          path: /v1/cfdi/{uuid}
+          private: true
+          authorizer: *tenantAuthorizer
+      - http:
+          method: get
+          path: /v1/bitacora
+          private: true
+          authorizer: *tenantAuthorizer
+      - http:
+          method: get
+          path: /v1/uso
+          private: true
+          authorizer: *tenantAuthorizer
+
 resources:
   Resources:
     # --- Roles (todos con la PermissionsBoundary del stage) ---
@@ -258,6 +296,42 @@ resources:
                 - Effect: Allow
                   Action: apigateway:POST
                   Resource: arn:aws:apigateway:${aws:region}::/usageplans/*/keys
+
+    # Lambda de timbrado: base, cuenta de SW y los archivos de comprobantes (solo leer y escribir;
+    # el bucket tiene Object Lock, nadie borra).
+    CfdiRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-cfdi
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: cfdi
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-cfdi:*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/sw-*
+                - Effect: Allow
+                  Action:
+                    - s3:GetObject
+                    - s3:PutObject
+                  Resource: arn:aws:s3:::valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}/cfdi/*
 
     # Falla del autorizador (base o pepper no disponibles) → 503 sin detalles; no se cachea.
     AuthorizerFailureResponse:
@@ -442,6 +516,78 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
 
+    CfdiErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-cfdi-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-cfdi
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    # Bitácora o estado de una solicitud que no se pudieron escribir (FR-034, D-022)
+    CfdiIncidentsFilter:
+      Type: AWS::Logs::MetricFilter
+      DependsOn: CfdiLogGroup
+      Properties:
+        LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-cfdi
+        FilterPattern: '{ ($.event = "bitacora_write_failed") || ($.event = "state_write_failed") }'
+        MetricTransformations:
+          - MetricNamespace: valheis-timbrado/${sls:stage}
+            MetricName: CfdiIncidents
+            MetricValue: "1"
+            DefaultValue: 0
+
+    CfdiIncidentsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-cfdi-incidents
+        Namespace: valheis-timbrado/${sls:stage}
+        MetricName: CfdiIncidents
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    # Timbrados que SW no confirmó: unos cuantos son normales (el cliente reintenta); muchos en
+    # 5 minutos indican una falla de SW.
+    CfdiPendingFilter:
+      Type: AWS::Logs::MetricFilter
+      DependsOn: CfdiLogGroup
+      Properties:
+        LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-cfdi
+        FilterPattern: '{ $.event = "pac_pending" }'
+        MetricTransformations:
+          - MetricNamespace: valheis-timbrado/${sls:stage}
+            MetricName: CfdiPending
+            MetricValue: "1"
+            DefaultValue: 0
+
+    CfdiPendingAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-cfdi-pending
+        Namespace: valheis-timbrado/${sls:stage}
+        MetricName: CfdiPending
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 5
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
     Api5xxAlarm:
       Type: AWS::CloudWatch::Alarm
       Properties:
@@ -506,5 +652,7 @@ resources:
       Value: !GetAtt OperatorRole.Arn
     AdminRoleArn:
       Value: !GetAtt AdminRole.Arn
+    CfdiRoleArn:
+      Value: !GetAtt CfdiRole.Arn
     CfdiBucketName:
       Value: !Ref CfdiBucket

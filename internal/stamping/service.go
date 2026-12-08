@@ -320,7 +320,7 @@ func (s *Service) procesar(ctx context.Context, sol Solicitud, c *cfdi.Comproban
 		sol.Estado, sol.Error, sol.LeaseHasta, sol.UpdatedAt = Rechazada, e, s.now(), s.now()
 		sol.Historial = append(sol.Historial, Paso{PasoRechazada, s.now()})
 		if gerr := s.Solicitudes.Guardar(ctx, sol); gerr != nil {
-			s.Log.Error("no se guardó el rechazo del PAC", "customid", sol.ID, "error", gerr.Error())
+			s.Log.Error("no se guardó el rechazo del PAC", "event", "state_write_failed", "customid", sol.ID, "error", gerr.Error())
 		}
 		ev.Evento, ev.Estatus, ev.Error = EvErrorPAC, EstatusError, e
 		s.registrar(ctx, ev)
@@ -347,13 +347,13 @@ func (s *Service) pendiente(ctx context.Context, sol Solicitud, uuid string, ev 
 	sol.Estado, sol.UUID, sol.LeaseHasta, sol.UpdatedAt = Pendiente, uuid, now, now
 	sol.Historial = append(sol.Historial, Paso{PasoPendiente, now})
 	if err := s.Solicitudes.Guardar(ctx, sol); err != nil {
-		s.Log.Error("no se guardó la solicitud pendiente", "customid", sol.ID, "error", err.Error())
+		s.Log.Error("no se guardó la solicitud pendiente", "event", "state_write_failed", "customid", sol.ID, "error", err.Error())
 	}
 	msg := ""
 	if cause != nil {
 		msg = cause.Error()
 	}
-	s.Log.Warn("timbrado pendiente de confirmar", "customid", sol.ID, "uuid", uuid, "error", msg)
+	s.Log.Warn("timbrado pendiente de confirmar", "event", "pac_pending", "customid", sol.ID, "uuid", uuid, "error", msg)
 	ev.Evento, ev.Estatus, ev.UUID = EvErrorPAC, EstatusPendiente, uuid
 	ev.Error = &ErrorInfo{Origen: "pac", Tipo: apperr.Unavailable, Codigo: "pac_pending",
 		Mensaje: "El PAC no confirmó el timbrado"}
@@ -403,7 +403,7 @@ func (s *Service) finalizar(ctx context.Context, sol Solicitud, c *cfdi.Comproba
 	sol.Historial = append(sol.Historial, Paso{PasoTimbrada, now})
 	if err := s.Solicitudes.Guardar(ctx, sol); err != nil {
 		// El comprobante ya está guardado: un reintento lo recupera con el customid.
-		s.Log.Error("no se marcó la solicitud como timbrada", "customid", sol.ID, "uuid", t.UUID, "error", err.Error())
+		s.Log.Error("no se marcó la solicitud como timbrada", "event", "state_write_failed", "customid", sol.ID, "uuid", t.UUID, "error", err.Error())
 	}
 	ev.Estatus, ev.TimbradaAt = EstatusExito, &now
 	s.registrar(ctx, ev)

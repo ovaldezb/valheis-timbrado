@@ -82,7 +82,9 @@ func TestURLPrefirmada(t *testing.T) {
 	}
 	// Sin credenciales no se puede firmar.
 	sin := New(s3.New(s3.Options{Region: "us-east-1", Credentials: aws.CredentialsProviderFunc(
-		func(context.Context) (aws.Credentials, error) { return aws.Credentials{}, errors.New("sin credenciales") })}), "b")
+		func(context.Context) (aws.Credentials, error) {
+			return aws.Credentials{}, errors.New("sin credenciales")
+		})}), "b")
 	if _, err := sin.URL(ctx, "k", time.Minute); err == nil {
 		t.Error("se esperaba error sin credenciales")
 	}

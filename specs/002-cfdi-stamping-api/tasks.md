@@ -30,7 +30,7 @@
   de la nota ≤ total original).
 
 ## Phase 5: HTTP y despliegue
-- [ ] T012 `internal/handler/cfdi` y `cmd/cfdi`; función `cfdi` en `serverless.yml` (permisos de S3 y
+- [X] T012 `internal/handler/cfdi` y `cmd/cfdi`; función `cfdi` en `serverless.yml` (permisos de S3 y
   SW, alarmas de errores y de `bitacora_write_failed`).
 - [ ] T013 Runbook y quickstart; decisiones en `docs/decisiones.md`.
 
