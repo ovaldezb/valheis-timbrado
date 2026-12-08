@@ -37,6 +37,12 @@ var Indexes = []Index{
 	{Name: "admin_audit_at", Collection: "admin_audit", Keys: []Key{{"at", -1}}},
 	{Name: "admin_audit_resource", Collection: "admin_audit", Keys: []Key{{"resource", 1}, {"at", -1}}},
 	{Name: "admin_audit_actor", Collection: "admin_audit", Keys: []Key{{"actor", 1}, {"at", -1}}},
+	// spec 002: timbrado
+	{Name: "solicitudes_tenant_llave", Collection: "solicitudes", Keys: []Key{{"tenant_id", 1}, {"rfc", 1}, {"llave", 1}}},
+	{Name: "comprobantes_emisor_serie_folio", Collection: "comprobantes", Keys: []Key{{"rfc", 1}, {"serie", 1}, {"folio", 1}}, Unique: true},
+	{Name: "comprobantes_tenant_fecha", Collection: "comprobantes", Keys: []Key{{"tenant_id", 1}, {"created_at", -1}}},
+	{Name: "bitacora_tenant_fecha", Collection: "bitacora", Keys: []Key{{"tenant_id", 1}, {"solicitada_at", -1}, {"_id", -1}}},
+	{Name: "bitacora_rfc_fecha", Collection: "bitacora", Keys: []Key{{"rfc_emisor", 1}, {"solicitada_at", -1}}},
 	// spec 005: catálogos del SAT
 	{Name: "catalogos_catalogo", Collection: "catalogos", Keys: []Key{{"catalogo", 1}}},
 }

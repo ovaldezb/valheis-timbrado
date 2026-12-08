@@ -50,4 +50,5 @@ Eventos: `timbrado`, `reintento_idempotente`, `rechazo_validacion`, `error_pac`,
 `conflicto_idempotencia`, `solicitud_incompleta`, `emisor_no_autorizado`, `pendiente_resuelto`.
 Estatus: `exito`, `error`, `pendiente`.
 
-Índices: `bitacora_tenant_fecha` (`tenant_id`, `solicitada_at` desc), `bitacora_rfc_fecha`.
+Índices: `bitacora_tenant_fecha` (`tenant_id`, `solicitada_at` desc, `_id` desc: orden estable para el
+cursor), `bitacora_rfc_fecha` (`rfc_emisor`, `solicitada_at` desc).
