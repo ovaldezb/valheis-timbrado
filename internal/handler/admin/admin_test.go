@@ -42,7 +42,7 @@ func newEnv() env {
 	log := obs.NewLogger(logs, "pruebas")
 	svc, mem := core.NewInMemory(catalog.Basic(), func() time.Time { return now },
 		bytes.NewReader(bytes.Repeat([]byte{9}, 4096)), log)
-	return env{h: New(svc, role, log), mem: mem, logs: logs}
+	return env{h: New(svc, Access{OperatorRole: role}, log), mem: mem, logs: logs}
 }
 
 func (e env) call(t *testing.T, arn, method, path, body string, query map[string]string) (int, map[string]any, events.APIGatewayProxyResponse) {

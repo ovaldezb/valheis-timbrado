@@ -94,6 +94,32 @@ jobs:
             *) echo "::error::migrate: $(jq -c . migrate.json)"; exit 1 ;;
           esac
 
+      # Consola web (spec 006): el mismo build para los dos ambientes; config.json sale del stack
+      - name: consola (build)
+        working-directory: web
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: consola (publicar)
+        run: |
+          aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs' >outputs.json
+          bucket=$(jq -er '.[] | select(.OutputKey == "ConsoleBucketName") | .OutputValue' outputs.json)
+          dist=$(jq -er '.[] | select(.OutputKey == "ConsoleDistributionId") | .OutputValue' outputs.json)
+          scripts/console-config.sh "$STAGE" "${{ vars.AWS_REGION }}" outputs.json >web/dist/consola/browser/config.json
+          cd web/dist/consola/browser
+          # Archivos con hash: inmutables. No se borran los anteriores: una pestaña abierta con la
+          # versión previa todavía los pide al navegar.
+          aws s3 sync . "s3://$bucket" --exclude index.html --exclude config.json \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp index.html "s3://$bucket/index.html" --cache-control "no-cache"
+          aws s3 cp config.json "s3://$bucket/config.json" --cache-control "no-cache" \
+            --content-type application/json
+          aws cloudfront create-invalidation --distribution-id "$dist" \
+            --paths /index.html /config.json / >/dev/null
+          echo "Consola: $(jq -r '.[] | select(.OutputKey == "ConsoleUrl") | .OutputValue' "$GITHUB_WORKSPACE/outputs.json")"
+
       - name: datos para las pruebas de humo
         id: smoke
         run: |
@@ -110,7 +136,10 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$key"
+          consola=$(aws cloudformation describe-stacks --stack-name "$STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='ConsoleUrl'].OutputValue" --output text)
           {
+            echo "consola=$consola"
             echo "url=$url"
             echo "bucket=$bucket"
             echo "key=$key"
@@ -121,6 +150,7 @@ jobs:
           SMOKE_BASE_URL: ${{ steps.smoke.outputs.url }}
           SMOKE_API_KEY: ${{ steps.smoke.outputs.key }}
           SMOKE_BUCKET: ${{ steps.smoke.outputs.bucket }}
+          SMOKE_CONSOLE_URL: ${{ steps.smoke.outputs.consola }}
           SMOKE_STAGE: ${{ inputs.stage }}
           SMOKE_REGION: ${{ vars.AWS_REGION }}
           EXPECTED_VERSION: ${{ inputs.version }}

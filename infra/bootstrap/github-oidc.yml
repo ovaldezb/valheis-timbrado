@@ -232,6 +232,31 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: us-east-1
+              # Consola web (D-026): publicar el sitio y la configuración, invalidar la caché
+              - Sid: ConsoleSiteBucket
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-web-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ConsoleSiteObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-web-${AWS::AccountId}/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # CloudFront es global y sus IDs son aleatorios: no admite prefijo ni condición de región
+              - Sid: ConsoleInvalidation
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                  - cloudfront:GetInvalidation
+                Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
         # Lecturas que necesita la detección de drift
         - PolicyName: drift
           PolicyDocument:
@@ -318,6 +343,39 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: us-east-1
+              # Consola web: lecturas de la detección de drift
+              - Sid: ReadConsoleAuth
+                Effect: Allow
+                Action:
+                  - cognito-idp:DescribeUserPool
+                  - cognito-idp:DescribeUserPoolClient
+                  - cognito-idp:GetUserPoolMfaConfig
+                  - cognito-identity:DescribeIdentityPool
+                  - cognito-identity:GetIdentityPoolRoles
+                Resource:
+                  - !Sub "arn:aws:cognito-idp:us-east-1:${AWS::AccountId}:userpool/*"
+                  - !Sub "arn:aws:cognito-identity:us-east-1:${AWS::AccountId}:identitypool/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ReadConsoleBucket
+                Effect: Allow
+                Action: s3:GetBucket*
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-web-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ReadConsoleCdn
+                Effect: Allow
+                Action:
+                  - cloudfront:GetDistribution
+                  - cloudfront:GetDistributionConfig
+                  - cloudfront:GetOriginAccessControl
+                  - cloudfront:GetResponseHeadersPolicy
+                Resource:
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:origin-access-control/*"
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:response-headers-policy/*"
               # IAM es global: sin condición de región
               - Sid: ReadRoles
                 Effect: Allow
@@ -403,6 +461,23 @@ Resources:
             Effect: Allow
             Action: execute-api:Invoke
             Resource: !Sub "arn:aws:execute-api:us-east-1:${AWS::AccountId}:*/pruebas/*/v1/admin/*"
+          # Rol de operador: usuarios de la consola web (D-026)
+          - Sid: OperatorConsoleUsers
+            Effect: Allow
+            Action:
+              - cognito-idp:AdminCreateUser
+              - cognito-idp:AdminDisableUser
+              - cognito-idp:AdminEnableUser
+              - cognito-idp:AdminDeleteUser
+              - cognito-idp:AdminGetUser
+              - cognito-idp:AdminResetUserPassword
+              - cognito-idp:AdminSetUserMFAPreference
+              - cognito-idp:AdminUserGlobalSignOut
+              - cognito-idp:ListUsers
+            Resource: !Sub "arn:aws:cognito-idp:us-east-1:${AWS::AccountId}:userpool/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
 
   # pruebas: rol con el que CloudFormation crea los recursos
   CfnExecPruebasRole:
@@ -599,6 +674,105 @@ Resources:
                 Condition:
                   StringEquals:
                     iam:PassedToService: lambda.amazonaws.com
+              # Consola web (D-026). Cognito asigna IDs aleatorios: se acota por región y cuenta. Sin
+              # DeleteUserPool: el pipeline nunca borra a los usuarios (además, DeletionProtection y Retain)
+              - Sid: ConsoleCreateUserPool
+                Effect: Allow
+                Action: cognito-idp:CreateUserPool
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ConsoleUserPool
+                Effect: Allow
+                Action:
+                  - cognito-idp:UpdateUserPool
+                  - cognito-idp:DescribeUserPool
+                  - cognito-idp:SetUserPoolMfaConfig
+                  - cognito-idp:GetUserPoolMfaConfig
+                  - cognito-idp:CreateUserPoolClient
+                  - cognito-idp:UpdateUserPoolClient
+                  - cognito-idp:DeleteUserPoolClient
+                  - cognito-idp:DescribeUserPoolClient
+                  - cognito-idp:TagResource
+                  - cognito-idp:UntagResource
+                  - cognito-idp:ListTagsForResource
+                Resource: !Sub "arn:aws:cognito-idp:us-east-1:${AWS::AccountId}:userpool/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ConsoleCreateIdentityPool
+                Effect: Allow
+                Action: cognito-identity:CreateIdentityPool
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: ConsoleIdentityPool
+                Effect: Allow
+                Action:
+                  - cognito-identity:UpdateIdentityPool
+                  - cognito-identity:DeleteIdentityPool
+                  - cognito-identity:DescribeIdentityPool
+                  - cognito-identity:SetIdentityPoolRoles
+                  - cognito-identity:GetIdentityPoolRoles
+                  - cognito-identity:TagResource
+                  - cognito-identity:UntagResource
+                  - cognito-identity:ListTagsForResource
+                Resource: !Sub "arn:aws:cognito-identity:us-east-1:${AWS::AccountId}:identitypool/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # SetIdentityPoolRoles exige pasar el rol de la consola, y solo ese, a Cognito
+              - Sid: PassConsoleRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-pruebas-console"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cognito-identity.amazonaws.com
+              - Sid: ConsoleBucket
+                Effect: Allow
+                Action:
+                  - s3:CreateBucket
+                  - s3:DeleteBucket
+                  - s3:PutEncryptionConfiguration
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:PutBucketOwnershipControls
+                  - s3:PutBucketPolicy
+                  - s3:DeleteBucketPolicy
+                  - s3:PutBucketTagging
+                  - s3:Get*
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-pruebas-web-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              # CloudFront es global y sus IDs son aleatorios: sin prefijo ni condición de región
+              - Sid: ConsoleCdn
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateDistribution
+                  - cloudfront:UpdateDistribution
+                  - cloudfront:DeleteDistribution
+                  - cloudfront:GetDistribution
+                  - cloudfront:GetDistributionConfig
+                  - cloudfront:TagResource
+                  - cloudfront:UntagResource
+                  - cloudfront:ListTagsForResource
+                  - cloudfront:CreateOriginAccessControl
+                  - cloudfront:UpdateOriginAccessControl
+                  - cloudfront:DeleteOriginAccessControl
+                  - cloudfront:GetOriginAccessControl
+                  - cloudfront:GetOriginAccessControlConfig
+                  - cloudfront:CreateResponseHeadersPolicy
+                  - cloudfront:UpdateResponseHeadersPolicy
+                  - cloudfront:DeleteResponseHeadersPolicy
+                  - cloudfront:GetResponseHeadersPolicy
+                  - cloudfront:GetResponseHeadersPolicyConfig
+                Resource:
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:origin-access-control/*"
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:response-headers-policy/*"
 
   # produccion: despliegue
   GhaDeployProduccionRole:
@@ -731,6 +905,31 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: us-west-1
+              # Consola web (D-026): publicar el sitio y la configuración, invalidar la caché
+              - Sid: ConsoleSiteBucket
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-produccion-web-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ConsoleSiteObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-produccion-web-${AWS::AccountId}/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # CloudFront es global y sus IDs son aleatorios: no admite prefijo ni condición de región
+              - Sid: ConsoleInvalidation
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                  - cloudfront:GetInvalidation
+                Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
         # Lecturas que necesita la detección de drift
         - PolicyName: drift
           PolicyDocument:
@@ -817,6 +1016,39 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: us-west-1
+              # Consola web: lecturas de la detección de drift
+              - Sid: ReadConsoleAuth
+                Effect: Allow
+                Action:
+                  - cognito-idp:DescribeUserPool
+                  - cognito-idp:DescribeUserPoolClient
+                  - cognito-idp:GetUserPoolMfaConfig
+                  - cognito-identity:DescribeIdentityPool
+                  - cognito-identity:GetIdentityPoolRoles
+                Resource:
+                  - !Sub "arn:aws:cognito-idp:us-west-1:${AWS::AccountId}:userpool/*"
+                  - !Sub "arn:aws:cognito-identity:us-west-1:${AWS::AccountId}:identitypool/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ReadConsoleBucket
+                Effect: Allow
+                Action: s3:GetBucket*
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-produccion-web-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ReadConsoleCdn
+                Effect: Allow
+                Action:
+                  - cloudfront:GetDistribution
+                  - cloudfront:GetDistributionConfig
+                  - cloudfront:GetOriginAccessControl
+                  - cloudfront:GetResponseHeadersPolicy
+                Resource:
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:origin-access-control/*"
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:response-headers-policy/*"
               # IAM es global: sin condición de región
               - Sid: ReadRoles
                 Effect: Allow
@@ -902,6 +1134,23 @@ Resources:
             Effect: Allow
             Action: execute-api:Invoke
             Resource: !Sub "arn:aws:execute-api:us-west-1:${AWS::AccountId}:*/produccion/*/v1/admin/*"
+          # Rol de operador: usuarios de la consola web (D-026)
+          - Sid: OperatorConsoleUsers
+            Effect: Allow
+            Action:
+              - cognito-idp:AdminCreateUser
+              - cognito-idp:AdminDisableUser
+              - cognito-idp:AdminEnableUser
+              - cognito-idp:AdminDeleteUser
+              - cognito-idp:AdminGetUser
+              - cognito-idp:AdminResetUserPassword
+              - cognito-idp:AdminSetUserMFAPreference
+              - cognito-idp:AdminUserGlobalSignOut
+              - cognito-idp:ListUsers
+            Resource: !Sub "arn:aws:cognito-idp:us-west-1:${AWS::AccountId}:userpool/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-west-1
 
   # produccion: rol con el que CloudFormation crea los recursos
   CfnExecProduccionRole:
@@ -1098,6 +1347,105 @@ Resources:
                 Condition:
                   StringEquals:
                     iam:PassedToService: lambda.amazonaws.com
+              # Consola web (D-026). Cognito asigna IDs aleatorios: se acota por región y cuenta. Sin
+              # DeleteUserPool: el pipeline nunca borra a los usuarios (además, DeletionProtection y Retain)
+              - Sid: ConsoleCreateUserPool
+                Effect: Allow
+                Action: cognito-idp:CreateUserPool
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ConsoleUserPool
+                Effect: Allow
+                Action:
+                  - cognito-idp:UpdateUserPool
+                  - cognito-idp:DescribeUserPool
+                  - cognito-idp:SetUserPoolMfaConfig
+                  - cognito-idp:GetUserPoolMfaConfig
+                  - cognito-idp:CreateUserPoolClient
+                  - cognito-idp:UpdateUserPoolClient
+                  - cognito-idp:DeleteUserPoolClient
+                  - cognito-idp:DescribeUserPoolClient
+                  - cognito-idp:TagResource
+                  - cognito-idp:UntagResource
+                  - cognito-idp:ListTagsForResource
+                Resource: !Sub "arn:aws:cognito-idp:us-west-1:${AWS::AccountId}:userpool/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ConsoleCreateIdentityPool
+                Effect: Allow
+                Action: cognito-identity:CreateIdentityPool
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: ConsoleIdentityPool
+                Effect: Allow
+                Action:
+                  - cognito-identity:UpdateIdentityPool
+                  - cognito-identity:DeleteIdentityPool
+                  - cognito-identity:DescribeIdentityPool
+                  - cognito-identity:SetIdentityPoolRoles
+                  - cognito-identity:GetIdentityPoolRoles
+                  - cognito-identity:TagResource
+                  - cognito-identity:UntagResource
+                  - cognito-identity:ListTagsForResource
+                Resource: !Sub "arn:aws:cognito-identity:us-west-1:${AWS::AccountId}:identitypool/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # SetIdentityPoolRoles exige pasar el rol de la consola, y solo ese, a Cognito
+              - Sid: PassConsoleRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/valheis-timbrado-produccion-console"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cognito-identity.amazonaws.com
+              - Sid: ConsoleBucket
+                Effect: Allow
+                Action:
+                  - s3:CreateBucket
+                  - s3:DeleteBucket
+                  - s3:PutEncryptionConfiguration
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:PutBucketOwnershipControls
+                  - s3:PutBucketPolicy
+                  - s3:DeleteBucketPolicy
+                  - s3:PutBucketTagging
+                  - s3:Get*
+                Resource: !Sub "arn:aws:s3:::valheis-timbrado-produccion-web-${AWS::AccountId}"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              # CloudFront es global y sus IDs son aleatorios: sin prefijo ni condición de región
+              - Sid: ConsoleCdn
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateDistribution
+                  - cloudfront:UpdateDistribution
+                  - cloudfront:DeleteDistribution
+                  - cloudfront:GetDistribution
+                  - cloudfront:GetDistributionConfig
+                  - cloudfront:TagResource
+                  - cloudfront:UntagResource
+                  - cloudfront:ListTagsForResource
+                  - cloudfront:CreateOriginAccessControl
+                  - cloudfront:UpdateOriginAccessControl
+                  - cloudfront:DeleteOriginAccessControl
+                  - cloudfront:GetOriginAccessControl
+                  - cloudfront:GetOriginAccessControlConfig
+                  - cloudfront:CreateResponseHeadersPolicy
+                  - cloudfront:UpdateResponseHeadersPolicy
+                  - cloudfront:DeleteResponseHeadersPolicy
+                  - cloudfront:GetResponseHeadersPolicy
+                  - cloudfront:GetResponseHeadersPolicyConfig
+                Resource:
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:origin-access-control/*"
+                  - !Sub "arn:aws:cloudfront::${AWS::AccountId}:response-headers-policy/*"
 
 Outputs:
   GhaCiRoleArn:

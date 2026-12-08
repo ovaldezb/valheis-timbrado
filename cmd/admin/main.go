@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"os"
 	"time"
 
 	"github.com/aws/aws-lambda-go/lambda"
@@ -47,5 +48,11 @@ func main() {
 		Rand:    rand.Reader,
 		Log:     a.Log,
 	}
-	lambda.Start(handler.New(svc, a.Settings.OperatorRoleName(), a.Log).Handle)
+	console, err := handler.ConsoleFromEnv(os.Getenv, a.Settings.Stage)
+	if err != nil {
+		a.Log.Error("configuración de la consola inválida", "error", err.Error())
+		os.Exit(1)
+	}
+	access := handler.Access{OperatorRole: a.Settings.OperatorRoleName(), Console: console}
+	lambda.Start(handler.New(svc, access, a.Log).Handle)
 }

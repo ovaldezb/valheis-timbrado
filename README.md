@@ -12,6 +12,7 @@ sistemas propios) envían el comprobante en JSON y reciben el XML timbrado y su 
 | Recibo de nómina 1.2 | `POST /v1/emisores/{rfc}/cfdi/nomina` | 004 |
 | Consultas, bitácora y uso | `GET /v1/cfdi/{uuid}`, `/v1/emisores/{rfc}/cfdi`, `/v1/bitacora`, `/v1/uso` | 002 |
 | Administración | `/v1/admin/*` (tenants, tokens, emisores, CSD, series, plantillas, auditoría) | 003 |
+| Consola web | `https://<distribución>.cloudfront.net` (output `ConsoleUrl`), sobre `/v1/admin/*` | 006 |
 
 ## Arquitectura
 
@@ -19,6 +20,7 @@ sistemas propios) envían el comprobante en JSON y reciben el XML timbrado y su 
 cliente ──x-api-key──▶ API Gateway (REST) ──autorizador (Go)──▶ Lambda cfdi (Go) ──▶ SW
                               │                                      │
 operador ──firma IAM+MFA──▶ /v1/admin/* ──▶ Lambda admin (Go)        ├──▶ MongoDB Atlas (IAM, sin contraseñas)
+consola (Angular, Cognito+TOTP) ──SigV4──┘
                                                                      └──▶ S3 (XML/PDF, Object Lock 5 años)
 administrador ──aws lambda invoke──▶ Lambda catalogos (Python + xlrd) ──▶ catálogos del SAT en MongoDB
 ```
@@ -48,6 +50,7 @@ MONGODB_TEST_URI=mongodb://localhost:27018 make test-integration
 make lint
 MONGODB_TEST_URI=mongodb://localhost:27018 uv run pytest --cov
 uv run ruff check . && uv run mypy --strict src
+cd web && pnpm install && pnpm lint && pnpm test:coverage && pnpm build   # consola (spec 006)
 ```
 
 Catálogos del SAT en el mongo local y validación de los vectores contra ellos:
@@ -62,11 +65,12 @@ Catálogos del SAT en el mongo local y validación de los vectores contra ellos:
 | Cuenta de SW y CSD | [sw.md](docs/runbooks/sw.md) |
 | Timbrado: incidentes y pendientes | [timbrado.md](docs/runbooks/timbrado.md) |
 | Catálogos del SAT | [catalogos.md](docs/runbooks/catalogos.md) |
+| Consola web: operadores, MFA, problemas | [consola.md](docs/runbooks/consola.md) |
 
 ## Specs
 
 `specs/001-infra-cicd` (infraestructura y CI/CD) · `002-cfdi-stamping-api` (timbrado) ·
-`003-admin-api` (administración) · `004-nomina` · `005-catalogos`. Cada una con `spec.md`,
+`003-admin-api` (administración) · `004-nomina` · `005-catalogos` · `006-consola`. Cada una con `spec.md`,
 `plan.md`, `tasks.md` y su quickstart.
 
 **Datos de clientes**: nunca en el repositorio (es público). Las pruebas usan los RFC de prueba
