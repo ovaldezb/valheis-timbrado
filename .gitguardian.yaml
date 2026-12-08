@@ -1,0 +1,7 @@
+# Configuración de GitGuardian (ggshield y la integración de GitHub).
+# Solo se ignoran datos de prueba sintéticos: nunca agregues aquí un archivo con secretos reales.
+version: 2
+secret:
+  ignored_paths:
+    # Vectores compartidos Go/Python: tokens derivados de bytes fijos (00..1f, ff…), no credenciales.
+    - testdata/token_vectors.json

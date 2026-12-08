@@ -33,7 +33,8 @@ type server struct {
 	handler  func(w http.ResponseWriter, r *http.Request) bool // true = atendida
 }
 
-const userPass = `{"user":"usuario@pruebas.com","password":"contraseña1234"}`
+// Credenciales de ejemplo de la documentación de SW, no reales. ggignore
+const userPass = `{"user":"usuario@pruebas.com","password":"contraseña1234"}` // ggignore
 
 func newServer(t *testing.T) *server {
 	s := &server{}
