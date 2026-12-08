@@ -93,6 +93,8 @@ export class Shell {
     { ruta: '/', nombre: 'Inicio', icono: 'ri-dashboard-3-line' },
     { ruta: '/tenants', nombre: 'Tenants', icono: 'ri-building-2-line' },
     { ruta: '/emisores', nombre: 'Emisores', icono: 'ri-file-list-3-line' },
+    { ruta: '/operacion', nombre: 'Operación', icono: 'ri-pulse-line' },
+    { ruta: '/facturacion', nombre: 'Facturación', icono: 'ri-bill-line' },
     { ruta: '/auditoria', nombre: 'Auditoría', icono: 'ri-shield-check-line' },
   ] as const;
 

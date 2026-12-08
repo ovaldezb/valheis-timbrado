@@ -7,17 +7,24 @@ import type {
   AuditQuery,
   AuditRecord,
   Certificado,
+  Corte,
   CsdUpload,
   Emisor,
   EmisorCreate,
   EmisorPatch,
+  EstadoCuenta,
+  Evento,
+  EventosQuery,
   IssuedToken,
   Page,
   Plantilla,
   PlantillaCreate,
   PlantillaPatch,
+  ResumenOperacion,
   Saldo,
   Serie,
+  Tarifa,
+  TarifaInput,
   Tenant,
   TenantCreate,
   TenantPatch,
@@ -107,6 +114,35 @@ export class AdminApi {
     return this.get('/pac/saldo');
   }
 
+  // --- Operación y facturación (spec 007) ---
+  async getResumenOperacion(from: string, to: string): Promise<ResumenOperacion> {
+    return this.get('/operacion/resumen', { from, to });
+  }
+  async listEventos(q: EventosQuery = {}): Promise<Page<Evento>> {
+    return this.get('/operacion/eventos', { ...q });
+  }
+  async listTarifas(id: string): Promise<Page<Tarifa>> {
+    return this.get(`/tenants/${seg(id)}/tarifas`);
+  }
+  async setTarifa(id: string, body: TarifaInput): Promise<Tarifa> {
+    return this.send('PUT', `/tenants/${seg(id)}/tarifas`, body);
+  }
+  async getFacturacion(periodo: string): Promise<EstadoCuenta> {
+    return this.get(`/facturacion/${seg(periodo)}`);
+  }
+  async cerrarPeriodo(periodo: string): Promise<Corte> {
+    return this.send('POST', `/facturacion/${seg(periodo)}/cierre`);
+  }
+  /** CSV de los timbres facturables del tenant en el mes (UTF-8 con BOM). */
+  async detalleFacturable(periodo: string, id: string): Promise<Blob> {
+    const r = await this.fetch(
+      'GET',
+      `/facturacion/${seg(periodo)}/tenants/${seg(id)}/detalle`,
+      'text/csv',
+    );
+    return r.blob();
+  }
+
   private get<T>(path: string, q: Query = {}): Promise<T> {
     return this.request<T>('GET', path + query(q));
   }
@@ -120,9 +156,23 @@ export class AdminApi {
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const r = await this.fetch(method, path, 'application/json', body);
+    if (r.status === 204) {
+      return undefined as T;
+    }
+    return (await r.json()) as T;
+  }
+
+  /** Petición firmada; errores de red, de sesión y de la API como ApiError. */
+  private async fetch(
+    method: string,
+    path: string,
+    accept: string,
+    body?: unknown,
+  ): Promise<Response> {
     const init: RequestInit = {
       method,
-      headers: { Accept: 'application/json' },
+      headers: { Accept: accept },
       cache: 'no-store',
     };
     if (body !== undefined) {
@@ -147,10 +197,7 @@ export class AdminApi {
     if (!r.ok) {
       throw await ApiError.from(r);
     }
-    if (r.status === 204) {
-      return undefined as T;
-    }
-    return (await r.json()) as T;
+    return r;
   }
 }
 

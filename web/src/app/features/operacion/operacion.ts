@@ -1,0 +1,128 @@
+import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
+import { Component, computed, inject, resource, signal } from '@angular/core';
+import { FormField, FormRoot, form } from '@angular/forms/signals';
+
+import { AdminApi } from '../../core/api/admin-api';
+import type { Evento, EventosQuery, Responsable } from '../../core/api/models';
+import { RESPONSABLES, responsable } from '../../shared/control';
+import { ErrorReporter } from '../../shared/error-reporter';
+import { Pager } from '../../shared/pager';
+import { ProblemBox } from '../../shared/problem-box';
+import { toIso } from '../auditoria/auditoria';
+
+const VENTANAS = { '24h': 24, '7d': 24 * 7, '30d': 24 * 30 } as const;
+type Ventana = keyof typeof VENTANAS;
+
+@Component({
+  selector: 'app-operacion',
+  imports: [DatePipe, DecimalPipe, PercentPipe, FormField, FormRoot, ProblemBox],
+  templateUrl: './operacion.html',
+})
+export class Operacion {
+  private readonly api = inject(AdminApi);
+  private readonly errors = inject(ErrorReporter);
+
+  protected readonly responsables = RESPONSABLES;
+  protected readonly responsable = responsable;
+  protected readonly ventanas: readonly { clave: Ventana; nombre: string }[] = [
+    { clave: '24h', nombre: '24 horas' },
+    { clave: '7d', nombre: '7 días' },
+    { clave: '30d', nombre: '30 días' },
+  ];
+  protected readonly ventana = signal<Ventana>('24h');
+  private readonly refresco = signal(0);
+
+  protected readonly resumen = resource({
+    params: () => ({ v: this.ventana(), n: this.refresco() }),
+    loader: ({ params }) => {
+      const to = new Date();
+      const from = new Date(to.getTime() - VENTANAS[params.v] * 3_600_000);
+      return this.api.getResumenOperacion(from.toISOString(), to.toISOString());
+    },
+  });
+  protected readonly resumenProblem = this.errors.watch(this.resumen.error);
+  protected readonly exito = computed(() => {
+    if (!this.resumen.hasValue()) return null;
+    const r = this.resumen.value();
+    return r.solicitudes ? r.timbrados / r.solicitudes : null;
+  });
+
+  private query: EventosQuery = {};
+  protected readonly pager = new Pager<Evento>(
+    (cursor) => this.api.listEventos({ ...this.query, cursor }),
+    this.errors,
+  );
+
+  private readonly filtrosModel = signal({
+    tenant: '',
+    emisor: '',
+    responsable: '' as Responsable | '',
+    codigo: '',
+    uuid: '',
+    correlation_id: '',
+    from: '',
+    to: '',
+  });
+  protected readonly filtros = form(this.filtrosModel, {
+    submission: {
+      action: async () => {
+        await this.buscar();
+        return undefined;
+      },
+    },
+  });
+
+  constructor() {
+    void this.pager.reload();
+  }
+
+  protected elegir(v: Ventana): void {
+    this.ventana.set(v);
+  }
+
+  protected actualizar(): void {
+    this.refresco.update((n) => n + 1);
+    void this.pager.reload();
+  }
+
+  /** Desde el tablero: filtra la bitácora por responsable o por código de error. */
+  protected filtrar(cambio: { responsable?: Responsable; codigo?: string; tenant?: string }): void {
+    this.filtrosModel.update((m) => ({
+      ...m,
+      responsable: cambio.responsable ?? m.responsable,
+      codigo: cambio.codigo ?? m.codigo,
+      tenant: cambio.tenant ?? m.tenant,
+    }));
+    void this.buscar();
+    document.getElementById('bitacora')?.scrollIntoView?.({ behavior: 'smooth' });
+  }
+
+  protected limpiar(): void {
+    this.filtrosModel.set({
+      tenant: '',
+      emisor: '',
+      responsable: '',
+      codigo: '',
+      uuid: '',
+      correlation_id: '',
+      from: '',
+      to: '',
+    });
+    void this.buscar();
+  }
+
+  private buscar(): Promise<void> {
+    const v = this.filtrosModel();
+    this.query = {
+      tenant: v.tenant.trim() || undefined,
+      emisor: v.emisor.trim().toUpperCase() || undefined,
+      responsable: v.responsable || undefined,
+      codigo: v.codigo.trim() || undefined,
+      uuid: v.uuid.trim() || undefined,
+      correlation_id: v.correlation_id.trim() || undefined,
+      from: toIso(v.from),
+      to: toIso(v.to),
+    };
+    return this.pager.reload();
+  }
+}

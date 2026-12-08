@@ -1,0 +1,257 @@
+<header class="mb-8 flex flex-wrap items-end justify-between gap-4 motion-safe:animate-entrada">
+  <div>
+    <h1 class="page-title">
+      <i class="ri-bill-line text-primary" aria-hidden="true"></i> Facturación
+    </h1>
+    <p class="mt-1 text-base-content/75">
+      Timbres cobrables por tenant y mes (hora de la Ciudad de México), con su respaldo.
+    </p>
+  </div>
+  <div>
+    <label class="field-label" for="f-periodo">Mes</label>
+    <input
+      class="input"
+      id="f-periodo"
+      type="month"
+      [max]="maximo"
+      [value]="periodo()"
+      (change)="elegir($any($event.target).value)"
+    />
+  </div>
+</header>
+
+<app-problem [problem]="loadProblem()" />
+<app-problem [problem]="problem()" />
+
+@if (estado.isLoading() && !estado.hasValue()) {
+  <div class="space-y-4" aria-live="polite">
+    <span class="sr-only">Calculando el estado de cuenta…</span>
+    <div class="skeleton h-28 w-full"></div>
+    <div class="skeleton h-64 w-full"></div>
+  </div>
+} @else if (estado.hasValue()) {
+  @let ec = estado.value();
+  <section
+    class="card mb-6 border bg-base-100 shadow-sm motion-safe:animate-aparece"
+    [class.border-success]="ec.cierre"
+    [class.border-base-300]="!ec.cierre"
+    aria-labelledby="estado-titulo"
+  >
+    <div class="card-body">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <h2 id="estado-titulo" class="section-title">
+          @if (ec.cierre) {
+            <i class="ri-lock-line text-success" aria-hidden="true"></i> {{ ec.periodo }} · cerrado
+          } @else {
+            <i class="ri-lock-unlock-line text-warning" aria-hidden="true"></i> {{ ec.periodo }} ·
+            abierto
+          }
+        </h2>
+        @if (cerrable()) {
+          @if (confirmar()) {
+            <div
+              class="flex flex-wrap items-center gap-2 motion-safe:animate-aparece"
+              role="group"
+              aria-label="Confirmar cierre"
+            >
+              <span class="text-sm font-medium"
+                >¿Cerrar {{ ec.periodo }}? No se puede deshacer.</span
+              >
+              <button type="button" class="btn btn-sm btn-error" (click)="cerrar()">
+                Sí, cerrar
+              </button>
+              <button type="button" class="btn btn-sm btn-ghost" (click)="confirmar.set(false)">
+                Cancelar
+              </button>
+            </div>
+          } @else {
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              [disabled]="busy()"
+              (click)="confirmar.set(true)"
+            >
+              <i class="ri-lock-line" aria-hidden="true"></i> Cerrar el mes
+            </button>
+          }
+        }
+      </div>
+      @if (ec.cierre; as c) {
+        <p class="text-sm">
+          Cerrado el {{ c.cerrado_at | date: 'medium' }} por <code>{{ c.actor }}</code>. Huella
+          SHA-256:
+          <code class="break-all select-all">{{ c.sha256 }}</code>
+        </p>
+      } @else {
+        <p class="text-sm text-base-content/75">
+          Cálculo en vivo del {{ ec.calculado_at | date: 'medium' }}. Al cerrarlo queda fijo con su
+          huella SHA-256 y ya no admite cambios de tarifa.
+        </p>
+      }
+      @if (ec.diferencias.length) {
+        <div class="alert alert-warning items-start" role="alert">
+          <i class="ri-alert-line text-xl" aria-hidden="true"></i>
+          <div>
+            <p class="font-medium">El cálculo de hoy no coincide con lo cerrado:</p>
+            <ul class="list-inside list-disc text-sm">
+              @for (d of ec.diferencias; track d) {
+                <li>{{ d }}</li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+      <div class="stats stats-vertical w-full sm:stats-horizontal">
+        <div class="stat">
+          <div class="stat-title">Timbres cobrables</div>
+          <div class="stat-value text-secondary">{{ ec.totales.timbres | number }}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-title">Subtotal</div>
+          <div class="stat-value text-secondary">{{ pesos(ec.totales.subtotal) }}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-title">IVA</div>
+          <div class="stat-value text-secondary">{{ pesos(ec.totales.iva) }}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-title">Total</div>
+          <div class="stat-value text-primary">{{ pesos(ec.totales.total) }}</div>
+          <div class="stat-desc">{{ ec.moneda }}</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section
+    class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+    aria-labelledby="cuentas"
+  >
+    <div class="card-body">
+      <h2 id="cuentas" class="section-title">
+        <i class="ri-building-2-line text-primary" aria-hidden="true"></i> Por tenant
+      </h2>
+      <div class="table-box">
+        <table class="table">
+          <caption class="sr-only">
+            Estado de cuenta por tenant
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Tenant</th>
+              <th scope="col" class="text-right">Timbres</th>
+              <th scope="col">Tarifa</th>
+              <th scope="col" class="text-right">Subtotal</th>
+              <th scope="col" class="text-right">IVA</th>
+              <th scope="col" class="text-right">Total</th>
+              <th scope="col"><span class="sr-only">Detalle</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (t of ec.tenants; track t.tenant_id) {
+              <tr class="hover:bg-base-200">
+                <td>
+                  <a
+                    class="link link-primary font-medium"
+                    [routerLink]="['/tenants', t.tenant_id]"
+                    >{{ t.nombre || t.tenant_id }}</a
+                  >
+                  @if (t.desglose.length) {
+                    <details class="text-xs">
+                      <summary class="cursor-pointer text-base-content/75">Desglose</summary>
+                      <ul>
+                        @for (d of t.desglose; track d.emisor + d.tipo) {
+                          <li>
+                            <code>{{ d.emisor }}</code> · {{ d.tipo }}: {{ d.cantidad | number }}
+                          </li>
+                        }
+                      </ul>
+                    </details>
+                  }
+                </td>
+                <td class="text-right font-semibold">{{ t.timbres | number }}</td>
+                <td>
+                  @if (t.tarifa; as tf) {
+                    {{ precio(tf.precio_unitario) }}
+                    <span class="text-xs text-base-content/75"
+                      >+ IVA {{ porcentaje(tf.iva_tasa) }} · desde {{ tf.vigente_desde }}</span
+                    >
+                  }
+                  @if (t.avisos.includes('sin_tarifa')) {
+                    <a
+                      class="badge badge-warning gap-1"
+                      [routerLink]="['/tenants', t.tenant_id]"
+                      fragment="tarifas"
+                    >
+                      <i class="ri-alert-line" aria-hidden="true"></i> Sin tarifa
+                    </a>
+                  }
+                </td>
+                <td class="text-right">{{ pesos(t.subtotal) }}</td>
+                <td class="text-right">{{ pesos(t.iva) }}</td>
+                <td class="text-right font-semibold">{{ pesos(t.total) }}</td>
+                <td class="text-right">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm text-primary"
+                    [disabled]="descargando() === t.tenant_id || t.timbres === 0"
+                    (click)="detalle(t)"
+                    [attr.aria-label]="'Descargar el detalle de ' + t.tenant_id + ' (CSV)'"
+                  >
+                    <i
+                      class="ri-download-2-line"
+                      [class.animate-bounce]="descargando() === t.tenant_id"
+                      aria-hidden="true"
+                    ></i>
+                    CSV
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="7" class="text-base-content/75">Sin timbres cobrables en el mes.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  @if (ec.conciliacion; as c) {
+    <section
+      class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+      aria-labelledby="conciliacion"
+    >
+      <div class="card-body">
+        <h2 id="conciliacion" class="section-title">
+          <i class="ri-scales-3-line text-primary" aria-hidden="true"></i> Conciliación con el PAC
+        </h2>
+        <div class="stats stats-vertical w-full sm:stats-horizontal">
+          <div class="stat">
+            <div class="stat-title">Cobrables (bitácora)</div>
+            <div class="stat-value text-secondary">{{ c.facturables | number }}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-title">Consumidos en SW</div>
+            <div class="stat-value text-secondary">
+              {{ c.consumidos_pac === null ? '—' : (c.consumidos_pac | number) }}
+            </div>
+            <div class="stat-desc">{{ c.lecturas }}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-title">Diferencia</div>
+            <div
+              class="stat-value"
+              [class.text-success]="c.diferencia === 0"
+              [class.text-warning]="c.diferencia !== null && c.diferencia !== 0"
+            >
+              {{ c.diferencia === null ? '—' : (c.diferencia | number) }}
+            </div>
+          </div>
+        </div>
+        <p class="text-sm text-base-content/75">{{ c.nota }}</p>
+      </div>
+    </section>
+  }
+}

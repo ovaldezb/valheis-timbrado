@@ -13,6 +13,7 @@ sistemas propios) envían el comprobante en JSON y reciben el XML timbrado y su 
 | Consultas, bitácora y uso | `GET /v1/cfdi/{uuid}`, `/v1/emisores/{rfc}/cfdi`, `/v1/bitacora`, `/v1/uso` | 002 |
 | Administración | `/v1/admin/*` (tenants, tokens, emisores, CSD, series, plantillas, auditoría) | 003 |
 | Consola web | `https://<distribución>.cloudfront.net` (output `ConsoleUrl`), sobre `/v1/admin/*` | 006 |
+| Operación, fallos y facturación | `/v1/admin/operacion/*`, `/v1/admin/facturacion/*`, tarifas por tenant; alarmas y tablero | 007 |
 
 ## Arquitectura
 
@@ -23,6 +24,7 @@ operador ──firma IAM+MFA──▶ /v1/admin/* ──▶ Lambda admin (Go)   
 consola (Angular, Cognito+TOTP) ──SigV4──┘
                                                                      └──▶ S3 (XML/PDF, Object Lock 5 años)
 administrador ──aws lambda invoke──▶ Lambda catalogos (Python + xlrd) ──▶ catálogos del SAT en MongoDB
+EventBridge (cada hora) ──▶ Lambda vigia (Go) ──▶ saldo de SW ──▶ conciliación + alarma de saldo
 ```
 
 - **Go por defecto**; Python solo donde una librería lo paga (carga de los `.xls` del SAT). Ver
@@ -66,11 +68,13 @@ Catálogos del SAT en el mongo local y validación de los vectores contra ellos:
 | Timbrado: incidentes y pendientes | [timbrado.md](docs/runbooks/timbrado.md) |
 | Catálogos del SAT | [catalogos.md](docs/runbooks/catalogos.md) |
 | Consola web: operadores, MFA, problemas | [consola.md](docs/runbooks/consola.md) |
+| Fallos, alarmas, tarifas y cierre del mes | [operacion.md](docs/runbooks/operacion.md) |
 
 ## Specs
 
 `specs/001-infra-cicd` (infraestructura y CI/CD) · `002-cfdi-stamping-api` (timbrado) ·
-`003-admin-api` (administración) · `004-nomina` · `005-catalogos` · `006-consola`. Cada una con `spec.md`,
+`003-admin-api` (administración) · `004-nomina` · `005-catalogos` · `006-consola` ·
+`007-control` (operación, fallos y facturación). Cada una con `spec.md`,
 `plan.md`, `tasks.md` y su quickstart.
 
 **Datos de clientes**: nunca en el repositorio (es público). Las pruebas usan los RFC de prueba

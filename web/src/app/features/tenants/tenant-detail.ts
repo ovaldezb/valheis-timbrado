@@ -8,10 +8,11 @@ import type { IssuedToken, Tenant } from '../../core/api/models';
 import { ErrorReporter, type Problem } from '../../shared/error-reporter';
 import { ProblemBox } from '../../shared/problem-box';
 import { rfcList } from '../../shared/text';
+import { TenantTarifas } from './tenant-tarifas';
 
 @Component({
   selector: 'app-tenant-detail',
-  imports: [DatePipe, RouterLink, FormField, FormRoot, ProblemBox],
+  imports: [DatePipe, RouterLink, FormField, FormRoot, ProblemBox, TenantTarifas],
   templateUrl: './tenant-detail.html',
 })
 export class TenantDetail {
