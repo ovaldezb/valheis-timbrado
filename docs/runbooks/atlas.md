@@ -50,7 +50,7 @@ atlas accessLists create 0.0.0.0/0 --type cidrBlock --projectId "$PROJECT" --com
 
 ## 3. Usuarios de base de datos
 
-Son cuatro, todos de tipo *AWS IAM Role*:
+Son cinco, todos de tipo *AWS IAM Role*:
 
 ```bash
 R="arn:aws:iam::$ACCOUNT:role/valheis-timbrado-$STAGE"
@@ -64,6 +64,9 @@ atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-ope
 # API de administración (spec 003): solo sus colecciones; catálogos de solo lectura
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-admin" \
   --role "readWrite@$DB.tenants,readWrite@$DB.api_keys,readWrite@$DB.emisores,readWrite@$DB.plantillas,readWrite@$DB.folios,readWrite@$DB.admin_audit,read@$DB.catalogos,read@$DB.catalogos_meta"
+# Timbrado (spec 002): sus colecciones; emisores y catálogos de solo lectura
+atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-cfdi" \
+  --role "readWrite@$DB.solicitudes,readWrite@$DB.comprobantes,readWrite@$DB.folios,readWrite@$DB.bitacora,read@$DB.emisores,read@$DB.catalogos,read@$DB.catalogos_meta"
 ```
 
 El usuario `-operator` queda solo para emergencias documentadas: la operación diaria va por la API de
@@ -80,10 +83,10 @@ for u in users:
     print(u["username"], u.get("awsIAMType"), u.get("x509Type"),
           [(r["roleName"], r["databaseName"], r.get("collectionName")) for r in u["roles"]])
 bad = [u["username"] for u in users if u.get("awsIAMType") != "ROLE"]
-sys.exit(f"PROHIBIDO: usuarios que no son de rol IAM: {bad}" if bad or len(users) != 4 else 0)'
+sys.exit(f"PROHIBIDO: usuarios que no son de rol IAM: {bad}" if bad or len(users) != 5 else 0)'
 ```
 
-Esperado: exactamente cuatro usuarios, con `ROLE` y los permisos del paso 3 (el autorizador solo `read`). Si
+Esperado: exactamente cinco usuarios, con `ROLE` y los permisos del paso 3 (el autorizador solo `read`). Si
 aparece cualquier otro, bórralo antes de continuar. **Repite este paso en cada revisión de seguridad** y
 cada vez que se cambie un usuario: sin restricción de red, un usuario con contraseña quedaría expuesto a
 internet. El permiso del autorizador se comprueba aquí porque es un rol de servicio que una persona no
