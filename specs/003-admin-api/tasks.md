@@ -52,10 +52,10 @@ Pruebas primero en cada fase (Principio VI). `[P]` = paralelizable.
 
 ## Phase 6: Adaptadores
 
-- [ ] T016 [P] `internal/pac/sw`: autenticación (token del secreto o usuario/contraseña con caché),
+- [X] T016 [P] `internal/pac/sw`: autenticación (token del secreto o usuario/contraseña con caché),
   CSD y saldo, con `httptest.Server` y respuestas de la documentación de SW.
-- [ ] T017 [P] `internal/apigw`: API keys y usage plan (output del stack), con dobles del SDK.
-- [ ] T018 [P] `internal/mongodb/admin.go`: repositorios con pruebas de integración (`mongo:8`).
+- [X] T017 [P] `internal/apigw`: API keys y usage plan (output del stack), con dobles del SDK.
+- [X] T018 [P] `internal/mongodb/admin.go`: repositorios con pruebas de integración (`mongo:8`).
 
 ## Phase 7: HTTP y despliegue
 
