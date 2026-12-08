@@ -150,3 +150,50 @@ func TestMustParsePanics(t *testing.T) {
 	}()
 	MustParse("x")
 }
+
+func TestRoundUp(t *testing.T) {
+	cases := []struct {
+		in     string
+		places int32
+		want   string
+	}{
+		{"1.001", 2, "1.01"},
+		{"1.000", 2, "1.00"},
+		{"1.009", 2, "1.01"},
+		{"-1.001", 2, "-1.01"},
+		{"0.0000001", 6, "0.000001"},
+		{"5", 2, "5.00"},
+		{"159.9999", 2, "160.00"},
+	}
+	for _, c := range cases {
+		if got := MustParse(c.in).RoundUp(c.places).String(); got != c.want {
+			t.Errorf("RoundUp(%s, %d) = %s, quiero %s", c.in, c.places, got, c.want)
+		}
+	}
+}
+
+func TestQuo(t *testing.T) {
+	cases := []struct {
+		a, b   string
+		places int32
+		want   string
+	}{
+		{"100.00", "1", 2, "100.00"},
+		{"1000.00", "20.5", 2, "48.78"},
+		{"1", "3", 6, "0.333333"},
+		{"2", "3", 2, "0.67"},
+		{"-2", "3", 2, "-0.67"},
+		{"0.005", "1", 2, "0.01"},
+	}
+	for _, c := range cases {
+		if got := MustParse(c.a).Quo(MustParse(c.b), c.places).String(); got != c.want {
+			t.Errorf("%s/%s = %s, quiero %s", c.a, c.b, got, c.want)
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("se esperaba panic")
+		}
+	}()
+	MustParse("1").Quo(MustParse("0"), 2)
+}

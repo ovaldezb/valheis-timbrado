@@ -69,7 +69,7 @@
           "@UnidadPeso": "KGM",
           "@NumTotalMercancias": "1",
           "Mercancia": [
-            {"@BienesTransp": "24112700", "@Descripcion": "Cajas de prueba", "@Cantidad": "10", "@ClaveUnidad": "XBX", "@PesoEnKg": "1000.000"}
+            {"@BienesTransp": "24112700", "@Descripcion": "Cajas de prueba", "@Cantidad": "10", "@ClaveUnidad": "XBX", "@MaterialPeligroso": "No", "@PesoEnKg": "1000.000"}
           ],
           "Autotransporte": {
             "@PermSCT": "TPAF01",

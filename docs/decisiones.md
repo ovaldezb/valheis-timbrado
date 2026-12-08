@@ -295,3 +295,44 @@ los complementos. Los XML de referencia (`testdata/cfdi/*.xml`) se revisan a man
 
 **Pendiente de validar en pruebas** (T014): que SW acepte los atributos de sello vacíos en la
 emisión por XML.
+
+## D-021 — Validación previa al timbrado: reglas, tolerancias y catálogos
+
+**Dónde**: `internal/cfdi/validate`. Se corre sobre el comprobante ya completado (serie, folio,
+emisor) y devuelve **todos** los errores con su ruta, el motivo y el valor esperado.
+
+**Aritmética** (Anexo 20, sin tolerancias propias):
+- Importe del concepto entre `(Cantidad ∓ ½·10^-dc)·(ValorUnitario ∓ ½·10^-dv)`, truncado abajo y
+  redondeado arriba a los decimales del Importe. Igual para el Importe de cada impuesto con
+  `(Base ∓ ½·10^-db)·TasaOCuota`.
+- Base de cada impuesto = Importe − Descuento del concepto, salvo el IVA de un concepto que traslada
+  IEPS (su base incluye el IEPS).
+- SubTotal, Descuento, impuestos agrupados y Total: suma de los conceptos redondeada a los
+  decimales de la moneda (`c_Moneda.decimales`), comparación exacta.
+
+**REP**: `ImpuestosP` y `Totales` se comparan contra la suma de los documentos convertida con
+`EquivalenciaDR` / `TipoCambioP`, con tolerancia de **una unidad del último decimal por documento**
+(por pago, en `Totales`). Es el margen que generan los redondeos por documento; el SAT hace la
+validación definitiva.
+
+**Fecha de emisión**: entre 72 h antes y 65 min después de la hora del centro de México (el margen
+cubre Quintana Roo). El SAT valida con la zona del código postal.
+
+**No se valida (y por qué)**: el tipo de cambio contra Banxico (no hay fuente confiable en línea;
+el SAT lo valida), saldos y parcialidades contra pagos previos (FR-026), el corredor
+interoceánico, transporte marítimo/aéreo/ferroviario.
+
+**Contrato de catálogos (amplía D-015, para la spec 005)**:
+| Catálogo | Clave | `attrs` |
+|---|---|---|
+| `c_Moneda` | código | `decimales`, `porcentaje_variacion` |
+| `c_UsoCFDI` | código | `fisica`, `moral` ("Sí"/"No"), `regimen_receptor` (regímenes separados por coma) |
+| `c_ClaveProdServCP` | código | `material_peligroso` ("0", "1" o "0,1") |
+| `c_ConfigAutotransporte` | código | `remolque` ("0", "1" o "0,1") |
+| `c_Estado` | `<pais>:<estado>` | — |
+| `c_Municipio` | `<estado>:<municipio>` | — |
+| `c_Localidad` | `<estado>:<localidad>` | — |
+| `c_Colonia` | `<cp>:<colonia>` | — |
+
+Si `c_Moneda` no trae `decimales`, la validación falla cerrada (503), igual que con un catálogo no
+cargado.

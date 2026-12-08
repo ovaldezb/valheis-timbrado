@@ -10,10 +10,10 @@
 - [X] T002 Generación del XML sin sellar con namespaces y `schemaLocation` por complemento.
 
 ## Phase 2: Validación (US1, US3, US4, US5)
-- [ ] T003 Aritmética del Anexo 20 (límites de importe e impuestos, decimales por moneda) con pruebas
+- [X] T003 Aritmética del Anexo 20 (límites de importe e impuestos, decimales por moneda) con pruebas
   de borde.
-- [ ] T004 Reglas comunes: estructura, catálogos, PPD→99, fecha en ventana de 72 h, emisor completado.
-- [ ] T005 Reglas por tipo: Carta Porte (ubicaciones, distancias, pesos, internacional), ingreso sin
+- [X] T004 Reglas comunes: estructura, catálogos, PPD→99, fecha en ventana de 72 h, emisor completado.
+- [X] T005 Reglas por tipo: Carta Porte (ubicaciones, distancias, pesos, internacional), ingreso sin
   complemento, REP (cero/XXX, saldos, impuestos DR/P/Totales), egreso (relación 01).
 
 ## Phase 3: Timbrado (US1, US2)
