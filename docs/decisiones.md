@@ -260,3 +260,38 @@ Además de D-010, esta rama agrega al rol de ejecución de CloudFormation `logs:
 `logs:DeleteMetricFilter` y `logs:DescribeMetricFilters` (filtro de la alarma de D-016). Un
 administrador debe redesplegar `infra/bootstrap/github-oidc.yml` **antes** del primer despliegue de
 esta rama, o CloudFormation fallará al crear `AdminIncidentsFilter`.
+
+## D-019 — Formato de entrada del timbrado (spec 002)
+
+**Decisión**: el cuerpo es `{"cfdi_Comprobante": {...}}` en la convención XML→JSON de las plantillas
+de los clientes: atributos con `@`, elementos como objetos, elementos repetidos como arreglos (o un
+objeto si es uno solo). Los nombres de elemento pueden llevar prefijo (`cfdi:`, `cfdi_`, `pago20:`,
+`cartaporte31:`/`_`) o no; se normalizan antes de leer. Todos los valores **deben ser cadenas**: un
+número JSON se rechaza. Cualquier llave desconocida se rechaza con su ruta
+(`Conceptos.Concepto[1].@Foo`) y se informan todos los errores, no solo el primero.
+
+**Por qué**: es el formato que ya generan los clientes, corresponde 1:1 con el XML del Anexo 20 y
+evita que un importe pase por float (`116.5` vs `"116.50"`). Un solo juego de structs
+(`internal/cfdi`) sirve para leer el JSON y escribir el XML: la llave JSON se deriva del tag `xml`,
+así no hay dos modelos que se desincronicen.
+
+**No soportado (error explícito)**: Addenda, ComplementoConcepto, Parte y transporte marítimo, aéreo
+o ferroviario en Carta Porte.
+
+**Para los clientes**: sus plantillas no traen impuestos por concepto (`Concepto.Impuestos`). El
+Anexo 20 los exige con `ObjetoImp = 02`, y el servicio los valida (FR-013). Hay que pedirles que los
+envíen. `Serie`, `Folio`, `Emisor` y `LugarExpedicion` pueden omitirse: el servicio los asigna.
+
+## D-020 — El servicio genera el XML; SW sella y timbra
+
+**Decisión**: el servicio genera el XML sin sellar (`Sello`, `NoCertificado` y `Certificado` vacíos)
+y lo manda a la emisión de SW con `customid`. El `IdCCP` de la Carta Porte, si el cliente no lo
+envía, se genera de forma determinista a partir del `customid` (`CCC` + 5-4-4-4-12 hex), para que un
+reintento produzca exactamente el mismo XML.
+
+**Por qué**: el XML lo definen los XSD del SAT. La emisión JSON de SW no documenta cómo representar
+los complementos. Los XML de referencia (`testdata/cfdi/*.xml`) se revisan a mano en cada cambio
+(`go test ./internal/cfdi -run TestXMLReferencia -update` y revisar el diff).
+
+**Pendiente de validar en pruebas** (T014): que SW acepte los atributos de sello vacíos en la
+emisión por XML.

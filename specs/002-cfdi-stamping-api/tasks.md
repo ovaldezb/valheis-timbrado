@@ -4,10 +4,10 @@
 [contracts/cfdi.openapi.yaml](./contracts/cfdi.openapi.yaml). Pruebas primero en cada fase.
 
 ## Phase 1: Modelo y XML
-- [ ] T001 `internal/cfdi`: structs del Comprobante 4.0, Carta Porte 3.1 (autotransporte) y Pagos 2.0
+- [X] T001 `internal/cfdi`: structs del Comprobante 4.0, Carta Porte 3.1 (autotransporte) y Pagos 2.0
   con tags JSON (`@atributo`) y XML (orden de los XSD); normalización de prefijos; decodificación
   estricta con rutas de error. Pruebas: ida y vuelta JSON→XML de los vectores de `testdata/cfdi/`.
-- [ ] T002 Generación del XML sin sellar con namespaces y `schemaLocation` por complemento.
+- [X] T002 Generación del XML sin sellar con namespaces y `schemaLocation` por complemento.
 
 ## Phase 2: Validación (US1, US3, US4, US5)
 - [ ] T003 Aritmética del Anexo 20 (límites de importe e impuestos, decimales por moneda) con pruebas
