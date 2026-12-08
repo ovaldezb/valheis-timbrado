@@ -363,3 +363,28 @@ cargado.
 **FR-026**: para REP y notas de crédito, los UUID relacionados que este servicio emitió se
 verifican (mismo emisor y receptor; REP sobre PPD; la nota no excede el total original si es de la
 misma moneda). Los UUID que no conoce (emitidos con otro PAC) no se validan.
+
+## D-023 — Nómina 1.2: mismo flujo que los demás tipos, reglas de la guía oficial
+
+**Decisión**:
+- La nómina usa la misma ruta (`POST /v1/emisores/{rfc}/cfdi/nomina`), idempotencia, folios,
+  bitácora y consultas que la spec 002. No hay un flujo aparte: solo un complemento más en el modelo
+  y un validador más.
+- Las reglas salen de la *Guía de llenado del comprobante del recibo de pago de nómina y su
+  complemento* del SAT (CFDI 4.0, nómina 1.2). Lista completa en `specs/004-nomina/plan.md`. Lo que
+  la guía deja a criterio del patrón (cálculo de ISR, IMSS, subsidio) no se recalcula: se validan
+  catálogos, condicionales y que todos los totales cuadren exactamente con el detalle.
+- El **registro patronal** sale de la configuración del emisor (constitución) y el servicio lo pone
+  solo si `TipoContrato` es 01–08; con 09, 10 o 99 (asimilados, sin relación laboral) lo quita,
+  porque la guía dice que ahí no aplica. Lo que mande el cliente en ese atributo se ignora.
+- La CURP del patrón persona física sí viene en la solicitud (no está en la configuración del
+  emisor); se exige con emisor persona física y se rechaza con persona moral.
+- Un solo complemento de nómina por CFDI. Si en el mismo periodo hay finiquito y sueldo, se emiten
+  dos CFDI (la guía permite ambas formas; esta es la más simple de validar y de cancelar).
+- La bitácora de nómina no guarda `total` (constitución: sin importes del empleado en logs ni
+  bitácora). La respuesta al cliente y la colección `comprobantes` sí lo tienen.
+- La plantilla de PDF de nómina en SW se configuró como `nomina12`; se confirma al timbrar en pruebas
+  (T007 de la spec 004).
+
+**Por qué**: reutilizar el flujo da a la nómina la misma garantía contra doble timbrado sin código
+nuevo, y la guía oficial es la referencia que usa el SAT y el PAC para rechazar.
