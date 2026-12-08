@@ -1,0 +1,573 @@
+openapi: 3.0.3
+info:
+  title: valheis-timbrado — Administración
+  version: 1.0.0
+  description: >
+    API de administración de la plataforma (spec 003). Solo la invoca el rol de operador del
+    ambiente, con firma SigV4 (servicio execute-api). Los campos desconocidos se rechazan.
+    Los ejemplos usan RFC de prueba del SAT; nunca datos de clientes (Principio IX).
+servers:
+  - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/pruebas
+    variables: { apiId: { default: example } }
+  - url: https://{apiId}.execute-api.us-west-1.amazonaws.com/produccion
+    variables: { apiId: { default: example } }
+security:
+  - SigV4: []
+paths:
+  /v1/admin/emisores:
+    get:
+      operationId: listEmisores
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - in: query
+          name: active
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Página de emisores
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Emisor" } }
+                  next_cursor: { type: string, nullable: true }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createEmisor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmisorCreate" }
+            example:
+              rfc: EKU9003173C9
+              nombre: ESCUELA KEMPER URGATE
+              regimen_fiscal: "601"
+              codigo_postal: "42501"
+              series: { ingreso: FA, ingreso_carta_porte: CP, pago: RP, egreso: NC, nomina: null }
+      responses:
+        "201":
+          description: Emisor creado
+          content: { application/json: { schema: { $ref: "#/components/schemas/Emisor" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/emisores/{rfc}:
+    parameters: [{ $ref: "#/components/parameters/Rfc" }]
+    get:
+      operationId: getEmisor
+      responses:
+        "200":
+          description: Emisor con su completitud por tipo de documento
+          content: { application/json: { schema: { $ref: "#/components/schemas/Emisor" } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateEmisor
+      description: Cambia los campos enviados. `version` es obligatoria (control optimista).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EmisorPatch" } } }
+      responses:
+        "200":
+          description: Emisor actualizado
+          content: { application/json: { schema: { $ref: "#/components/schemas/Emisor" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/emisores/{rfc}/csd:
+    parameters: [{ $ref: "#/components/parameters/Rfc" }]
+    get:
+      operationId: listCsd
+      description: Certificados del emisor registrados en la cuenta del PAC.
+      responses:
+        "200":
+          description: Certificados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Certificado" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: uploadCsd
+      description: >
+        Valida el certificado (RFC, CSD y no FIEL, vigencia) y lo reenvía al PAC con la llave y la
+        contraseña. La llave y la contraseña nunca se guardan ni se registran.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cer_base64, key_base64, password]
+              properties:
+                cer_base64: { type: string, description: "Archivo .cer en base64" }
+                key_base64: { type: string, description: "Archivo .key en base64" }
+                password: { type: string, format: password, minLength: 1 }
+      responses:
+        "201":
+          description: CSD cargado en el PAC
+          content: { application/json: { schema: { $ref: "#/components/schemas/Certificado" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/emisores/{rfc}/csd/{numero}:
+    parameters:
+      - { $ref: "#/components/parameters/Rfc" }
+      - in: path
+        name: numero
+        required: true
+        schema: { type: string, pattern: "^[0-9]{20}$" }
+    delete:
+      operationId: disableCsd
+      responses:
+        "204": { description: Certificado desactivado en el PAC }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/emisores/{rfc}/plantillas:
+    parameters: [{ $ref: "#/components/parameters/Rfc" }]
+    get:
+      operationId: listPlantillas
+      responses:
+        "200":
+          description: Plantillas del emisor
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Plantilla" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createPlantilla
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlantillaCreate" }
+            example:
+              clave: flete
+              clave_prod_serv: "78101800"
+              clave_unidad: E48
+              unidad: Servicio
+              descripcion: Servicio de transporte de carga
+              objeto_imp: "02"
+              impuestos:
+                - { tipo: traslado, impuesto: "002", tipo_factor: Tasa, tasa_o_cuota: "0.160000" }
+                - { tipo: retencion, impuesto: "002", tipo_factor: Tasa, tasa_o_cuota: "0.040000" }
+      responses:
+        "201":
+          description: Plantilla creada
+          content: { application/json: { schema: { $ref: "#/components/schemas/Plantilla" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/emisores/{rfc}/plantillas/{clave}:
+    parameters:
+      - { $ref: "#/components/parameters/Rfc" }
+      - in: path
+        name: clave
+        required: true
+        schema: { type: string, pattern: "^[a-z0-9-]{1,40}$" }
+    get:
+      operationId: getPlantilla
+      responses:
+        "200":
+          description: Plantilla
+          content: { application/json: { schema: { $ref: "#/components/schemas/Plantilla" } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updatePlantilla
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PlantillaPatch" } } }
+      responses:
+        "200":
+          description: Plantilla actualizada
+          content: { application/json: { schema: { $ref: "#/components/schemas/Plantilla" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/emisores/{rfc}/series:
+    parameters: [{ $ref: "#/components/parameters/Rfc" }]
+    get:
+      operationId: listSeries
+      responses:
+        "200":
+          description: Series del emisor con su contador
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Serie" } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/emisores/{rfc}/series/{serie}/folio-inicial:
+    parameters:
+      - { $ref: "#/components/parameters/Rfc" }
+      - in: path
+        name: serie
+        required: true
+        schema: { type: string, pattern: "^[A-Za-z0-9]{1,25}$" }
+    put:
+      operationId: setFolioInicial
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folio]
+              properties:
+                folio: { type: integer, minimum: 1, maximum: 9999999999 }
+      responses:
+        "200":
+          description: Serie con el nuevo siguiente folio
+          content: { application/json: { schema: { $ref: "#/components/schemas/Serie" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/tenants:
+    get:
+      operationId: listTenants
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Página de tenants
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Tenant" } }
+                  next_cursor: { type: string, nullable: true }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createTenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, name, emisores]
+              properties:
+                id: { type: string, pattern: "^[a-z0-9-]{3,40}$" }
+                name: { type: string, minLength: 1, maxLength: 100 }
+                emisores: { type: array, items: { type: string } }
+      responses:
+        "201":
+          description: Tenant creado (sin tokens)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/tenants/{id}:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    get:
+      operationId: getTenant
+      responses:
+        "200":
+          description: Tenant
+          content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateTenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: { type: integer }
+                name: { type: string, minLength: 1, maxLength: 100 }
+                emisores: { type: array, items: { type: string } }
+                active: { type: boolean }
+      responses:
+        "200":
+          description: Tenant actualizado
+          content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/tenants/{id}/tokens:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    get:
+      operationId: listTokens
+      responses:
+        "200":
+          description: Tokens del tenant (sin el valor)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Token" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: issueToken
+      responses:
+        "201":
+          description: Token emitido. `token` aparece solo en esta respuesta.
+          headers:
+            Cache-Control: { schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Token" }
+                  - type: object
+                    required: [token]
+                    properties:
+                      token: { type: string, pattern: "^vht_[0-9A-Za-z]{43}$" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/tenants/{id}/tokens/{last4}:
+    parameters:
+      - { $ref: "#/components/parameters/TenantId" }
+      - in: path
+        name: last4
+        required: true
+        schema: { type: string, pattern: "^[0-9A-Za-z]{4}$" }
+    delete:
+      operationId: revokeToken
+      description: Revoca el token activo con esos últimos 4 caracteres. Si hay varios, 409.
+      responses:
+        "204": { description: Token revocado }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/auditoria:
+    get:
+      operationId: listAudit
+      parameters:
+        - { in: query, name: resource, schema: { type: string } }
+        - { in: query, name: actor, schema: { type: string } }
+        - { in: query, name: action, schema: { type: string } }
+        - { in: query, name: from, schema: { type: string, format: date-time } }
+        - { in: query, name: to, schema: { type: string, format: date-time } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Registros de auditoría, del más reciente al más antiguo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AuditRecord" } }
+                  next_cursor: { type: string, nullable: true }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/pac/saldo:
+    get:
+      operationId: getSaldo
+      responses:
+        "200":
+          description: Saldo de timbres de la cuenta del PAC
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [timbres_disponibles, ilimitado, consultado_at]
+                properties:
+                  timbres_disponibles: { type: integer }
+                  timbres_usados: { type: integer }
+                  ilimitado: { type: boolean }
+                  consultado_at: { type: string, format: date-time }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    SigV4:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Firma AWS SigV4 (servicio execute-api) del rol valheis-timbrado-<stage>-operator.
+  parameters:
+    Rfc:
+      in: path
+      name: rfc
+      required: true
+      schema: { type: string, pattern: "^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$" }
+    TenantId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, pattern: "^[a-z0-9-]{3,40}$" }
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      in: query
+      name: cursor
+      schema: { type: string }
+  responses:
+    Error:
+      description: Error con tipo y campos
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Series:
+      type: object
+      additionalProperties: false
+      properties:
+        ingreso_carta_porte: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
+        ingreso: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
+        pago: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
+        egreso: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
+        nomina: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
+    EmisorCreate:
+      type: object
+      additionalProperties: false
+      required: [rfc, nombre, codigo_postal]
+      properties:
+        rfc: { type: string }
+        nombre: { type: string, minLength: 1, maxLength: 254 }
+        regimen_fiscal: { type: string, nullable: true }
+        codigo_postal: { type: string, pattern: "^[0-9]{5}$" }
+        series: { $ref: "#/components/schemas/Series" }
+        registro_patronal: { type: string, nullable: true, maxLength: 20 }
+    EmisorPatch:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: integer }
+        nombre: { type: string, minLength: 1, maxLength: 254 }
+        regimen_fiscal: { type: string, nullable: true }
+        codigo_postal: { type: string, pattern: "^[0-9]{5}$" }
+        series: { $ref: "#/components/schemas/Series" }
+        registro_patronal: { type: string, nullable: true, maxLength: 20 }
+        active: { type: boolean }
+    Emisor:
+      type: object
+      required: [rfc, persona, nombre, codigo_postal, series, active, version, completitud]
+      properties:
+        rfc: { type: string }
+        persona: { type: string, enum: [fisica, moral] }
+        nombre: { type: string }
+        regimen_fiscal: { type: string, nullable: true }
+        codigo_postal: { type: string }
+        series: { $ref: "#/components/schemas/Series" }
+        registro_patronal: { type: string, nullable: true }
+        active: { type: boolean }
+        certificados: { type: array, items: { $ref: "#/components/schemas/Certificado" } }
+        completitud:
+          type: object
+          description: Por tipo de documento (ingreso_carta_porte, ingreso, pago, egreso, nomina)
+          additionalProperties:
+            type: object
+            required: [completo, motivos]
+            properties:
+              completo: { type: boolean }
+              motivos: { type: array, items: { type: string } }
+        advertencias: { type: array, items: { type: string } }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Certificado:
+      type: object
+      required: [numero, valido_desde, valido_hasta]
+      properties:
+        numero: { type: string }
+        valido_desde: { type: string, format: date-time }
+        valido_hasta: { type: string, format: date-time }
+        activo: { type: boolean }
+    Impuesto:
+      type: object
+      additionalProperties: false
+      required: [tipo, impuesto, tipo_factor]
+      properties:
+        tipo: { type: string, enum: [traslado, retencion] }
+        impuesto: { type: string, enum: ["001", "002", "003"] }
+        tipo_factor: { type: string, enum: [Tasa, Cuota, Exento] }
+        tasa_o_cuota: { type: string, nullable: true, pattern: "^[0-9]+\\.[0-9]{6}$" }
+    PlantillaCreate:
+      type: object
+      additionalProperties: false
+      required: [clave, clave_prod_serv, clave_unidad, descripcion, objeto_imp, impuestos]
+      properties:
+        clave: { type: string, pattern: "^[a-z0-9-]{1,40}$" }
+        clave_prod_serv: { type: string }
+        clave_unidad: { type: string }
+        unidad: { type: string, nullable: true, maxLength: 20 }
+        descripcion: { type: string, minLength: 1, maxLength: 1000 }
+        objeto_imp: { type: string }
+        impuestos: { type: array, items: { $ref: "#/components/schemas/Impuesto" } }
+    PlantillaPatch:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: integer }
+        clave_prod_serv: { type: string }
+        clave_unidad: { type: string }
+        unidad: { type: string, nullable: true }
+        descripcion: { type: string }
+        objeto_imp: { type: string }
+        impuestos: { type: array, items: { $ref: "#/components/schemas/Impuesto" } }
+        active: { type: boolean }
+    Plantilla:
+      allOf:
+        - { $ref: "#/components/schemas/PlantillaCreate" }
+        - type: object
+          required: [rfc, active, version]
+          properties:
+            rfc: { type: string }
+            active: { type: boolean }
+            version: { type: integer }
+    Serie:
+      type: object
+      required: [serie, siguiente, asignados]
+      properties:
+        serie: { type: string }
+        tipos: { type: array, items: { type: string } }
+        siguiente: { type: integer }
+        asignados: { type: integer }
+        ultimo_uso: { type: string, format: date-time, nullable: true }
+    Tenant:
+      type: object
+      required: [id, name, emisores, active, version]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        emisores: { type: array, items: { type: string } }
+        active: { type: boolean }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Token:
+      type: object
+      required: [last4, active, created_at]
+      properties:
+        last4: { type: string }
+        active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+    AuditRecord:
+      type: object
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        actor: { type: string }
+        action: { type: string }
+        resource: { type: string }
+        result: { type: string, enum: [ok, denied, error] }
+        before: { type: object, nullable: true }
+        after: { type: object, nullable: true }
+        correlation_id: { type: string }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [type, code, message]
+          properties:
+            type:
+              type: string
+              enum: [authentication, authorization, validation, not_found, conflict, pac, unavailable, internal]
+            code: { type: string }
+            message: { type: string }
+            fields:
+              type: array
+              items:
+                type: object
+                required: [path, reason]
+                properties:
+                  path: { type: string }
+                  reason: { type: string }
+                  expected: { type: string }
+            detail: { type: string, description: Código o mensaje original del PAC }
