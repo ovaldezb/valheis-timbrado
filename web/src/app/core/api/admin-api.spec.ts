@@ -213,9 +213,9 @@ describe('AdminApi: cada operación con su método y ruta del contrato', () => {
     ],
     [
       'listEventos',
-      (a) => a.listEventos({ responsable: 'pac', tenant: '', cursor: 'c1' }),
+      (a) => a.listEventos({ responsable: 'pac', tenant: '', referencia: 'TK/1#2', cursor: 'c1' }),
       'GET',
-      '/operacion/eventos?responsable=pac&cursor=c1',
+      '/operacion/eventos?responsable=pac&referencia=TK%2F1%232&cursor=c1',
     ],
     ['listTarifas', (a) => a.listTarifas('acme'), 'GET', '/tenants/acme/tarifas'],
     [

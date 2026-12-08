@@ -43,6 +43,8 @@ func (r *MemEventos) Buscar(_ context.Context, f FiltroEventos) ([]stamping.Even
 			f.Codigo != "" && code != f.Codigo,
 			f.UUID != "" && e.UUID != f.UUID,
 			f.CorrelationID != "" && e.CorrelationID != f.CorrelationID,
+			f.Llave != "" && e.Llave != f.Llave,
+			f.Referencia != "" && e.Referencia != f.Referencia,
 			f.Desde != nil && e.SolicitadaAt.Before(*f.Desde),
 			f.Hasta != nil && !e.SolicitadaAt.Before(*f.Hasta):
 			continue

@@ -110,6 +110,8 @@ describe('control (spec 007)', () => {
             origen: { ip: '203.0.113.7', user_agent: 'erp/2.1' },
             duracion_ms: 1200,
             correlation_id: 'c-caida',
+            llave: 'ing-TK-12345',
+            referencia: 'TK-12345',
             responsable: 'plataforma',
             error: {
               origen: 'plataforma',
@@ -201,6 +203,17 @@ describe('control (spec 007)', () => {
       expect.objectContaining({ emisor: 'EKU9003173C9', correlation_id: 'c-caida' }),
     );
 
+    // Spec 008: por la referencia (ticket) y la llave del cliente
+    expect(el.textContent).toContain('TK-12345');
+    expect(el.textContent).toContain('ing-TK-12345');
+    typeInto(el, '#o-referencia', ' TK-12345 ');
+    typeInto(el, '#o-llave', ' ing-TK-12345 ');
+    submitForm(el);
+    await settle(f);
+    expect(api['listEventos']).toHaveBeenLastCalledWith(
+      expect.objectContaining({ referencia: 'TK-12345', llave: 'ing-TK-12345' }),
+    );
+
     clickButton(el, 'Limpiar');
     await settle(f);
     expect(api['listEventos']).toHaveBeenLastCalledWith({
@@ -210,6 +223,8 @@ describe('control (spec 007)', () => {
       codigo: undefined,
       uuid: undefined,
       correlation_id: undefined,
+      llave: undefined,
+      referencia: undefined,
       from: undefined,
       to: undefined,
       cursor: undefined,

@@ -273,6 +273,19 @@
         />
       </div>
       <div>
+        <label class="field-label" for="o-referencia">Referencia del cliente</label>
+        <input
+          class="input w-full font-mono"
+          id="o-referencia"
+          placeholder="Ticket o pedido (X-Referencia)"
+          [formField]="filtros.referencia"
+        />
+      </div>
+      <div>
+        <label class="field-label" for="o-llave">Idempotency-Key</label>
+        <input class="input w-full font-mono" id="o-llave" [formField]="filtros.llave" />
+      </div>
+      <div>
         <label class="field-label" for="o-from">Desde</label>
         <input class="input w-full" id="o-from" type="datetime-local" [formField]="filtros.from" />
       </div>
@@ -303,6 +316,11 @@
               >
               <span class="font-mono text-xs">{{ e.solicitada_at | date: 'medium' }}</span>
               <span class="font-medium">{{ e.tenant_id }}</span>
+              @if (e.referencia) {
+                <span class="badge badge-sm badge-outline gap-1"
+                  ><i class="ri-coupon-3-line" aria-hidden="true"></i>{{ e.referencia }}</span
+                >
+              }
               <span>{{ e.evento }}{{ e.tipo ? ' · ' + e.tipo : '' }}</span>
               @if (e.error?.codigo) {
                 <code class="text-error">{{ e.error?.codigo }}</code>
@@ -358,6 +376,14 @@
                   <dd class="font-mono text-xs select-all break-all">
                     {{ e.correlation_id || '—' }}
                   </dd>
+                </div>
+                <div>
+                  <dt class="field-label">Referencia del cliente</dt>
+                  <dd class="font-mono text-xs break-all select-all">{{ e.referencia || '—' }}</dd>
+                </div>
+                <div>
+                  <dt class="field-label">Idempotency-Key</dt>
+                  <dd class="font-mono text-xs break-all select-all">{{ e.llave || '—' }}</dd>
                 </div>
               </dl>
               @if (e.error) {

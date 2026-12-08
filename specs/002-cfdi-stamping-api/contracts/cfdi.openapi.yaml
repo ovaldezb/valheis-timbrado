@@ -22,6 +22,17 @@ paths:
           name: Idempotency-Key
           required: true
           schema: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,64}$" }
+          description: >-
+            Una por documento y estable entre reintentos: derivarla del ticket o pedido (p. ej.
+            ing-12345), nunca un valor aleatorio por intento. Ver docs/integradores.md.
+        - in: header
+          name: X-Referencia
+          required: false
+          schema: { type: string, pattern: "^[A-Za-z0-9_.:/#-]{1,64}$" }
+          description: >-
+            Spec 008. Ticket o pedido del sistema del cliente. Única por tenant, emisor y tipo de
+            documento entre las solicitudes timbradas, pendientes o en proceso: si ya existe con
+            otra llave, 409 referencia_duplicada y no se timbra. Una rechazada por el PAC la libera.
       requestBody:
         required: true
         content:
@@ -31,9 +42,9 @@ paths:
         "201": { $ref: "#/components/responses/Timbrado" }
         "200": { description: Reintento idempotente; mismo cuerpo que la respuesta original }
         "202": { $ref: "#/components/responses/Pendiente" }
-        "409": { description: "idempotency_conflict (otra huella) o in_progress (con Retry-After)" }
-        "422": { description: Rechazo de validación previo al PAC, con campos }
-        "502": { description: Rechazo del PAC o del SAT, con el código original en detail }
+        "409": { description: "idempotency_conflict (otra huella), in_progress (con Retry-After) o referencia_duplicada (la X-Referencia ya tiene otro documento activo; el mensaje trae su UUID y detail su llave y estado)" }
+        "422": { description: "Rechazo de validación previo al PAC, con campos" }
+        "502": { description: "Rechazo del PAC o del SAT, con el código original en detail" }
         default: { $ref: "#/components/responses/Error" }
   /v1/cfdi/{uuid}:
     get:
@@ -45,9 +56,12 @@ paths:
   /v1/emisores/{rfc}/cfdi:
     get:
       operationId: consultarPorLlaveOFolio
+      description: Una de tres formas, sin mezclar - idempotency_key; referencia y tipo; o serie y folio.
       parameters:
         - { in: path, name: rfc, required: true, schema: { type: string } }
         - { in: query, name: idempotency_key, schema: { type: string } }
+        - { in: query, name: referencia, schema: { type: string }, description: "Spec 008: X-Referencia del documento activo" }
+        - { in: query, name: tipo, schema: { type: string, enum: [ingreso-carta-porte, ingreso, pago, egreso, nomina] }, description: Obligatorio con referencia }
         - { in: query, name: serie, schema: { type: string } }
         - { in: query, name: folio, schema: { type: integer } }
       responses:
@@ -97,7 +111,9 @@ components:
         fecha_timbrado: { type: string }
         total: { type: string }
         moneda: { type: string }
-        xml_url: { type: string, description: URL prefirmada, 15 minutos }
+        idempotency_key: { type: string }
+        referencia: { type: string, description: "X-Referencia, si se envió (spec 008)" }
+        xml_url: { type: string, description: "URL prefirmada, 15 minutos" }
         pdf_url: { type: string, nullable: true, description: null si el PDF sigue pendiente }
         error: { $ref: "#/components/schemas/Error/properties/error" }
     Error:

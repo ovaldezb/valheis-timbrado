@@ -396,6 +396,8 @@ paths:
         - { name: codigo, in: query, schema: { type: string } }
         - { name: uuid, in: query, schema: { type: string } }
         - { name: correlation_id, in: query, schema: { type: string } }
+        - { name: llave, in: query, schema: { type: string }, description: "Idempotency-Key del cliente (spec 008)" }
+        - { name: referencia, in: query, schema: { type: string }, description: "X-Referencia del cliente: ticket o pedido (spec 008)" }
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: to, in: query, schema: { type: string, format: date-time } }
         - $ref: "#/components/parameters/Limit"
@@ -469,7 +471,10 @@ paths:
     parameters: [{ $ref: "#/components/parameters/Periodo" }, { $ref: "#/components/parameters/TenantId" }]
     get:
       operationId: getDetalleFacturable
-      description: Un renglón por timbre facturable (UTF-8 con BOM, máximo 25 000 renglones).
+      description: >-
+        Un renglón por timbre facturable (UTF-8 con BOM, máximo 25 000 renglones). Columnas -
+        fecha_timbrado, uuid, rfc_emisor, tipo, serie, folio, rfc_receptor, total, moneda, token,
+        correlation_id, idempotency_key, referencia.
       responses:
         "200":
           description: CSV
@@ -700,6 +705,8 @@ components:
         total: { type: string }
         moneda: { type: string }
         correlation_id: { type: string }
+        llave: { type: string, description: Idempotency-Key del cliente }
+        referencia: { type: string, description: "X-Referencia del cliente (spec 008)" }
         latencia_pac_ms: { type: integer }
         duracion_ms: { type: integer }
         token_last4: { type: string }

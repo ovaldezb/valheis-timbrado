@@ -626,3 +626,53 @@ saldo de SW cada hora.
 EventBridge y tableros), agregar `bitacora` (lectura), `tarifas`, `cortes` y `saldos` al usuario de
 Atlas `-admin` ([atlas.md](runbooks/atlas.md) §3), fijar las tarifas de cada tenant y ajustar `saldoMinimo` por stage en
 `serverless.yml` si 100 (pruebas) o 1 000 (producción) no son los umbrales correctos.
+
+## D-028 — Referencia del cliente contra facturas duplicadas (spec 008)
+
+**Contexto**: un cliente que factura tickets pidió algo que evite timbrar dos veces el mismo ticket.
+El `Idempotency-Key` ya lo evita (D-003 y D-022), pero solo si el cliente repite la misma llave. Si
+su sistema genera una llave aleatoria por intento, o el ticket se reenvía desde otro proceso, sale
+una segunda factura.
+
+**Decisión**: header opcional `X-Referencia` (el ticket o pedido del cliente), único por tenant +
+emisor + tipo de documento entre las solicitudes en proceso, pendientes o timbradas. Un duplicado
+responde `409 referencia_duplicada` con el UUID original y no llama al PAC. La llave y la
+referencia se buscan en la consola y salen en el CSV. Para los integradores hay una guía:
+[`integradores.md`](integradores.md).
+
+**Por qué así**:
+- **Un índice único, no una lectura previa.** Dos solicitudes simultáneas con el mismo ticket y
+  llaves distintas pasarían las dos una lectura previa. Con el índice, Mongo deja entrar solo una.
+  La prueba de integración lo verifica con 8 inserciones simultáneas.
+- **Disperso sobre un solo campo (`ref_unica` = `tenant|rfc|tipo|referencia`) y no un índice
+  parcial.** `migrate` compara cada índice existente con su definición para no borrar ni cambiar
+  nada en silencio (D-008), y el driver expone `sparse` pero no el filtro parcial. Así, un cambio de
+  definición se detecta como conflicto.
+- **El campo solo existe mientras la solicitud está viva.** Al rechazarla el PAC, se guarda sin
+  `ref_unica` y el ticket queda libre para mandar el comprobante corregido. Las pendientes sí
+  bloquean, porque SW pudo haberlas timbrado.
+- **Por tipo de documento.** Un ticket tiene su factura y luego su complemento de pago o su nota de
+  crédito. Si la unicidad fuera solo por ticket, el cliente tendría que inventar referencias para el
+  segundo documento.
+- **Opcional, y la llave sigue mandando.** Los clientes actuales no cambian nada. Un reintento con
+  la misma llave devuelve el mismo resultado, traiga o no la referencia, que tampoco entra en la
+  huella del comprobante.
+- **Header y no campo del JSON.** El cuerpo es el comprobante del Anexo 20 y rechaza llaves
+  desconocidas (D-019); la referencia no es parte del CFDI.
+- **Formato acotado** (`[A-Za-z0-9_.:/#-]`, máximo 64). Admite los folios de ticket comunes y evita
+  que la referencia sirva para inyectar algo en el CSV o en los logs.
+
+**Alternativas descartadas**:
+- **Detectar duplicados comparando el contenido** (receptor, total, conceptos): dos ventas
+  legítimas pueden ser idénticas, así que rechazaría facturas válidas.
+- **Hacer obligatoria la referencia**: rompería a los clientes actuales. Si un cliente lo pide, se
+  agrega como configuración del tenant.
+- **Poner el ticket en el XML** (Addenda): no aceptamos Addendas (D-019) y no hace falta para evitar
+  duplicados.
+
+**De paso**: el contrato `cfdi.openapi.yaml` no pasaba el validador de OpenAPI. Tres descripciones
+con coma sin comillas partían el mapa YAML en dos llaves. Se corrigieron.
+
+**Pendiente de un administrador**: desplegar (`migrate` crea `solicitudes_referencia`,
+`bitacora_llave` y `bitacora_referencia`; no requiere cambios en el bootstrap ni en los usuarios de
+Atlas) y compartir la guía con los integradores.

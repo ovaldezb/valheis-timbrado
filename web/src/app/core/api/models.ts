@@ -203,6 +203,8 @@ export interface Evento {
   readonly total?: string;
   readonly moneda?: string;
   readonly correlation_id?: string;
+  readonly llave?: string;
+  readonly referencia?: string;
   readonly latencia_pac_ms?: number;
   readonly duracion_ms?: number;
   readonly token_last4?: string;
@@ -225,6 +227,8 @@ export interface EventosQuery {
   codigo?: string;
   uuid?: string;
   correlation_id?: string;
+  llave?: string;
+  referencia?: string;
   from?: string;
   to?: string;
   cursor?: string;

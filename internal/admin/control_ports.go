@@ -19,6 +19,8 @@ type FiltroEventos struct {
 	Codigo        string
 	UUID          string
 	CorrelationID string
+	Llave         string // Idempotency-Key del cliente (spec 008)
+	Referencia    string // X-Referencia del cliente: ticket o pedido (spec 008)
 	Desde, Hasta  *time.Time
 	Page
 }

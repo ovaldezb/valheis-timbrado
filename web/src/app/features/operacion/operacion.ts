@@ -60,6 +60,8 @@ export class Operacion {
     codigo: '',
     uuid: '',
     correlation_id: '',
+    llave: '',
+    referencia: '',
     from: '',
     to: '',
   });
@@ -105,6 +107,8 @@ export class Operacion {
       codigo: '',
       uuid: '',
       correlation_id: '',
+      llave: '',
+      referencia: '',
       from: '',
       to: '',
     });
@@ -120,6 +124,8 @@ export class Operacion {
       codigo: v.codigo.trim() || undefined,
       uuid: v.uuid.trim() || undefined,
       correlation_id: v.correlation_id.trim() || undefined,
+      llave: v.llave.trim() || undefined,
+      referencia: v.referencia.trim() || undefined,
       from: toIso(v.from),
       to: toIso(v.to),
     };

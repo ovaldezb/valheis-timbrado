@@ -24,7 +24,12 @@ type Index struct {
 	Collection string
 	Keys       []Key
 	Unique     bool
+	// Sparse omite los documentos sin el campo (índices de un solo campo).
+	Sparse bool
 }
+
+// IndiceReferencia es el índice único disperso de las referencias del cliente (spec 008).
+const IndiceReferencia = "solicitudes_referencia"
 
 // Indexes es la lista versionada de índices de la plataforma.
 var Indexes = []Index{
@@ -39,11 +44,16 @@ var Indexes = []Index{
 	{Name: "admin_audit_actor", Collection: "admin_audit", Keys: []Key{{"actor", 1}, {"at", -1}}},
 	// spec 002: timbrado
 	{Name: "solicitudes_tenant_llave", Collection: "solicitudes", Keys: []Key{{"tenant_id", 1}, {"rfc", 1}, {"llave", 1}}},
+	// spec 008: una referencia activa por tenant, emisor y tipo (ref_unica solo existe si no se rechazó)
+	{Name: IndiceReferencia, Collection: "solicitudes", Keys: []Key{{"ref_unica", 1}}, Unique: true, Sparse: true},
 	{Name: "comprobantes_emisor_serie_folio", Collection: "comprobantes", Keys: []Key{{"rfc", 1}, {"serie", 1}, {"folio", 1}}, Unique: true},
 	{Name: "comprobantes_tenant_fecha", Collection: "comprobantes", Keys: []Key{{"tenant_id", 1}, {"created_at", -1}}},
 	{Name: "bitacora_tenant_fecha", Collection: "bitacora", Keys: []Key{{"tenant_id", 1}, {"solicitada_at", -1}, {"_id", -1}}},
 	{Name: "bitacora_rfc_fecha", Collection: "bitacora", Keys: []Key{{"rfc_emisor", 1}, {"solicitada_at", -1}}},
 	// spec 007: operación y facturación
+	// spec 008: buscar en la bitácora por la llave o la referencia del cliente
+	{Name: "bitacora_llave", Collection: "bitacora", Keys: []Key{{"llave", 1}, {"solicitada_at", -1}}},
+	{Name: "bitacora_referencia", Collection: "bitacora", Keys: []Key{{"referencia", 1}, {"solicitada_at", -1}}},
 	{Name: "bitacora_fecha", Collection: "bitacora", Keys: []Key{{"solicitada_at", -1}, {"_id", -1}}},
 	{Name: "bitacora_timbrada", Collection: "bitacora", Keys: []Key{{"timbrada_at", 1}, {"tenant_id", 1}}},
 	{Name: "bitacora_correlation", Collection: "bitacora", Keys: []Key{{"correlation_id", 1}}},
@@ -113,7 +123,8 @@ func Apply(ctx context.Context, db *mongo.Database, indexes []Index) ([]string, 
 		if idx >= 0 {
 			s := specs[idx]
 			unique := s.Unique != nil && *s.Unique
-			if !sameKeys(s, ix) || unique != ix.Unique {
+			sparse := s.Sparse != nil && *s.Sparse
+			if !sameKeys(s, ix) || unique != ix.Unique || sparse != ix.Sparse {
 				return applied, &IndexConflictError{Name: ix.Name}
 			}
 			applied = append(applied, ix.Name)
@@ -122,6 +133,9 @@ func Apply(ctx context.Context, db *mongo.Database, indexes []Index) ([]string, 
 		opts := options.Index().SetName(ix.Name)
 		if ix.Unique {
 			opts.SetUnique(true)
+		}
+		if ix.Sparse {
+			opts.SetSparse(true)
 		}
 		if _, err := view.CreateOne(ctx, mongo.IndexModel{Keys: ix.keysDoc(), Options: opts}); err != nil {
 			return applied, err

@@ -140,7 +140,7 @@ func (h *Handler) timbrar(w http.ResponseWriter, r *http.Request, a stamping.Acc
 	}
 	res, err := h.Svc.Timbrar(r.Context(), stamping.Entrada{
 		TenantID: a.TenantID, Emisores: a.Emisores, RFC: strings.ToUpper(r.PathValue("rfc")), Tipo: tipo,
-		Llave: r.Header.Get("Idempotency-Key"), Body: body, CorrelationID: httpapi.CorrelationID(r.Context()),
+		Llave: r.Header.Get("Idempotency-Key"), Referencia: r.Header.Get(stamping.HeaderReferencia), Body: body, CorrelationID: httpapi.CorrelationID(r.Context()),
 		TokenLast4: tokenLast4(httpapi.Event(r.Context())), Origen: origen(httpapi.Event(r.Context())),
 	})
 	if err != nil {
@@ -174,6 +174,16 @@ func (h *Handler) consultar(w http.ResponseWriter, r *http.Request, a stamping.A
 		err error
 	)
 	switch {
+	case q.Get("referencia") != "":
+		if q.Get("idempotency_key") != "" || q.Has("serie") || q.Get("folio") != "" {
+			return apperr.Invalid("referencia", "con referencia no se envían idempotency_key, serie ni folio", "")
+		}
+		tipo, ok := tipos[q.Get("tipo")]
+		if !ok {
+			return apperr.Invalid("tipo", "obligatorio con referencia: la referencia es única por tipo de documento",
+				"ingreso-carta-porte, ingreso, pago, egreso o nomina")
+		}
+		res, err = h.Svc.PorReferencia(r.Context(), a, rfc, tipo, q.Get("referencia"))
 	case q.Get("idempotency_key") != "" && q.Get("serie") == "" && q.Get("folio") == "":
 		res, err = h.Svc.PorLlave(r.Context(), a, rfc, q.Get("idempotency_key"))
 	case q.Get("idempotency_key") == "" && q.Has("serie") && q.Get("folio") != "":
@@ -183,7 +193,7 @@ func (h *Handler) consultar(w http.ResponseWriter, r *http.Request, a stamping.A
 		}
 		res, err = h.Svc.PorSerieFolio(r.Context(), a, rfc, q.Get("serie"), folio)
 	default:
-		return apperr.Invalid("idempotency_key", "indique idempotency_key, o serie y folio", "")
+		return apperr.Invalid("idempotency_key", "indique idempotency_key, referencia y tipo, o serie y folio", "")
 	}
 	if err != nil {
 		return err

@@ -60,6 +60,7 @@ type Entrada struct {
 	RFC           string
 	Tipo          emisor.TipoDoc
 	Llave         string
+	Referencia    string // X-Referencia: ticket o pedido del cliente; opcional (spec 008)
 	Body          []byte
 	CorrelationID string
 	TokenLast4    string  // del autorizador; nunca el token
@@ -78,6 +79,7 @@ type Resultado struct {
 	Total         string     `json:"total,omitempty"`
 	Moneda        string     `json:"moneda,omitempty"`
 	Llave         string     `json:"idempotency_key,omitempty"`
+	Referencia    string     `json:"referencia,omitempty"`
 	XMLURL        string     `json:"xml_url,omitempty"`
 	PDFURL        *string    `json:"pdf_url"`
 	Historial     []Paso     `json:"historial,omitempty"`
@@ -125,7 +127,7 @@ func info(origen string, err error) *ErrorInfo {
 // registran el suyo; las fallas de la plataforma y las solicitudes en curso se registran aquí.
 func (s *Service) Timbrar(ctx context.Context, in Entrada) (Resultado, error) {
 	ev := Evento{TenantID: in.TenantID, Ambiente: s.Ambiente, SolicitadaAt: s.now(), RFCEmisor: in.RFC,
-		Tipo: string(in.Tipo), Llave: in.Llave, CorrelationID: in.CorrelationID,
+		Tipo: string(in.Tipo), Llave: in.Llave, Referencia: in.Referencia, CorrelationID: in.CorrelationID,
 		TokenLast4: in.TokenLast4, Origen: in.Origen}
 	r, err := s.timbrar(ctx, in, ev)
 	if err != nil {
@@ -150,6 +152,11 @@ func (s *Service) timbrar(ctx context.Context, in Entrada, ev Evento) (Resultado
 	}
 	if !reLlave.MatchString(in.Llave) {
 		err := apperr.Invalid("Idempotency-Key", "obligatoria: 1 a 64 caracteres [A-Za-z0-9_.:-]", "")
+		s.registrarError(ctx, ev, EvSolicitudIncompleta, "validacion", err)
+		return Resultado{}, err
+	}
+	if in.Referencia != "" && !reReferencia.MatchString(in.Referencia) {
+		err := apperr.Invalid(HeaderReferencia, "opcional: 1 a 64 caracteres [A-Za-z0-9_.:/#-]", "")
 		s.registrarError(ctx, ev, EvSolicitudIncompleta, "validacion", err)
 		return Resultado{}, err
 	}
@@ -182,10 +189,14 @@ func (s *Service) timbrar(ctx context.Context, in Entrada, ev Evento) (Resultado
 	}
 	sol = Solicitud{
 		ID: id, TenantID: in.TenantID, RFC: in.RFC, Llave: in.Llave, Tipo: in.Tipo, Huella: h,
+		Referencia: in.Referencia, RefUnica: RefUnica(in.TenantID, in.RFC, in.Tipo, in.Referencia),
 		Estado: Procesando, LeaseHasta: now.Add(Lease), Serie: serie, CreatedAt: now, UpdatedAt: now,
 		Historial: []Paso{{PasoRecibida, now}, {PasoValidada, now}},
 	}
 	if err := s.Solicitudes.Crear(ctx, sol); err != nil {
+		if errors.Is(err, ErrReferenciaExiste) {
+			return Resultado{}, s.referenciaDuplicada(ctx, sol.RefUnica, in, ev)
+		}
 		if !errors.Is(err, ErrExists) {
 			return Resultado{}, unavailable(err)
 		}
@@ -197,6 +208,30 @@ func (s *Service) timbrar(ctx context.Context, in Entrada, ev Evento) (Resultado
 		return s.existente(ctx, prev, h, c, in, ev)
 	}
 	return s.procesar(ctx, sol, c, ev)
+}
+
+// referenciaDuplicada rechaza un documento cuya referencia ya tiene otra solicitud activa
+// (timbrada, pendiente o en proceso) con otra llave: es el caso de un ticket que el cliente
+// reenvía con una llave nueva. Nada se timbra ni se consume folio (spec 008).
+func (s *Service) referenciaDuplicada(ctx context.Context, refUnica string, in Entrada, ev Evento) error {
+	prev, err := s.Solicitudes.PorReferencia(ctx, refUnica)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return unavailable(err)
+	}
+	msg := "La referencia " + in.Referencia + " ya se usó en otro " + string(in.Tipo) + " de este emisor"
+	detalle := "estado: " + string(prev.Estado) + "; idempotency_key: " + prev.Llave
+	if prev.UUID != "" {
+		msg += " (UUID " + prev.UUID + ")"
+		detalle += "; uuid: " + prev.UUID
+		ev.UUID = prev.UUID
+	}
+	if errors.Is(err, ErrNotFound) {
+		// La otra solicitud se rechazó entre el insert y la lectura: el cliente puede reintentar.
+		detalle = "la solicitud anterior ya no está activa; reintenta"
+	}
+	e := apperr.New(apperr.Conflict, "referencia_duplicada", msg).WithDetail(detalle)
+	s.registrarError(ctx, ev, EvConflicto, "validacion", e)
+	return e
 }
 
 // preparar carga el emisor, completa el comprobante (sin folio) y lo valida. Un rechazo aquí no
@@ -347,6 +382,7 @@ func (s *Service) procesar(ctx context.Context, sol Solicitud, c *cfdi.Comproban
 		e := info("pac", err)
 		sol.Estado, sol.Error, sol.LeaseHasta, sol.UpdatedAt = Rechazada, e, s.now(), s.now()
 		sol.Historial = append(sol.Historial, Paso{PasoRechazada, s.now()})
+		sol.RefUnica = "" // rechazada: la referencia queda libre para el comprobante corregido
 		if gerr := s.Solicitudes.Guardar(ctx, sol); gerr != nil {
 			s.Log.Error("no se guardó el rechazo del PAC", "event", "state_write_failed", "customid", sol.ID, "error", gerr.Error())
 		}
@@ -412,7 +448,8 @@ func (s *Service) finalizar(ctx context.Context, sol Solicitud, c *cfdi.Comproba
 	comp := Comprobante{
 		UUID: t.UUID, TenantID: sol.TenantID, RFC: sol.RFC, Tipo: sol.Tipo, Serie: sol.Serie, Folio: sol.Folio,
 		Fecha: c.Fecha, FechaTimbrado: t.FechaTimbrado, Moneda: c.Moneda, Total: c.Total, MetodoPago: c.MetodoPago,
-		XMLKey: xmlKey, PDFKey: pdfKey, SolicitudID: sol.ID, Llave: sol.Llave, CreatedAt: s.now(),
+		XMLKey: xmlKey, PDFKey: pdfKey, SolicitudID: sol.ID, Llave: sol.Llave, Referencia: sol.Referencia,
+		CreatedAt: s.now(),
 	}
 	if c.Receptor != nil {
 		comp.ReceptorRFC, comp.ReceptorNombre = c.Receptor.Rfc, c.Receptor.Nombre
@@ -455,7 +492,7 @@ func (s *Service) generarPDF(ctx context.Context, rfc string, tipo emisor.TipoDo
 func (s *Service) resultado(ctx context.Context, comp Comprobante, sol Solicitud) Resultado {
 	r := Resultado{Estado: Timbrada, UUID: comp.UUID, Emisor: comp.RFC, Tipo: string(comp.Tipo), Serie: comp.Serie,
 		Folio: comp.Folio, FechaTimbrado: comp.FechaTimbrado, Total: comp.Total, Moneda: comp.Moneda,
-		Llave: comp.Llave, Historial: sol.Historial}
+		Llave: comp.Llave, Referencia: comp.Referencia, Historial: sol.Historial}
 	if u, err := s.Archivos.URL(ctx, comp.XMLKey, URLTTL); err == nil {
 		r.XMLURL = u
 	} else {

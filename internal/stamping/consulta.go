@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ovaldezb/valheis-timbrado/internal/apperr"
+	"github.com/ovaldezb/valheis-timbrado/internal/emisor"
 )
 
 // Acceso identifica al tenant que consulta y sus emisores autorizados.
@@ -79,8 +80,29 @@ func (s *Service) PorLlave(ctx context.Context, a Acceso, rfc, llave string) (Re
 		r.Historial = sol.Historial
 		return r, nil
 	}
+	return estadoSolicitud(sol), nil
+}
+
+func estadoSolicitud(sol Solicitud) Resultado {
 	return Resultado{Estado: sol.Estado, UUID: sol.UUID, Emisor: sol.RFC, Tipo: string(sol.Tipo), Serie: sol.Serie,
-		Folio: sol.Folio, Llave: sol.Llave, Historial: sol.Historial, Error: sol.Error}, nil
+		Folio: sol.Folio, Llave: sol.Llave, Referencia: sol.Referencia, Historial: sol.Historial, Error: sol.Error}
+}
+
+// PorReferencia consulta la solicitud activa (timbrada, pendiente o en proceso) del emisor y
+// tipo con esa referencia del cliente (spec 008). Las rechazadas no cuentan: su referencia
+// quedó libre.
+func (s *Service) PorReferencia(ctx context.Context, a Acceso, rfc string, tipo emisor.TipoDoc, referencia string) (Resultado, error) {
+	if !slices.Contains(a.Emisores, rfc) {
+		return Resultado{}, noEncontrado()
+	}
+	sol, err := s.Solicitudes.PorReferencia(ctx, RefUnica(a.TenantID, rfc, tipo, referencia))
+	if errors.Is(err, ErrNotFound) {
+		return Resultado{}, noEncontrado()
+	}
+	if err != nil {
+		return Resultado{}, unavailable(err)
+	}
+	return s.PorLlave(ctx, a, rfc, sol.Llave)
 }
 
 // conPDF arma el resultado y, si el PDF quedó pendiente al timbrar, intenta generarlo ahora.

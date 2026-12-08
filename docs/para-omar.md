@@ -31,6 +31,7 @@ administrador ──▶ Lambda catalogos (Python) ──▶ catálogos del SAT
 | 005 | Carga de catálogos del SAT | #6 |
 | 006 | Consola web | #8 |
 | 007 | Control de operación, fallos y facturación | #9 |
+| 008 | Referencia del cliente (ticket) contra facturas duplicadas | #10 |
 
 ---
 
@@ -150,7 +151,7 @@ aceptó, con la condición de usar el stack del equipo:
 - **Lista blanca de IAM:** una prueba compara los permisos de cada rol contra una lista exacta.
   Agregar un permiso obliga a tocar esa lista, y eso se ve en el PR.
 
-### 3.10 Control de operación, fallos y facturación (D-027, la más reciente)
+### 3.10 Control de operación, fallos y facturación (D-027)
 Pedido: "un control de fallos, billing, quién, cómo, dónde y por qué, de primer mundo".
 
 - **La bitácora es la fuente de verdad del cobro.** No hay un contador aparte. Un contador se puede
@@ -187,7 +188,24 @@ Pedido: "un control de fallos, billing, quién, cómo, dónde y por qué, de pri
   que cobramos contra lo que SW nos descontó, y se detecta si alguien timbra con nuestra cuenta por
   fuera de la plataforma.
 
-### 3.11 Cómo está organizado el código (SOLID, en todo el repo)
+### 3.11 Facturas duplicadas por ticket (D-028, la más reciente)
+Un cliente que factura tickets preguntó si teníamos algo para no timbrar dos veces lo mismo. Ya lo
+teníamos: el `Idempotency-Key` (§3.4). Pero solo protege si el cliente repite **la misma llave**. Si
+su sistema genera una llave aleatoria por intento, el ticket sale dos veces.
+
+- **Header opcional `X-Referencia`** con el ticket. Es único por tenant + emisor + tipo de
+  documento: un ticket puede tener su factura y luego su complemento de pago sin chocar.
+- **Un índice único en Mongo, y no una lectura previa.** Dos envíos simultáneos del mismo ticket
+  con llaves distintas pasarían una lectura; con el índice solo entra uno. Hay una prueba con 8
+  inserciones simultáneas.
+- **Solo bloquean las solicitudes vivas** (en proceso, pendientes o timbradas). Si el PAC rechaza,
+  el ticket queda libre para mandar el comprobante corregido.
+- **Duplicado:** `409 referencia_duplicada`, con el UUID original. No llama a SW ni consume folio.
+- **Nada cambia para los clientes actuales:** la referencia es opcional y la llave sigue mandando.
+- **Guía para integradores:** [`integradores.md`](integradores.md) es lo que hay que mandarle a cada
+  cliente. Explica qué llave usar, qué hacer con cada respuesta y la convención de prefijos.
+
+### 3.12 Cómo está organizado el código (SOLID, en todo el repo)
 - **El dominio no conoce la infraestructura.** Paquetes como `internal/admin` o
   `internal/stamping` declaran interfaces (puertos). Mongo, SW, S3 y EMF son adaptadores.
 - **Un solo lugar arma las piezas.** Los adaptadores reales se eligen solo en `cmd/<función>/main.go`.
@@ -246,9 +264,15 @@ ni guardamos credenciales reales en él.
 | Qué | Por qué |
 |---|---|
 | Marcar como **falsos positivos** los avisos de GitGuardian en #3 y #8 | Son contraseñas de ejemplo dentro de pruebas, por ejemplo en `login.spec.ts`. No son secretos reales, pero solo un admin del repo puede descartarlos |
-| **Orden de merge: #3 → #5 → #6 → #7 → #8 → #9** | Cada PR está construido sobre el anterior. Mergear fuera de orden mete los cambios de otro PR o genera conflictos |
+| **Orden de merge: #3 → #5 → #6 → #7 → #8 → #9 → #10** | Cada PR está construido sobre el anterior. Mergear fuera de orden mete los cambios de otro PR o genera conflictos |
 
-### 4.5 Mejoras conscientes que se dejaron para después
+### 4.5 Con los clientes
+
+| Qué | Por qué |
+|---|---|
+| Mandar [`integradores.md`](integradores.md) a cada integrador, empezando por el cliente que pidió evitar duplicados | La protección depende de cómo arma su llave: derivada del ticket y no aleatoria, y con `X-Referencia`. Del lado del servidor ya está; falta que su sistema la use |
+
+### 4.6 Mejoras conscientes que se dejaron para después
 
 Ninguna bloquea. Cada una tiene su motivo en la decisión indicada:
 - **Claves de catálogo vencidas** (`vigencia_hasta`): se guardan, pero todavía no se rechazan
@@ -260,6 +284,8 @@ Ninguna bloquea. Cada una tiene su motivo en la decisión indicada:
 - **Límite por cuota:** cortar a un tenant que se pasa de su cuota es una decisión de negocio. Hoy
   se mide y se alerta; si se decide limitar, va en su propia spec (D-027).
 - **Cancelaciones de CFDI:** todavía no existen.
+- **Referencia obligatoria por tenant:** hoy es opcional para no romper a nadie. Si un cliente lo
+  pide, se agrega como configuración del tenant (D-028).
 
 ---
 
@@ -272,6 +298,7 @@ Ninguna bloquea. Cada una tiene su motivo en la decisión indicada:
 | Agregar un permiso de IAM | `serverless.yml` y la lista blanca de `tests/unit/test_iam_policies.py`. Si el pipeline lo necesita, también el bootstrap, y avisar que hay que redesplegarlo |
 | Agregar una ruta de administración | `internal/admin` (caso de uso + puerto), `internal/handler/admin` (ruta), el contrato en `specs/003-admin-api/contracts/admin.openapi.yaml` y, si aplica, `web/src/app/core/api/admin-api.ts` |
 | Cambiar la consola | `web/`: pnpm, `pnpm test`, `pnpm lint`, `pnpm build`. Tema en `web/src/styles.css` |
+| Explicarle a un cliente cómo no duplicar facturas | [integradores.md](integradores.md) |
 | Entender un fallo en producción | [runbooks/operacion.md](runbooks/operacion.md): con el `X-Correlation-Id` lo encuentras en la consola, en **Operación** |
 | Agregar una decisión | Al final de [`decisiones.md`](decisiones.md), con número nuevo. Si reemplaza otra, no se borra la vieja: se agrega la nueva y se menciona la anterior |
 

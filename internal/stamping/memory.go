@@ -42,8 +42,29 @@ func (m *MemSolicitudes) Crear(_ context.Context, s Solicitud) error {
 	if _, ok := m.M[s.ID]; ok {
 		return ErrExists
 	}
+	if s.RefUnica != "" {
+		for _, o := range m.M {
+			if o.RefUnica == s.RefUnica {
+				return ErrReferenciaExiste
+			}
+		}
+	}
 	m.M[s.ID] = s
 	return nil
+}
+
+func (m *MemSolicitudes) PorReferencia(_ context.Context, refUnica string) (Solicitud, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailObtener != nil {
+		return Solicitud{}, m.FailObtener
+	}
+	for _, s := range m.M {
+		if refUnica != "" && s.RefUnica == refUnica {
+			return s, nil
+		}
+	}
+	return Solicitud{}, ErrNotFound
 }
 
 func (m *MemSolicitudes) Obtener(_ context.Context, id string) (Solicitud, error) {
