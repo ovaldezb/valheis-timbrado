@@ -57,11 +57,17 @@ def test_carga_el_grupo_completo() -> None:
     assert estados["c_Pais"] == "ausente"  # el libro de prueba no la trae
     assert "c_Otro" not in estados and "c_TipoNomina" not in estados
     _, meta = repo.escritos["c_CodigoPostal"]
+    # La versión del catálogo es la fecha de publicación de su hoja, no la del archivo
     assert meta == Meta(
-        "c_CodigoPostal", "carga-1", "2025-01-15", "catCFDI_V_4_20250115.xls", r.sha256, 2, AHORA
+        "c_CodigoPostal", "carga-1", "2025-12-31", "catCFDI_V_4_20250115.xls", r.sha256, 2, AHORA
     )
     cp = next(x for x in r.resultados if x.catalogo == "c_CodigoPostal")
-    assert (cp.filas, cp.duplicados) == (2, 1)
+    assert (cp.filas, cp.duplicados, cp.version) == (2, 1, "2025-12-31")
+    # Sin fecha en la hoja, queda la del nombre del archivo
+    repo = RepoFalso()
+    sin_meta = [hoja("c_Moneda", ["c_Moneda", "Decimales"], ["MXN", "2"], titulo=False)]
+    r = cargador(repo, sin_meta).cargar(b"x", "catCFDI_V_4_20250115.xls", solo=["c_Moneda"])
+    assert r.resultados[0].version == "2025-01-15" == repo.escritos["c_Moneda"][1].version
 
 
 def test_error_en_un_catalogo_no_detiene_los_demas() -> None:

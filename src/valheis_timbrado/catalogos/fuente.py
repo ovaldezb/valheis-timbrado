@@ -13,8 +13,10 @@ if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
 HOSTS_SAT = frozenset({"omawww.sat.gob.mx", "www.sat.gob.mx", "sat.gob.mx"})
+# omawww.sat.gob.mx, donde el SAT publica los catálogos, solo sirve http (D-024).
+SOLO_HTTP = frozenset({"omawww.sat.gob.mx"})
 PREFIJO = "catalogos/"
-MAX_BYTES = 50 * 1024 * 1024  # el catCFDI más grande ronda 10 MiB
+MAX_BYTES = 100 * 1024 * 1024  # el catCFDI de 2026 pesa 47 MiB
 _TIMEOUT_S = 60
 _NOMBRE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.xls")
 
@@ -33,9 +35,12 @@ def nombre_de(ruta: str) -> str:
 
 def _host_permitido(url: str) -> None:
     partes = urlsplit(url)
-    if partes.scheme != "https" or (partes.hostname or "") not in HOSTS_SAT:
+    host = partes.hostname or ""
+    esquemas = {"https", "http"} if host in SOLO_HTTP else {"https"}
+    if host not in HOSTS_SAT or partes.scheme not in esquemas:
         raise FuenteInvalidaError(
-            f"solo se descarga por https desde {', '.join(sorted(HOSTS_SAT))}"
+            f"solo se descarga desde {', '.join(sorted(HOSTS_SAT))} "
+            f"(por https; http solo en {', '.join(sorted(SOLO_HTTP))})"
         )
 
 

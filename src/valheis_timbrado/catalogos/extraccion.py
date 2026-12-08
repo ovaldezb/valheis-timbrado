@@ -39,6 +39,7 @@ class Extraccion:
     renglones: list[Renglon]
     duplicados: int
     hojas: list[str]
+    publicacion: str = ""  # "Fecha publicación de catálogo" de la hoja (AAAA-MM-DD), si la trae
 
 
 def hojas_de(definicion: Definicion, hojas: Sequence[Hoja]) -> list[Hoja]:
@@ -110,9 +111,26 @@ def _valor(col: Columna, celda: Celda) -> str:
             return fecha_de(celda)
 
 
-def _de_hoja(definicion: Definicion, hoja: Hoja) -> list[Renglon]:
+def _publicacion(renglones: Sequence[Sequence[Celda]], hasta: int) -> str:
+    """Fecha de publicación de los renglones de metadatos (sobre el encabezado), o ""."""
+    for i in range(min(hasta, len(renglones) - 1)):
+        for j, celda in enumerate(renglones[i]):
+            if "publicacion" in palabras(normaliza_encabezado(celda)):
+                abajo = renglones[i + 1]
+                try:
+                    return fecha_de(abajo[j] if j < len(abajo) else None)
+                except ValueError:
+                    return ""
+    return ""
+
+
+def _de_hoja(definicion: Definicion, hoja: Hoja) -> tuple[list[Renglon], str]:
     renglones = hoja.renglones
     for i in range(min(_MAX_RENGLONES_ENCABEZADO, len(renglones))):
+        # Un encabezado tiene al menos dos columnas: así el título de la hoja ("Catálogo de la
+        # clave del transporte.") no se confunde con uno.
+        if sum(1 for c in renglones[i] if texto_de(c)) < 2:
+            continue
         columnas, inicio = _encabezados(renglones, i)
         indices = _resolver(columnas, definicion)
         if indices is not None:
@@ -142,13 +160,13 @@ def _de_hoja(definicion: Definicion, hoja: Hoja) -> list[Renglon]:
         salida.append(
             Renglon(
                 clave=":".join(partes),
-                descripcion=valores.get("descripcion", ""),
+                descripcion=valores.get("descripcion", "") or valores.get("nombre", ""),
                 attrs={attr: valores.get(campo, "") for attr, campo in definicion.attrs.items()},
                 vigencia_desde=valores.get("vigencia_desde", ""),
                 vigencia_hasta=valores.get("vigencia_hasta", ""),
             )
         )
-    return salida
+    return salida, _publicacion(renglones, i)
 
 
 def extraer(definicion: Definicion, hojas: Sequence[Hoja]) -> Extraccion | None:
@@ -158,10 +176,15 @@ def extraer(definicion: Definicion, hojas: Sequence[Hoja]) -> Extraccion | None:
         return None
     por_clave: dict[str, Renglon] = {}
     total = 0
+    publicacion = ""
     for hoja in propias:
-        for r in _de_hoja(definicion, hoja):
+        renglones, fecha = _de_hoja(definicion, hoja)
+        publicacion = max(publicacion, fecha)
+        for r in renglones:
             por_clave[r.clave] = r
             total += 1
     if not por_clave:
         raise CatalogoInvalidoError(f"{definicion.nombre}: las hojas no tienen renglones con clave")
-    return Extraccion(list(por_clave.values()), total - len(por_clave), [h.nombre for h in propias])
+    return Extraccion(
+        list(por_clave.values()), total - len(por_clave), [h.nombre for h in propias], publicacion
+    )

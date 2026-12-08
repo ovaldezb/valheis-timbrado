@@ -1,6 +1,6 @@
 import pytest
 
-from tests.unit.catalogos.libros import cfdi, d, hoja
+from tests.unit.catalogos.libros import carta_porte, cfdi, d, hoja
 from valheis_timbrado.catalogos.definiciones import DEFINICIONES, Definicion
 from valheis_timbrado.catalogos.extraccion import CatalogoInvalidoError, Renglon, extraer
 from valheis_timbrado.catalogos.libro import Hoja
@@ -59,10 +59,51 @@ def test_tasa_o_cuota() -> None:
     assert (ieps.attrs["valor_minimo"], ieps.attrs["valor_maximo"]) == ("0.000000", "59.144900")
 
 
+def test_formas_del_sat_real() -> None:
+    cp = {h.nombre: h for h in carta_porte()}
+    hojas = list(cp.values())
+    assert set(por_clave("c_CveTransporte", hojas)) == {"01"}  # el título no es encabezado
+    prod = por_clave("c_ClaveProdServCP", hojas)
+    assert prod["10101501"].attrs == {"material_peligroso": "0"}
+    assert prod["01010101"].attrs == {"material_peligroso": "0,1"}
+    assert prod["01010101"].vigencia_desde == "2024-07-17"  # "FechaInicioVigencia", junto
+    assert por_clave("c_SubTipoRem", hojas)["CTR001"].descripcion == "Caballete"
+    ext = extraer(defn("c_CveTransporte"), hojas)
+    assert ext is not None and ext.publicacion == "2024-06-17"
+
+
+def test_nombre_cuando_no_hay_descripcion() -> None:
+    r = por_clave("c_ClaveUnidad")
+    assert r["05"].descripcion == "Elevación"  # ancho 2 y "Nombre" en lugar de la vacía
+    assert r["H87"].descripcion == "Unidad de conteo"
+    assert por_clave("c_ClaveProdServ")["01010101"].vigencia_desde == "2022-01-01"
+
+
+def test_publicacion_de_la_hoja() -> None:
+    ext = extraer(defn("c_Moneda"), cfdi())
+    assert ext is not None and ext.publicacion == "2025-12-31"
+    sin_meta = [hoja("c_Moneda", ["c_Moneda", "Decimales"], ["MXN", "2"], titulo=False)]
+    ext = extraer(defn("c_Moneda"), sin_meta)
+    assert ext is not None and ext.publicacion == ""
+    mala = [
+        hoja(
+            "c_Moneda",
+            ["Fecha de publicación", "x"],
+            ["ayer", "x"],
+            ["c_Moneda", "Decimales"],
+            ["MXN", "2"],
+            titulo=False,
+        )
+    ]
+    ext = extraer(defn("c_Moneda"), mala)
+    assert ext is not None and ext.publicacion == ""
+
+
 def test_hojas_partidas_y_duplicados() -> None:
     ext = extraer(defn("c_CodigoPostal"), cfdi())
     assert ext is not None
     assert sorted(r.clave for r in ext.renglones) == ["01000", "42501"]
+    assert {r.descripcion for r in ext.renglones} == {""}  # no toma la del huso horario
     assert ext.duplicados == 1
     assert ext.hojas == ["c_CodigoPostal_Parte_1", "c_CodigoPostal_Parte_2"]
 
@@ -107,7 +148,7 @@ def test_falta_columna_obligatoria() -> None:
 
 def test_valor_invalido_dice_renglon() -> None:
     hojas = [hoja("c_FormaPago", ["c_FormaPago", "Fecha inicio de vigencia"], ["01", "ayer"])]
-    with pytest.raises(CatalogoInvalidoError, match="renglón 5, columna vigencia_desde"):
+    with pytest.raises(CatalogoInvalidoError, match="renglón 6, columna vigencia_desde"):
         extraer(defn("c_FormaPago"), hojas)
 
 

@@ -425,9 +425,25 @@ nuevo, y la guía oficial es la referencia que usa el SAT y el PAC para rechazar
 `internal/catalog/catalog.go`. Además se verificó a mano que Go lee lo que escribe Python (cargando
 un libro de prueba en mongo local con el CLI): búsquedas, `Loaded`, `regimen_receptor` y `TasaValida`.
 
-**Pendiente de validar con los archivos reales** (T007): los nombres exactos de columnas de Carta
-Porte y Nómina se escribieron con alternativas ("c_X" o "Clave …"). Si una hoja no coincide, el
-resumen lo dice y se ajusta `definiciones.py`.
+**Validado con los archivos reales** (dic. 2026): `catCFDI_V_4_20261204.xls`,
+`CatalogosCartaPorte31.xls` y `catNomina.xls` cargan 46 de 46 catálogos, y los cinco vectores de
+`testdata/cfdi` pasan la validación de Go contra ellos (`internal/satreal`, opcional). Lo que
+enseñaron los archivos reales y se corrigió:
+- Un título como "Catálogo de la **clave** del transporte." se tomaba por encabezado. Ahora un
+  encabezado necesita al menos dos celdas.
+- `c_ClaveProdServCP` llama a su clave `c_ClaveProdServ`, y algunas hojas escriben
+  `FechaInicioVigencia` junto.
+- `c_ClaveUnidad` trae "Nombre" lleno y "Descripción" casi vacía: si la descripción está vacía se
+  usa el nombre. `c_CodigoPostal` no guarda descripción (la única que tiene es la del huso horario).
+- Cada hoja del catCFDI trae su "Fecha publicación de catálogo": esa es la `version` de cada
+  catálogo, más precisa que la del nombre del archivo.
+- `omawww.sat.gob.mx`, donde el SAT publica los archivos, **no acepta https** (el puerto 443 no
+  responde). La Lambda acepta http solo para ese host. El riesgo de que alguien altere el archivo en
+  el camino se mitiga con lo que ya hay: el SHA-256 queda en la meta y en la llave de la copia, un
+  archivo alterado que rompa la estructura falla, y un archivo truncado choca con la regla de la
+  mitad. Bajarlo a mano por http y subirlo a S3 tiene el mismo riesgo, sin la evidencia.
+- El catCFDI pesa 47 MiB: el límite de descarga subió a 100 MiB. La carga completa usa unos 415 MB y
+  tarda segundos en local; la Lambda tiene 2 GB y 15 min.
 
 **Hueco encontrado en la spec 002**: la Lambda `cfdi` no tenía usuario de Atlas en el runbook.
 Se agregó `-cfdi` (rama 002) con `readWrite` en `solicitudes`, `comprobantes`, `folios` y `bitacora`,

@@ -50,11 +50,22 @@ def _p(*alternativas: str) -> tuple[frozenset[str], ...]:
     return tuple(frozenset(a.split()) for a in alternativas)
 
 
-# Columnas comunes, opcionales: no todas las hojas las traen.
-_DESCRIPCION = Columna("descripcion", _p("descripcion", "nombre"), obligatoria=False)
+# Columnas comunes, opcionales: no todas las hojas las traen. "nombre" sustituye a la descripción
+# cuando esta viene vacía (c_ClaveUnidad trae "Nombre" lleno y "Descripción" casi siempre vacía).
+_DESCRIPCION = (
+    Columna("descripcion", _p("descripcion", "semirremolque"), obligatoria=False),
+    Columna("nombre", _p("nombre"), obligatoria=False),
+)
 _VIGENCIA = (
-    Columna("vigencia_desde", _p("inicio vigencia"), obligatoria=False, forma="fecha"),
-    Columna("vigencia_hasta", _p("fin vigencia"), obligatoria=False, forma="fecha"),
+    Columna(
+        "vigencia_desde",
+        _p("inicio vigencia", "fechainiciovigencia"),
+        obligatoria=False,
+        forma="fecha",
+    ),
+    Columna(
+        "vigencia_hasta", _p("fin vigencia", "fechafinvigencia"), obligatoria=False, forma="fecha"
+    ),
 )
 
 
@@ -66,18 +77,23 @@ def _clave(nombre: str, ancho: int = 0, *otras: str) -> Columna:
 def simple(nombre: str, grupo: Grupo, ancho: int = 0) -> Definicion:
     """Catálogo de clave y descripción, sin `attrs`."""
     return Definicion(
-        nombre, grupo, ("clave",), (_clave(nombre, ancho, "clave"), _DESCRIPCION, *_VIGENCIA)
+        nombre, grupo, ("clave",), (_clave(nombre, ancho, "clave"), *_DESCRIPCION, *_VIGENCIA)
     )
 
 
 def _con_attrs(
-    nombre: str, grupo: Grupo, ancho: int, extra: tuple[Columna, ...], **attrs: str
+    nombre: str,
+    grupo: Grupo,
+    ancho: int,
+    extra: tuple[Columna, ...],
+    clave_alias: tuple[str, ...] = (),
+    **attrs: str,
 ) -> Definicion:
     return Definicion(
         nombre,
         grupo,
         ("clave",),
-        (_clave(nombre, ancho, "clave"), _DESCRIPCION, *_VIGENCIA, *extra),
+        (_clave(nombre, ancho, *clave_alias, "clave"), *_DESCRIPCION, *_VIGENCIA, *extra),
         MappingProxyType(attrs),
     )
 
@@ -85,7 +101,7 @@ def _con_attrs(
 def _compuesta(nombre: str, grupo: Grupo, partes: tuple[Columna, ...]) -> Definicion:
     """Clave "<padre>:<clave>" (D-021): c_Estado, c_Municipio, c_Localidad, c_Colonia."""
     return Definicion(
-        nombre, grupo, tuple(p.campo for p in partes), (*partes, _DESCRIPCION, *_VIGENCIA)
+        nombre, grupo, tuple(p.campo for p in partes), (*partes, *_DESCRIPCION, *_VIGENCIA)
     )
 
 
@@ -138,7 +154,8 @@ DEFINICIONES: tuple[Definicion, ...] = (
         decimales="decimales",
         porcentaje_variacion="porcentaje_variacion",
     ),
-    simple("c_CodigoPostal", _C, 5),
+    # Sin descripción: la única columna "Descripción" de la hoja es la del huso horario.
+    Definicion("c_CodigoPostal", _C, ("clave",), (_clave("c_CodigoPostal", 5), *_VIGENCIA)),
     _con_attrs("c_RegimenFiscal", _C, 3, _PERSONA, fisica="fisica", moral="moral"),
     _con_attrs(
         "c_UsoCFDI",
@@ -150,7 +167,7 @@ DEFINICIONES: tuple[Definicion, ...] = (
         regimen_receptor="regimen_receptor",
     ),
     simple("c_ClaveProdServ", _C, 8),
-    simple("c_ClaveUnidad", _C),
+    simple("c_ClaveUnidad", _C, 2),
     simple("c_Impuesto", _C, 3),
     simple("c_MetodoPago", _C),
     simple("c_Pais", _C),
@@ -178,6 +195,7 @@ DEFINICIONES: tuple[Definicion, ...] = (
         _CP,
         8,
         (Columna("material_peligroso", _p("material peligroso"), forma="lista"),),
+        clave_alias=("c_claveprodserv",),  # la hoja llama a su clave "c_ClaveProdServ"
         material_peligroso="material_peligroso",
     ),
     _con_attrs(

@@ -35,6 +35,7 @@ class Resultado:
     catalogo: str
     estado: str  # cargado | ausente | error
     filas: int = 0
+    version: str = ""
     duplicados: int = 0
     hojas: list[str] = field(default_factory=list)
     error: str = ""
@@ -141,8 +142,15 @@ class Cargador:
                 hojas=ext.hojas,
                 error=f"quedaría con {filas} renglones de {anteriores}; use forzar si es correcto",
             )
+        # La fecha de publicación de la hoja es más precisa que la del nombre del archivo.
+        version = ext.publicacion or meta_base["version"]
         self.repositorio.reemplazar(
             ext.renglones,
-            Meta(catalogo=d.nombre, filas=filas, cargado_at=self.ahora(), **meta_base),
+            Meta(
+                catalogo=d.nombre,
+                filas=filas,
+                cargado_at=self.ahora(),
+                **{**meta_base, "version": version},
+            ),
         )
-        return Resultado(d.nombre, "cargado", filas, ext.duplicados, ext.hojas)
+        return Resultado(d.nombre, "cargado", filas, version, ext.duplicados, ext.hojas)

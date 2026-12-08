@@ -33,8 +33,8 @@ archivos oficiales y actualizarlos cuando el SAT publica una versión nueva, sin
   y renglones. Un error en un catálogo no escribe su meta y no detiene los demás.
 - **FR-006** Una carga que deja un catálogo con menos de la mitad de renglones que la anterior se
   rechaza salvo que se pida `forzar` (protege contra un archivo truncado o una hoja renombrada).
-- **FR-007** Fuente: URL `https` del SAT (lista de hosts permitidos) o un objeto ya subido al bucket
-  del ambiente. La copia del archivo se guarda en `catalogos/` del bucket como evidencia.
+- **FR-007** Fuente: URL del SAT (lista de hosts permitidos; https, salvo `omawww.sat.gob.mx`, que
+  solo sirve http) o un objeto ya subido al bucket del ambiente. La copia del archivo se guarda en `catalogos/` del bucket como evidencia.
 - **FR-008** Si falta una columna obligatoria (clave o un `attr` del contrato), el catálogo falla con
   un mensaje que nombra la hoja y la columna.
 - **FR-009** Pruebas unitarias sin AWS ni red; prueba de integración contra mongo local.

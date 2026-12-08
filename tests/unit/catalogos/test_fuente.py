@@ -45,10 +45,17 @@ def test_descargar() -> None:
     assert pedidas == [URL]
 
 
+def test_http_solo_en_omawww() -> None:
+    http = URL.replace("https://", "http://")
+    assert descargar(http, lambda _: Resp(b"x"))[0] == b"x"
+    with pytest.raises(FuenteInvalidaError, match="http solo en omawww"):
+        descargar("http://www.sat.gob.mx/catCFDI.xls", lambda _: Resp(b""))
+
+
 @pytest.mark.parametrize(
     "url",
     [
-        "http://omawww.sat.gob.mx/x/catCFDI.xls",
+        "http://www.sat.gob.mx/x/catCFDI.xls",
         "https://evil.example.com/catCFDI.xls",
         "https://omawww.sat.gob.mx.evil.com/catCFDI.xls",
         "file:///etc/catCFDI.xls",
