@@ -199,6 +199,17 @@ type Evento struct {
 	CorrelationID string     `bson:"correlation_id" json:"correlation_id"`
 	LatenciaPACms int64      `bson:"latencia_pac_ms,omitempty" json:"latencia_pac_ms,omitempty"`
 	Error         *ErrorInfo `bson:"error,omitempty" json:"error,omitempty"`
+	// Spec 007: quién, dónde, cómo y por qué.
+	TokenLast4  string  `bson:"token_last4,omitempty" json:"token_last4,omitempty"`
+	Origen      *Origen `bson:"origen,omitempty" json:"origen,omitempty"`
+	DuracionMs  int64   `bson:"duracion_ms" json:"duracion_ms"`
+	Responsable string  `bson:"responsable,omitempty" json:"responsable,omitempty"`
+}
+
+// Origen es de dónde llegó la solicitud.
+type Origen struct {
+	IP        string `bson:"ip,omitempty" json:"ip,omitempty"`
+	UserAgent string `bson:"user_agent,omitempty" json:"user_agent,omitempty"`
 }
 
 // Eventos de la bitácora.
@@ -211,6 +222,8 @@ const (
 	EvSolicitudIncompleta = "solicitud_incompleta"
 	EvEmisorNoAutorizado  = "emisor_no_autorizado"
 	EvPendienteResuelto   = "pendiente_resuelto"
+	EvFallaPlataforma     = "falla_plataforma"
+	EvEnProceso           = "en_proceso"
 	EstatusExito          = "exito"
 	EstatusError          = "error"
 	EstatusPendiente      = "pendiente"

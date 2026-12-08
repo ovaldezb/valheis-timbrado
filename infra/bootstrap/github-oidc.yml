@@ -376,6 +376,15 @@ Resources:
                   - !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
                   - !Sub "arn:aws:cloudfront::${AWS::AccountId}:origin-access-control/*"
                   - !Sub "arn:aws:cloudfront::${AWS::AccountId}:response-headers-policy/*"
+              - Sid: ReadControl
+                Effect: Allow
+                Action:
+                  - events:DescribeRule
+                  - events:ListTargetsByRule
+                  - cloudwatch:GetDashboard
+                Resource:
+                  - !Sub "arn:aws:events:us-east-1:${AWS::AccountId}:rule/valheis-timbrado-pruebas-*"
+                  - !Sub "arn:aws:cloudwatch::${AWS::AccountId}:dashboard/valheis-timbrado-pruebas-*"
               # IAM es global: sin condición de región
               - Sid: ReadRoles
                 Effect: Allow
@@ -599,6 +608,32 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: us-east-1
+              # Spec 007: regla programada del vigía y tablero de operación
+              - Sid: Schedules
+                Effect: Allow
+                Action:
+                  - events:PutRule
+                  - events:DeleteRule
+                  - events:DescribeRule
+                  - events:EnableRule
+                  - events:DisableRule
+                  - events:PutTargets
+                  - events:RemoveTargets
+                  - events:ListTargetsByRule
+                  - events:TagResource
+                  - events:UntagResource
+                  - events:ListTagsForResource
+                Resource: !Sub "arn:aws:events:us-east-1:${AWS::AccountId}:rule/valheis-timbrado-pruebas-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+              - Sid: Dashboard
+                Effect: Allow
+                Action:
+                  - cloudwatch:PutDashboard
+                  - cloudwatch:GetDashboard
+                  - cloudwatch:DeleteDashboards
+                Resource: !Sub "arn:aws:cloudwatch::${AWS::AccountId}:dashboard/valheis-timbrado-pruebas-*"
               # Sin GetSecretValue: CloudFormation nunca lee el pepper ni las credenciales del PAC
               - Sid: Secrets
                 Effect: Allow
@@ -1049,6 +1084,15 @@ Resources:
                   - !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
                   - !Sub "arn:aws:cloudfront::${AWS::AccountId}:origin-access-control/*"
                   - !Sub "arn:aws:cloudfront::${AWS::AccountId}:response-headers-policy/*"
+              - Sid: ReadControl
+                Effect: Allow
+                Action:
+                  - events:DescribeRule
+                  - events:ListTargetsByRule
+                  - cloudwatch:GetDashboard
+                Resource:
+                  - !Sub "arn:aws:events:us-west-1:${AWS::AccountId}:rule/valheis-timbrado-produccion-*"
+                  - !Sub "arn:aws:cloudwatch::${AWS::AccountId}:dashboard/valheis-timbrado-produccion-*"
               # IAM es global: sin condición de región
               - Sid: ReadRoles
                 Effect: Allow
@@ -1272,6 +1316,32 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: us-west-1
+              # Spec 007: regla programada del vigía y tablero de operación
+              - Sid: Schedules
+                Effect: Allow
+                Action:
+                  - events:PutRule
+                  - events:DeleteRule
+                  - events:DescribeRule
+                  - events:EnableRule
+                  - events:DisableRule
+                  - events:PutTargets
+                  - events:RemoveTargets
+                  - events:ListTargetsByRule
+                  - events:TagResource
+                  - events:UntagResource
+                  - events:ListTagsForResource
+                Resource: !Sub "arn:aws:events:us-west-1:${AWS::AccountId}:rule/valheis-timbrado-produccion-*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-west-1
+              - Sid: Dashboard
+                Effect: Allow
+                Action:
+                  - cloudwatch:PutDashboard
+                  - cloudwatch:GetDashboard
+                  - cloudwatch:DeleteDashboards
+                Resource: !Sub "arn:aws:cloudwatch::${AWS::AccountId}:dashboard/valheis-timbrado-produccion-*"
               # Sin GetSecretValue: CloudFormation nunca lee el pepper ni las credenciales del PAC
               - Sid: Secrets
                 Effect: Allow

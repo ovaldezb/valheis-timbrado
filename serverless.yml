@@ -11,6 +11,7 @@ stages:
       objectLockYears: 5
       swMode: test
       alarmEmail: ${env:ALARM_EMAIL}
+      saldoMinimo: 100
   produccion:
     params:
       region: us-west-1
@@ -19,6 +20,7 @@ stages:
       objectLockYears: 5
       swMode: production
       alarmEmail: ${env:ALARM_EMAIL}
+      saldoMinimo: 1000
 
 provider:
   name: aws
@@ -148,6 +150,20 @@ functions:
               - X-Amz-Content-Sha256
               - X-Correlation-Id
             maxAge: 600
+
+  # Vigía del saldo del PAC (spec 007): cada hora guarda el saldo para la conciliación y publica la
+  # métrica TimbresDisponibles. Comparte el rol de la administración (mismo secreto de SW y mismo
+  # usuario de Atlas); el rol solo agrega su grupo de logs.
+  vigia:
+    handler: bootstrap
+    role: AdminRole
+    timeout: 29
+    package:
+      artifact: bin/vigia.zip
+    events:
+      - schedule:
+          name: valheis-timbrado-${sls:stage}-vigia
+          rate: rate(1 hour)
 
   # API de timbrado (spec 002): API key + autorizador de tenants. 29 s: el límite de API Gateway;
   # cada llamada a SW tiene 10 s y se reintenta una vez (research R3).
@@ -358,7 +374,9 @@ resources:
                   Action:
                     - logs:CreateLogStream
                     - logs:PutLogEvents
-                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-admin:*
+                  Resource:
+                    - arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-admin:*
+                    - arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-vigia:*
                 - Effect: Allow
                   Action: ssm:GetParameter
                   Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
@@ -926,6 +944,130 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
 
+    # --- Spec 007: control de operación (métricas EMF ValheisTimbrado) ---
+    FallosPlataformaAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-fallos-plataforma
+        AlarmDescription: Fallas de nuestra infraestructura al timbrar (base, catálogos, almacenamiento). Ver Operación en la consola, responsable = plataforma.
+        Namespace: ValheisTimbrado
+        MetricName: Fallos
+        Dimensions:
+          - { Name: Stage, Value: "${sls:stage}" }
+          - { Name: Responsable, Value: plataforma }
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 3
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+        OKActions: [!Ref AlarmsTopic]
+
+    FallosPacAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-fallos-pac
+        AlarmDescription: El PAC no responde o no confirma timbrados. Revisar el estatus de SW; los pendientes se resuelven al reintentar con la misma llave.
+        Namespace: ValheisTimbrado
+        MetricName: Fallos
+        Dimensions:
+          - { Name: Stage, Value: "${sls:stage}" }
+          - { Name: Responsable, Value: pac }
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 5
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+        OKActions: [!Ref AlarmsTopic]
+
+    LatenciaPacAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-latencia-pac
+        AlarmDescription: El p95 de la latencia del PAC supera 8 s durante 15 min (API Gateway corta a los 29 s).
+        Namespace: ValheisTimbrado
+        MetricName: LatenciaPAC
+        Dimensions:
+          - { Name: Stage, Value: "${sls:stage}" }
+        ExtendedStatistic: p95
+        Period: 300
+        EvaluationPeriods: 3
+        Threshold: 8000
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+        OKActions: [!Ref AlarmsTopic]
+
+    SaldoBajoAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-saldo-bajo
+        AlarmDescription: Quedan menos de ${param:saldoMinimo} timbres en la cuenta de SW. Recargar antes de que los clientes reciban rechazos.
+        Namespace: ValheisTimbrado
+        MetricName: TimbresDisponibles
+        Dimensions:
+          - { Name: Stage, Value: "${sls:stage}" }
+        Statistic: Minimum
+        Period: 3600
+        EvaluationPeriods: 1
+        Threshold: ${param:saldoMinimo}
+        ComparisonOperator: LessThanThreshold
+        TreatMissingData: missing
+        AlarmActions: [!Ref AlarmsTopic]
+        OKActions: [!Ref AlarmsTopic]
+
+    # El vigía falla si el PAC o la base no responden: 3 horas seguidas sin lectura es una alarma.
+    VigiaErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-vigia-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-vigia
+        Statistic: Sum
+        Period: 3600
+        EvaluationPeriods: 3
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    OperacionDashboard:
+      Type: AWS::CloudWatch::Dashboard
+      Properties:
+        DashboardName: valheis-timbrado-${sls:stage}-operacion
+        DashboardBody: !Sub |
+          {
+            "widgets": [
+              {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {
+                "title": "Solicitudes, timbrados y fallos", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+                "metrics": [["ValheisTimbrado", "Solicitudes", "Stage", "${sls:stage}"], [".", "Timbrados", ".", "."], [".", "Fallos", ".", "."]]}},
+              {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {
+                "title": "Fallos por responsable", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+                "metrics": [["ValheisTimbrado", "Fallos", "Stage", "${sls:stage}", "Responsable", "cliente"], ["...", "configuracion"], ["...", "pac"], ["...", "plataforma"]]}},
+              {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {
+                "title": "Latencia del PAC (ms)", "region": "${AWS::Region}", "period": 300,
+                "metrics": [["ValheisTimbrado", "LatenciaPAC", "Stage", "${sls:stage}", {"stat": "p50"}], ["...", {"stat": "p95"}]]}},
+              {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {
+                "title": "Timbres disponibles en SW", "region": "${AWS::Region}", "stat": "Minimum", "period": 3600,
+                "metrics": [["ValheisTimbrado", "TimbresDisponibles", "Stage", "${sls:stage}"]],
+                "annotations": {"horizontal": [{"label": "umbral", "value": ${param:saldoMinimo}}]}}},
+              {"type": "alarm", "x": 0, "y": 12, "width": 24, "height": 3, "properties": {
+                "title": "Alarmas", "alarms": [
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-fallos-plataforma",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-fallos-pac",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-latencia-pac",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-saldo-bajo",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-cfdi-errors",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-api-5xx"]}}
+            ]
+          }
+
     Api5xxAlarm:
       Type: AWS::CloudWatch::Alarm
       Properties:
@@ -980,6 +1122,9 @@ resources:
               Stat: Sum
 
   Outputs:
+    OperacionDashboardUrl:
+      Description: Tablero de CloudWatch del control de operación (spec 007)
+      Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/valheis-timbrado-${sls:stage}-operacion"
     UsagePlanId:
       Value: !Ref ApiGatewayUsagePlan
     LambdaRoleArn:

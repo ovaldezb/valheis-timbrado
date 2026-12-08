@@ -16,6 +16,7 @@ import (
 	"github.com/ovaldezb/valheis-timbrado/internal/catalog"
 	"github.com/ovaldezb/valheis-timbrado/internal/cfdi/validate"
 	handler "github.com/ovaldezb/valheis-timbrado/internal/handler/cfdi"
+	"github.com/ovaldezb/valheis-timbrado/internal/metricas"
 	"github.com/ovaldezb/valheis-timbrado/internal/mongodb"
 	"github.com/ovaldezb/valheis-timbrado/internal/pac/sw"
 	"github.com/ovaldezb/valheis-timbrado/internal/s3store"
@@ -47,6 +48,7 @@ func main() {
 		PAC:          pac,
 		Impresor:     pac,
 		Archivos:     s3store.New(s3.NewFromConfig(a.AWS), bucket),
+		Metricas:     &metricas.EMF{W: os.Stdout, Stage: a.Settings.Stage, Now: time.Now},
 		Ambiente:     a.Settings.Stage,
 		Now:          time.Now,
 		Log:          a.Log,

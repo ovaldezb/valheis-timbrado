@@ -43,6 +43,13 @@ var Indexes = []Index{
 	{Name: "comprobantes_tenant_fecha", Collection: "comprobantes", Keys: []Key{{"tenant_id", 1}, {"created_at", -1}}},
 	{Name: "bitacora_tenant_fecha", Collection: "bitacora", Keys: []Key{{"tenant_id", 1}, {"solicitada_at", -1}, {"_id", -1}}},
 	{Name: "bitacora_rfc_fecha", Collection: "bitacora", Keys: []Key{{"rfc_emisor", 1}, {"solicitada_at", -1}}},
+	// spec 007: operación y facturación
+	{Name: "bitacora_fecha", Collection: "bitacora", Keys: []Key{{"solicitada_at", -1}, {"_id", -1}}},
+	{Name: "bitacora_timbrada", Collection: "bitacora", Keys: []Key{{"timbrada_at", 1}, {"tenant_id", 1}}},
+	{Name: "bitacora_correlation", Collection: "bitacora", Keys: []Key{{"correlation_id", 1}}},
+	{Name: "bitacora_uuid", Collection: "bitacora", Keys: []Key{{"uuid", 1}}},
+	{Name: "tarifas_tenant", Collection: "tarifas", Keys: []Key{{"tenant_id", 1}, {"vigente_desde", -1}}, Unique: true},
+	{Name: "saldos_at", Collection: "saldos", Keys: []Key{{"at", 1}}},
 	// spec 005: catálogos del SAT
 	{Name: "catalogos_catalogo", Collection: "catalogos", Keys: []Key{{"catalogo", 1}}},
 }

@@ -42,9 +42,15 @@ type Service struct {
 	PAC          Stamper
 	Impresor     Impresor
 	Archivos     Archivos
+	Metricas     Metricas // opcional: métricas por evento (spec 007)
 	Ambiente     string
 	Now          func() time.Time
 	Log          *slog.Logger
+}
+
+// Metricas publica una métrica por evento registrado (EMF en producción).
+type Metricas interface {
+	Evento(ev Evento)
 }
 
 // Entrada es una solicitud de timbrado ya autenticada.
@@ -56,6 +62,8 @@ type Entrada struct {
 	Llave         string
 	Body          []byte
 	CorrelationID string
+	TokenLast4    string  // del autorizador; nunca el token
+	Origen        *Origen // IP y cliente HTTP de la solicitud
 }
 
 // Resultado es la respuesta de timbrado y de consulta.
@@ -112,11 +120,28 @@ func info(origen string, err error) *ErrorInfo {
 	return &ErrorInfo{Origen: origen, Tipo: e.Type, Codigo: e.Code, Mensaje: e.Message, Detalle: e.Detail, Campos: e.Fields}
 }
 
-// Timbrar valida, asigna folio y timbra el comprobante, respetando la idempotencia.
+// Timbrar valida, asigna folio y timbra el comprobante, respetando la idempotencia. Todo
+// resultado queda en la bitácora (spec 007, FR-001): los caminos de validación y del PAC
+// registran el suyo; las fallas de la plataforma y las solicitudes en curso se registran aquí.
 func (s *Service) Timbrar(ctx context.Context, in Entrada) (Resultado, error) {
-	now := s.now()
-	ev := Evento{TenantID: in.TenantID, Ambiente: s.Ambiente, SolicitadaAt: now, RFCEmisor: in.RFC,
-		Tipo: string(in.Tipo), Llave: in.Llave, CorrelationID: in.CorrelationID}
+	ev := Evento{TenantID: in.TenantID, Ambiente: s.Ambiente, SolicitadaAt: s.now(), RFCEmisor: in.RFC,
+		Tipo: string(in.Tipo), Llave: in.Llave, CorrelationID: in.CorrelationID,
+		TokenLast4: in.TokenLast4, Origen: in.Origen}
+	r, err := s.timbrar(ctx, in, ev)
+	if err != nil {
+		e := apperr.As(err)
+		switch {
+		case e.Code == "in_progress":
+			s.registrarError(ctx, ev, EvEnProceso, "validacion", err)
+		case e.Type == apperr.Unavailable || e.Type == apperr.Internal:
+			s.registrarError(ctx, ev, EvFallaPlataforma, "plataforma", err)
+		}
+	}
+	return r, err
+}
+
+func (s *Service) timbrar(ctx context.Context, in Entrada, ev Evento) (Resultado, error) {
+	now := ev.SolicitadaAt
 
 	if !slices.Contains(in.Emisores, in.RFC) {
 		err := apperr.New(apperr.Authorization, "emisor_not_authorized", "El emisor no está autorizado para este token")
@@ -447,6 +472,11 @@ func (s *Service) resultado(ctx context.Context, comp Comprobante, sol Solicitud
 // registrar escribe en la bitácora con 3 intentos; si fallan, el evento queda en el log con
 // event=bitacora_write_failed y la alarma avisa (FR-034, como D-016).
 func (s *Service) registrar(ctx context.Context, ev Evento) {
+	ev.DuracionMs = s.now().Sub(ev.SolicitadaAt).Milliseconds()
+	ev.Responsable = Responsable(ev.Error)
+	if s.Metricas != nil {
+		s.Metricas.Evento(ev)
+	}
 	var err error
 	for range 3 {
 		if err = s.Bitacora.Registrar(ctx, ev); err == nil {
