@@ -1,0 +1,128 @@
+name: deploy
+
+# Flujo reutilizable: despliega un stage, aplica índices (migrate) y corre las pruebas de humo.
+# Lo llaman deploy-pruebas.yml y deploy-produccion.yml (spec 001, T025/T028/T055/T056).
+on:
+  workflow_call:
+    inputs:
+      stage:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+# Secretos (del repositorio o del environment): SERVERLESS_ACCESS_KEY y ALARM_EMAIL. Los
+# llamadores usan `secrets: inherit`.
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.stage }}
+    env:
+      STAGE: ${{ inputs.stage }}
+      STACK: valheis-timbrado-${{ inputs.stage }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          python-version: "3.13"
+          enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: compilar Lambdas de Go
+        run: make build
+      - run: npm ci --ignore-scripts
+      - run: uv sync --frozen
+      - run: uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      # Solo advierte: un cambio manual en la consola no debe bloquear el despliegue (FR-012)
+      - name: detección de drift
+        continue-on-error: true
+        run: |
+          if ! aws cloudformation describe-stacks --stack-name "$STACK" >/dev/null 2>&1; then
+            echo "El stack $STACK aún no existe; se omite la detección de drift"; exit 0
+          fi
+          id=$(aws cloudformation detect-stack-drift --stack-name "$STACK" --query StackDriftDetectionId --output text)
+          for _ in $(seq 1 60); do
+            st=$(aws cloudformation describe-stack-drift-detection-status --stack-drift-detection-id "$id" --query DetectionStatus --output text)
+            [ "$st" != "DETECTION_IN_PROGRESS" ] && break
+            sleep 5
+          done
+          drift=$(aws cloudformation describe-stack-resource-drifts --stack-name "$STACK" \
+            --stack-resource-drift-status-filters MODIFIED DELETED \
+            --query 'StackResourceDrifts[].[LogicalResourceId,StackResourceDriftStatus]' --output text)
+          if [ -n "$drift" ]; then
+            echo "::warning title=Drift en $STACK::$(echo "$drift" | tr '\n' ';')"
+          fi
+
+      - name: serverless deploy
+        env:
+          SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
+          ALARM_EMAIL: ${{ secrets.ALARM_EMAIL }}
+          APP_VERSION: ${{ inputs.version }}
+          APP_COMMIT: ${{ github.sha }}
+        run: npx --no-install serverless deploy --stage "$STAGE" --conceal
+
+      - name: índices (migrate)
+        run: |
+          aws lambda invoke --function-name "$STACK-migrate" --cli-read-timeout 90 \
+            --payload '{}' --cli-binary-format raw-in-base64-out migrate.json >invoke.json
+          if jq -e '.FunctionError' invoke.json >/dev/null; then
+            echo "::error::migrate falló: $(cat migrate.json)"; exit 1
+          fi
+          status=$(jq -r '.status' migrate.json)
+          case "$status" in
+            ok) echo "migrate: ok" ;;
+            skipped) echo "::warning::migrate se omitió: $(jq -c . migrate.json)" ;;
+            *) echo "::error::migrate: $(jq -c . migrate.json)"; exit 1 ;;
+          esac
+
+      - name: datos para las pruebas de humo
+        id: smoke
+        run: |
+          url=$(aws cloudformation describe-stacks --stack-name "$STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='ServiceEndpoint'].OutputValue" --output text)
+          bucket=$(aws cloudformation describe-stacks --stack-name "$STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='CfdiBucketName'].OutputValue" --output text)
+          # El token de humo es un tenant "smoke-<stage>" dado de alta con la API de administración;
+          # sus API keys se llaman "smoke-<stage>-<últimos 4>". Se usa la habilitada más reciente.
+          key=$(aws apigateway get-api-keys --name-query "smoke-$STAGE" --include-values \
+            --query 'reverse(sort_by(items[?enabled], &createdDate))[0].value' --output text)
+          if [ -z "$key" ] || [ "$key" = "None" ]; then
+            echo "::error::emite el token de humo: POST /v1/admin/tenants/smoke-$STAGE/tokens (docs/runbooks/bootstrap.md)"
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          {
+            echo "url=$url"
+            echo "bucket=$bucket"
+            echo "key=$key"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: pruebas de humo
+        env:
+          SMOKE_BASE_URL: ${{ steps.smoke.outputs.url }}
+          SMOKE_API_KEY: ${{ steps.smoke.outputs.key }}
+          SMOKE_BUCKET: ${{ steps.smoke.outputs.bucket }}
+          SMOKE_STAGE: ${{ inputs.stage }}
+          SMOKE_REGION: ${{ vars.AWS_REGION }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: uv run --frozen pytest tests/smoke -m smoke -p no:cacheprovider

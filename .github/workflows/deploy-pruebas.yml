@@ -1,0 +1,36 @@
+name: deploy-pruebas
+
+# Cada merge a main despliega a pruebas (us-east-1), en serie (spec 001, US2).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-pruebas
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    uses: ./.github/workflows/quality.yml
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      value: ${{ steps.v.outputs.value }}
+    steps:
+      - id: v
+        run: echo "value=main-${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
+
+  deploy:
+    needs: [quality, version]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      stage: pruebas
+      version: ${{ needs.version.outputs.value }}
+    secrets: inherit

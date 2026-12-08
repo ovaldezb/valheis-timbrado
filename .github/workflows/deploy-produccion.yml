@@ -1,0 +1,69 @@
+name: deploy-produccion
+
+# Un tag vX.Y.Z sobre un commit de main que ya se desplegó con éxito en pruebas despliega a
+# producción (us-west-1) tras la aprobación del environment `produccion` (spec 001, US3).
+#
+# Rollback: "Run workflow" seleccionando el tag anterior en "Use workflow from". Pasa por la misma
+# verificación y aprobación.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-produccion
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: el tag es vX.Y.Z
+        run: |
+          if ! [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::solo se despliega un tag vX.Y.Z (se recibió $GITHUB_REF)"; exit 1
+          fi
+      - name: el commit está en main
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::el commit $GITHUB_SHA no está en main"; exit 1
+          fi
+      - name: el commit se desplegó con éxito en pruebas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Cuenta un status success en el historial aunque el último sea inactive (hubo despliegues
+          # más nuevos): así se pueden liberar commits anteriores y hacer rollback.
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=pruebas&sha=$GITHUB_SHA" --jq '.[].id'); do
+            estados=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --paginate --jq '.[].state')
+            if grep -qx success <<<"$estados"; then
+              echo "desplegado en pruebas (deployment $id)"; exit 0
+            fi
+          done
+          echo "::error::el commit no se ha desplegado con éxito en pruebas"; exit 1
+
+  quality:
+    uses: ./.github/workflows/quality.yml
+
+  deploy:
+    needs: [verify, quality]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      stage: produccion
+      version: ${{ github.ref_name }}
+    secrets: inherit

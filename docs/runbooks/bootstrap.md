@@ -130,3 +130,27 @@ vt POST /v1/admin/emisores/EKU9003173C9/csd "@/tmp/csd.json"; rm -P /tmp/csd.jso
   Atlas). En ese caso se registra quién, cuándo, qué cambió y por qué.
 - Al terminar, cierra la sesión:
   `unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION`.
+
+## 6. Primer despliegue de cada ambiente: GitHub y token de humo
+
+Los despliegues los hacen `deploy-pruebas.yml` (cada merge a `main`) y `deploy-produccion.yml` (tag
+`vX.Y.Z`, con aprobación), con el flujo común `deploy.yml`: `serverless deploy`, `migrate` y pruebas
+de humo (`tests/smoke`).
+
+1. En GitHub → *Settings → Environments*, crea `pruebas` y `produccion` (este con *Required
+   reviewers*). En cada uno:
+   - variables `AWS_ROLE_ARN` (output `GhaDeployPruebasRoleArn`/`GhaDeployProduccionRoleArn` del stack de
+     arranque) y `AWS_REGION` (`us-east-1` / `us-west-1`);
+   - secretos `SERVERLESS_ACCESS_KEY` y `ALARM_EMAIL` (también pueden ir a nivel repositorio).
+2. El primer despliegue crea el stack y **falla en las pruebas de humo**: todavía no existe el token.
+   Con el ambiente desplegado y Atlas listo ([atlas.md](./atlas.md)), da de alta el tenant de humo
+   (sin emisores) y emite su token con la sesión del operador (paso 5):
+
+   ```bash
+   vt POST /v1/admin/tenants '{"id":"smoke-pruebas","name":"Pruebas de humo","emisores":[]}'
+   vt POST /v1/admin/tenants/smoke-pruebas/tokens   # no hace falta guardarlo: el workflow lo lee de API Gateway
+   ```
+
+   En producción, igual con `smoke-produccion`.
+3. Vuelve a ejecutar el workflow (*Re-run failed jobs*). El job busca la API key habilitada más
+   reciente cuyo nombre empieza con `smoke-<stage>` y la enmascara en los logs.

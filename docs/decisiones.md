@@ -448,3 +448,33 @@ enseñaron los archivos reales y se corrigió:
 **Hueco encontrado en la spec 002**: la Lambda `cfdi` no tenía usuario de Atlas en el runbook.
 Se agregó `-cfdi` (rama 002) con `readWrite` en `solicitudes`, `comprobantes`, `folios` y `bitacora`,
 y lectura de `emisores` y catálogos.
+
+## D-025 — Despliegue continuo: un flujo reutilizable, token de humo descubierto, IAM con lista blanca (spec 001)
+
+**Qué**: `deploy.yml` (reutilizable) hace build, drift, `serverless deploy`, `migrate` y
+`tests/smoke` para un stage. `deploy-pruebas.yml` (merge a `main`) y `deploy-produccion.yml` (tag
+`vX.Y.Z`, con `verify` y aprobación del environment) solo lo llaman.
+
+**Por qué así**:
+- **Un solo flujo** para los dos ambientes: el que se prueba en pruebas es el mismo que llega a
+  producción; las diferencias (stage, versión, región, rol) son entradas o variables del environment.
+- **`secrets: inherit`**: los secretos pueden vivir en el environment (`produccion` con revisores
+  obligatorios), no solo en el repositorio.
+- **`migrate` con `aws lambda invoke`** en lugar de `serverless invoke`: no depende de la sesión de
+  Serverless y da el `FunctionError` explícito. `skipped` (sin Atlas todavía) es advertencia, no error.
+- **Token de humo descubierto en API Gateway**: el plan original usaba la CLI de tokens, que se
+  reemplazó por la API de administración (D-004). El tenant `smoke-<stage>` se da de alta por la
+  API; sus API keys se llaman `smoke-<stage>-<últimos 4>` y el job toma la habilitada más reciente y
+  la enmascara. No hay que copiar el token a un secreto de GitHub ni rotarlo en dos lugares.
+- **`verify` de producción** acepta un commit cuyo deployment en pruebas tuvo `success` aunque hoy
+  esté `inactive`: así se puede liberar un commit anterior o hacer rollback.
+- **Drift solo advierte**: un cambio manual en la consola no debe bloquear un arreglo urgente; la
+  advertencia queda en el resumen del run.
+- **`tests/unit/test_iam_policies.py` compara contra una lista blanca exacta** por rol (acciones +
+  ARN con el stage y la región del stage). Sin plantilla empaquetada arma los roles desde
+  `serverless.yml`, así corre en `quality` y en local, no solo en `package`. Se verificó con
+  mutaciones (comodín, otra región, permiso extra): las tres fallan. Agregar un permiso obliga a
+  tocar la lista a propósito, y eso se ve en el PR.
+
+**Pendiente de un administrador** (requiere AWS, Atlas y GitHub): environments y variables (runbook
+de bootstrap §6), primer despliegue, token de humo y las validaciones T026, T029, T045 y T059.
