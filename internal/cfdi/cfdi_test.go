@@ -145,7 +145,7 @@ func TestNormalizar(t *testing.T) {
 // después de un cambio intencional: go test ./internal/cfdi -run TestXMLReferencia -update
 // y revisar el diff contra el Anexo 20.
 func TestXMLReferencia(t *testing.T) {
-	for _, n := range []string{"ingreso_carta_porte", "ingreso", "pago", "egreso"} {
+	for _, n := range []string{"ingreso_carta_porte", "ingreso", "pago", "egreso", "nomina"} {
 		t.Run(n, func(t *testing.T) {
 			c := decodificar(t, n+".json")
 			c.Completar(datosPrueba)
@@ -175,7 +175,7 @@ func TestXMLReferencia(t *testing.T) {
 
 var datosPrueba = Datos{
 	Serie: "A", Folio: 1, Rfc: "EKU9003173C9", Nombre: "ESCUELA KEMPER URGATE",
-	RegimenFiscal: "601", LugarExpedicion: "42501", Semilla: "semilla-de-prueba",
+	RegimenFiscal: "601", LugarExpedicion: "42501", Semilla: "semilla-de-prueba", RegistroPatronal: "B5510768108",
 }
 
 func TestCompletar(t *testing.T) {
@@ -248,5 +248,38 @@ func TestXMLPagosNamespace(t *testing.T) {
 	if !strings.Contains(s, `<pago20:Pagos xmlns:pago20="`+NSPagos+`" Version="2.0">`) ||
 		!strings.Contains(s, NSPagos+" "+XSDPagos) || strings.Contains(s, "cartaporte31") {
 		t.Fatalf("namespaces de pagos:\n%s", s)
+	}
+}
+
+func TestCompletarRegistroPatronal(t *testing.T) {
+	c := decodificar(t, "nomina.json")
+	c.Complemento.Nomina.Emisor = &NominaEmisor{RegistroPatronal: "DEL-CLIENTE"}
+	c.Completar(datosPrueba)
+	if c.Complemento.Nomina.Emisor.RegistroPatronal != "B5510768108" {
+		t.Fatalf("%+v", c.Complemento.Nomina.Emisor)
+	}
+	// Asimilado (contrato 09): el registro patronal no aplica y el nodo vacío desaparece.
+	c.Complemento.Nomina.Receptor.TipoContrato = "09"
+	c.Completar(datosPrueba)
+	if c.Complemento.Nomina.Emisor != nil {
+		t.Fatalf("%+v", c.Complemento.Nomina.Emisor)
+	}
+	// Con otros datos del emisor, el nodo se queda sin registro.
+	c.Complemento.Nomina.Emisor = &NominaEmisor{Curp: "XIQB891116MDFMZR02", RegistroPatronal: "X"}
+	c.Completar(datosPrueba)
+	if e := c.Complemento.Nomina.Emisor; e == nil || e.RegistroPatronal != "" || e.Curp == "" {
+		t.Fatalf("%+v", e)
+	}
+	// Sin registro configurado no se inventa uno.
+	c.Complemento.Nomina.Receptor.TipoContrato = "01"
+	c.Complemento.Nomina.Emisor = nil
+	d := datosPrueba
+	d.RegistroPatronal = ""
+	c.Completar(d)
+	if c.Complemento.Nomina.Emisor != nil {
+		t.Fatalf("%+v", c.Complemento.Nomina.Emisor)
+	}
+	if !RelacionLaboral("08") || RelacionLaboral("09") || RelacionLaboral("1") {
+		t.Fatal("RelacionLaboral")
 	}
 }

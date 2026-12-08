@@ -17,7 +17,7 @@ const MaxBody = 1 << 20
 
 // prefijos de namespace que se aceptan (y se ignoran) en los nombres de elemento de la entrada,
 // separados por ":" (cfdi:CfdiRelacionado) o "_" (cfdi_Comprobante, cartaporte31_CartaPorte).
-var prefijos = []string{"cfdi", "cartaporte31", "pago20"}
+var prefijos = []string{"cfdi", "cartaporte31", "pago20", "nomina12"}
 
 // Decode lee el cuerpo de una solicitud de timbrado: un objeto con una sola llave, el nodo raíz
 // (cfdi_Comprobante, cfdi:Comprobante o Comprobante). Es estricto: cualquier llave desconocida, un

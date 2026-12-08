@@ -21,6 +21,7 @@ var tipoComprobante = map[emisor.TipoDoc]string{
 	emisor.Ingreso:           "I",
 	emisor.Egreso:            "E",
 	emisor.Pago:              "P",
+	emisor.Nomina:            "N",
 }
 
 func (r *run) comprobante(tipo emisor.TipoDoc, c *cfdi.Comprobante) {
@@ -41,11 +42,16 @@ func (r *run) comprobante(tipo emisor.TipoDoc, c *cfdi.Comprobante) {
 	r.receptor(c.Receptor)
 	r.informacionGlobal(c)
 
-	if tipo == emisor.Pago {
+	switch tipo {
+	case emisor.Pago:
 		r.encabezadoPago(c)
 		r.conceptosPago(c)
-		r.complementos(c, false, true)
+		r.complementos(c, compPagos)
 		r.pagos(c)
+		return
+	case emisor.Nomina:
+		r.complementos(c, compNomina)
+		r.nomina(c)
 		return
 	}
 	r.tipoCambio(c.Moneda, c.TipoCambio)
@@ -55,35 +61,48 @@ func (r *run) comprobante(tipo emisor.TipoDoc, c *cfdi.Comprobante) {
 	}
 	switch tipo {
 	case emisor.IngresoCartaPorte:
-		r.complementos(c, true, false)
+		r.complementos(c, compCartaPorte)
 		r.cartaPorte(c)
 	case emisor.Ingreso:
-		r.complementos(c, false, false)
+		r.complementos(c, "")
 	case emisor.Egreso:
-		r.complementos(c, false, false)
+		r.complementos(c, "")
 		r.egreso(c)
 	}
 }
 
-// complementos exige exactamente los complementos del tipo de documento.
-func (r *run) complementos(c *cfdi.Comprobante, cartaPorte, pagos bool) {
-	var cp, pg bool
+// Complementos soportados y el mensaje cuando faltan.
+const (
+	compCartaPorte = "CartaPorte"
+	compPagos      = "Pagos"
+	compNomina     = "Nomina"
+)
+
+var faltaComplemento = map[string]string{
+	compCartaPorte: "obligatorio para ingreso con Carta Porte",
+	compPagos:      "obligatorio para el REP",
+	compNomina:     "obligatorio para el recibo de nómina",
+}
+
+// complementos exige exactamente el complemento del tipo de documento ("" = ninguno).
+func (r *run) complementos(c *cfdi.Comprobante, quiero string) {
+	hay := map[string]bool{}
 	if c.Complemento != nil {
-		cp, pg = c.Complemento.CartaPorte != nil, c.Complemento.Pagos != nil
+		hay[compCartaPorte] = c.Complemento.CartaPorte != nil
+		hay[compPagos] = c.Complemento.Pagos != nil
+		hay[compNomina] = c.Complemento.Nomina != nil
 	}
-	switch {
-	case cartaPorte && !cp:
-		r.add("Complemento.CartaPorte", "obligatorio para ingreso con Carta Porte", "")
-	case !cartaPorte && cp:
-		r.add("Complemento.CartaPorte", "no corresponde a este tipo de documento", "")
+	alguno := false
+	for _, n := range []string{compCartaPorte, compPagos, compNomina} {
+		alguno = alguno || hay[n]
+		switch {
+		case n == quiero && !hay[n]:
+			r.add("Complemento."+n, faltaComplemento[n], "")
+		case n != quiero && hay[n]:
+			r.add("Complemento."+n, "no corresponde a este tipo de documento", "")
+		}
 	}
-	switch {
-	case pagos && !pg:
-		r.add("Complemento.Pagos", "obligatorio para el REP", "")
-	case !pagos && pg:
-		r.add("Complemento.Pagos", "no corresponde a este tipo de documento", "")
-	}
-	if c.Complemento != nil && !cp && !pg {
+	if c.Complemento != nil && !alguno {
 		r.add("Complemento", "está vacío", "")
 	}
 }

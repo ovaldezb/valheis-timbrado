@@ -137,7 +137,10 @@ func (s *Service) Timbrar(ctx context.Context, in Entrada) (Resultado, error) {
 	if c.Receptor != nil {
 		ev.RFCReceptor = c.Receptor.Rfc
 	}
-	ev.Total, ev.Moneda = c.Total, c.Moneda
+	ev.Moneda = c.Moneda
+	if in.Tipo != emisor.Nomina { // la bitácora de nómina no lleva importes del empleado
+		ev.Total = c.Total
+	}
 	id := CustomID(in.TenantID, in.RFC, in.Llave)
 
 	sol, err := s.Solicitudes.Obtener(ctx, id)
@@ -196,7 +199,7 @@ func (s *Service) preparar(ctx context.Context, c *cfdi.Comprobante, in Entrada,
 	}
 	serie := *em.Series.Get(in.Tipo)
 	c.Completar(cfdi.Datos{Serie: serie, Rfc: em.RFC, Nombre: em.Nombre, RegimenFiscal: *em.RegimenFiscal,
-		LugarExpedicion: em.CodigoPostal, Semilla: CustomID(in.TenantID, in.RFC, in.Llave)})
+		LugarExpedicion: em.CodigoPostal, Semilla: CustomID(in.TenantID, in.RFC, in.Llave), RegistroPatronal: registro(em)})
 	err = s.Validador.Validate(ctx, in.Tipo, c)
 	if err == nil {
 		err = s.relacionadosPropios(ctx, in.Tipo, c)
@@ -457,4 +460,12 @@ func (s *Service) registrar(ctx context.Context, ev Evento) {
 func (s *Service) registrarError(ctx context.Context, ev Evento, evento, origen string, err error) {
 	ev.Evento, ev.Estatus, ev.Error = evento, EstatusError, info(origen, err)
 	s.registrar(ctx, ev)
+}
+
+// registro es el registro patronal configurado del emisor (vacío si no tiene).
+func registro(em emisor.Emisor) string {
+	if em.RegistroPatronal == nil {
+		return ""
+	}
+	return *em.RegistroPatronal
 }

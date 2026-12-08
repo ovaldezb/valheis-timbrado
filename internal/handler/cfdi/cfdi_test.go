@@ -126,7 +126,7 @@ func TestTimbrarErrores(t *testing.T) {
 	if st, out, _ := e.call(t, req{method: "POST", path: path, body: body, llave: "k", tenant: "t1", emisores: " , OTRO"}); st != 403 || code(out) != "emisor_not_authorized" {
 		t.Fatalf("%d %v", st, out)
 	}
-	if st, out, _ := e.call(t, req{method: "POST", path: "/v1/emisores/" + rfc + "/cfdi/nomina", body: body, llave: "k"}); st != 404 {
+	if st, out, _ := e.call(t, req{method: "POST", path: "/v1/emisores/" + rfc + "/cfdi/retenciones", body: body, llave: "k"}); st != 404 {
 		t.Fatalf("%d %v", st, out)
 	}
 	if st, out, _ := e.call(t, req{method: "POST", path: path, body: body}); st != 422 {

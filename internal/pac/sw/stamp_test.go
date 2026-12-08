@@ -172,7 +172,7 @@ func TestPDF(t *testing.T) {
 	if err != nil || string(b) != "%PDF-1.4" || s.lastBody["templateId"] != "cartaporte31" || s.lastBody["xmlContent"] != "<x/>" {
 		t.Fatalf("%q %v %v", b, err, s.lastBody)
 	}
-	if _, err := c.PDF(ctx, nil, "nomina"); apperr.As(err).Code != "pdf_template" {
+	if _, err := c.PDF(ctx, nil, "otro"); apperr.As(err).Code != "pdf_template" {
 		t.Fatal(err)
 	}
 	for _, body := range []string{`{"data":{},"status":"success"}`, `{"data":{"contentB64":"%%%"},"status":"success"}`} {

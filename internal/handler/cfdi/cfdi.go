@@ -21,12 +21,13 @@ import (
 	"github.com/ovaldezb/valheis-timbrado/internal/stamping"
 )
 
-// tipos son los documentos de esta API (la nómina llega en la spec 004).
+// tipos son los documentos de esta API.
 var tipos = map[string]emisor.TipoDoc{
 	"ingreso-carta-porte": emisor.IngresoCartaPorte,
 	"ingreso":             emisor.Ingreso,
 	"pago":                emisor.Pago,
 	"egreso":              emisor.Egreso,
+	"nomina":              emisor.Nomina,
 }
 
 // Handler atiende la API de timbrado.

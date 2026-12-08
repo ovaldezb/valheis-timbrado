@@ -19,7 +19,7 @@ import (
 var ahora = time.Date(2026, 12, 7, 12, 0, 0, 0, zonaMexico)
 
 func validador() *Validator {
-	return &Validator{Catalog: catalog.Timbrado(), Now: func() time.Time { return ahora }}
+	return &Validator{Catalog: catalog.Nomina(), Now: func() time.Time { return ahora }}
 }
 
 func vector(t *testing.T, nombre string) *cfdi.Comprobante {
@@ -32,6 +32,11 @@ func vector(t *testing.T, nombre string) *cfdi.Comprobante {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if nombre == nom {
+		// En el servicio, Completar pone los datos del emisor antes de validar.
+		c.Completar(cfdi.Datos{Serie: "N", Folio: 1, Rfc: "EKU9003173C9", Nombre: "ESCUELA KEMPER URGATE",
+			RegimenFiscal: "601", LugarExpedicion: "42501", RegistroPatronal: "B5510768108"})
+	}
 	return c
 }
 
@@ -40,6 +45,7 @@ var tipoVector = map[string]emisor.TipoDoc{
 	"ingreso.json":             emisor.Ingreso,
 	"pago.json":                emisor.Pago,
 	"egreso.json":              emisor.Egreso,
+	"nomina.json":              emisor.Nomina,
 }
 
 func TestVectoresValidos(t *testing.T) {
@@ -89,6 +95,7 @@ const (
 	cpv = "ingreso_carta_porte.json"
 	pag = "pago.json"
 	egr = "egreso.json"
+	nom = "nomina.json"
 )
 
 func concepto(c *cfdi.Comprobante) *cfdi.Concepto { return &c.Conceptos.Concepto[0] }
@@ -282,7 +289,7 @@ func TestTipos(t *testing.T) {
 }
 
 func TestTipoNoSoportado(t *testing.T) {
-	err := validador().Validate(context.Background(), emisor.Nomina, vector(t, ing))
+	err := validador().Validate(context.Background(), emisor.TipoDoc("otro"), vector(t, ing))
 	if err == nil || apperr.As(err).Fields[0].Path != "tipo" {
 		t.Fatalf("%v", err)
 	}

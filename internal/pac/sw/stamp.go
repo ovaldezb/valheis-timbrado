@@ -30,6 +30,7 @@ var PlantillasPDF = map[emisor.TipoDoc]string{
 	emisor.Ingreso:           "cfdi40",
 	emisor.Egreso:            "cfdi40",
 	emisor.Pago:              "payment20",
+	emisor.Nomina:            "nomina12",
 }
 
 var (
