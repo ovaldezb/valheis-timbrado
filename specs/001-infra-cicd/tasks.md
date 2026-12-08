@@ -144,7 +144,7 @@ habilita; un push directo a `main` es rechazado.
     - Después del empaquetado, ejecutar `uv run pytest tests/unit/test_iam_policies.py` con `IAM_TEMPLATES_DIR=.` (ver T043; a partir de US4).
   - No ejecuta `deploy` ni `invoke`.
   - En un PR desde un fork, GitHub no entrega secretos ni token OIDC, así que `package` falla. Es lo esperado: no se omite con `if`, porque un check omitido cuenta como aprobado.
-- [ ] T022 [US1] Ejecutar `docs/runbooks/bootstrap.md` y `docs/runbooks/github.md` (los aplica un administrador) y validar quickstart §3: PR con error de lint → `quality` rojo y merge bloqueado; corrección → `quality` y `package` verdes y merge con 1 aprobación; `git push origin main` directo → rechazado. Registrar en el PR los nombres exactos de los checks requeridos.
+- [X] T022 [US1] Ejecutar `docs/runbooks/bootstrap.md` y `docs/runbooks/github.md` (los aplica un administrador) y validar quickstart §3: PR con error de lint → `quality` rojo y merge bloqueado; corrección → `quality` y `package` verdes y merge con 1 aprobación; `git push origin main` directo → rechazado. Registrar en el PR los nombres exactos de los checks requeridos.
 
 **Checkpoint**: US1 funciona por sí sola (FR-001, FR-002, FR-003, SC-004).
 
