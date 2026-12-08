@@ -388,3 +388,47 @@ misma moneda). Los UUID que no conoce (emitidos con otro PAC) no se validan.
 
 **Por qué**: reutilizar el flujo da a la nómina la misma garantía contra doble timbrado sin código
 nuevo, y la guía oficial es la referencia que usa el SAT y el PAC para rechazar.
+
+## D-024 — Carga de catálogos del SAT (spec 005)
+
+**Decisión**:
+- **Python con `xlrd`** (D-001): el SAT publica en `.xls` BIFF. `xlrd` 2.x solo lee BIFF (no
+  `.xlsx`, sin macros). Es la única Lambda en Python; el resto del sistema sigue en Go.
+- **Se invoca a mano**, sin API ni evento de S3: el SAT no avisa cuando publica y la carga es
+  ocasional. La Lambda recibe la URL del SAT (solo https y hosts del SAT, también en redirecciones;
+  máximo 50 MiB) o una llave bajo `catalogos/` del bucket del ambiente. Guarda una copia del archivo en
+  `catalogos/<sha256>/<archivo>` como evidencia de qué versión se cargó. No hubo que tocar el bootstrap:
+  función, rol y permisos caben en la boundary actual.
+- **Columnas por palabras**, no por posición: `vigencia_desde` es el encabezado que contiene "inicio" y
+  "vigencia". Se entienden los encabezados combinados en dos renglones (`Aplica para tipo persona →
+  Física / Moral`) y los catálogos partidos en hojas (`c_Colonia_1..n`). Si falta una columna
+  obligatoria, el catálogo falla con la hoja y la columna en el mensaje: preferimos fallar a cargar
+  mal.
+- **Sin flotantes fuera del adaptador**: `xlrd` entrega los números como `float`; `libro.py` los
+  convierte a `Decimal(repr(x))` al leerlos (el decimal más corto que reproduce el valor, `0.16` y no
+  `0.1599…`). Las tasas se escriben con 6 decimales; las claves numéricas recuperan sus ceros
+  (`01000`, `01010101`, `01`) con el ancho de cada catálogo.
+- **Escritura**: renglones con la marca de la carga → borrar los de otra carga → meta al final. Go
+  nunca ve el catálogo "no cargado" a mitad de una recarga (ve la unión de las dos versiones, todas
+  claves válidas en algún momento). Una falla deja la meta anterior y repetir la carga lo arregla.
+- **Candado por catálogo** (`catalogos_cargas`, vence a los 16 min, más que el timeout de 15): si el
+  CLI de AWS reintenta la invocación por timeout, la segunda carga no borra lo que escribe la primera.
+- **Protección contra archivos truncados**: si un catálogo quedaría con menos de la mitad de renglones
+  que la carga anterior, se rechaza salvo `"forzar": true`.
+- **Un error en un catálogo no detiene los demás**, pero la invocación termina en error con el
+  resumen, así salta la alarma `catalogos-errors`.
+- **Usuario de Atlas propio** `-catalogos`, con `readWrite` solo en sus tres colecciones.
+- Las claves vencidas (`vigencia_hasta`) se guardan pero todavía no se rechazan en Go. Queda para una
+  regla futura, que necesita la fecha del comprobante en la consulta.
+
+**Contrato compartido**: una prueba compara los nombres de `definiciones.py` con las constantes de
+`internal/catalog/catalog.go`. Además se verificó a mano que Go lee lo que escribe Python (cargando
+un libro de prueba en mongo local con el CLI): búsquedas, `Loaded`, `regimen_receptor` y `TasaValida`.
+
+**Pendiente de validar con los archivos reales** (T007): los nombres exactos de columnas de Carta
+Porte y Nómina se escribieron con alternativas ("c_X" o "Clave …"). Si una hoja no coincide, el
+resumen lo dice y se ajusta `definiciones.py`.
+
+**Hueco encontrado en la spec 002**: la Lambda `cfdi` no tenía usuario de Atlas en el runbook.
+Se agregó `-cfdi` (rama 002) con `readWrite` en `solicitudes`, `comprobantes`, `folios` y `bitacora`,
+y lectura de `emisores` y catálogos.

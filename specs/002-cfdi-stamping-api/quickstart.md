@@ -5,7 +5,7 @@ Valida la spec 002 en el ambiente de pruebas, de punta a punta, con el emisor de
 
 **Prerrequisitos**: stack `pruebas` desplegado con la función `cfdi`; bootstrap redesplegado con la
 versión de esta rama (la boundary ya permite `s3:GetObject`/`s3:PutObject` en el bucket de CFDI);
-índices aplicados con la función `migrate`; catálogos del SAT cargados (spec 005); secreto de SW
+índices aplicados con la función `migrate`; catálogos del SAT cargados ([runbook](../../docs/runbooks/catalogos.md)); secreto de SW
 cargado ([sw.md](../../docs/runbooks/sw.md)); emisor `EKU9003173C9` con CSD de prueba, series de los
 cuatro tipos y un tenant `qa` con token ([quickstart de la spec 003](../003-admin-api/quickstart.md),
 pasos 1, 4 y 6).
