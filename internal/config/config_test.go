@@ -26,7 +26,8 @@ func TestFromEnvValid(t *testing.T) {
 		s.MongoURIParam() != "/valheis-timbrado/pruebas/mongodb/uri" ||
 		s.PepperSecretID() != "valheis-timbrado/pruebas/token-pepper" ||
 		s.SWSecretID() != "valheis-timbrado/pruebas/sw" ||
-		s.UsagePlanName() != "valheis-timbrado-pruebas" || !s.SWTestMode() {
+		s.UsagePlanName() != "valheis-timbrado-pruebas" || !s.SWTestMode() ||
+		s.StackName() != "valheis-timbrado-pruebas" || s.OperatorRoleName() != "valheis-timbrado-pruebas-operator" {
 		t.Errorf("nombres derivados incorrectos: %+v", s)
 	}
 	p, err := FromEnv(env(map[string]string{"STAGE": "produccion", "APP_VERSION": "v1.2.3"}))

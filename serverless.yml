@@ -109,6 +109,20 @@ functions:
     package:
       artifact: bin/migrate.zip
 
+  # API de administración (spec 003): firma IAM + política de recurso + verificación del rol en
+  # código. Sin API key ni autorizador de tenants.
+  admin:
+    handler: bootstrap
+    role: AdminRole
+    timeout: 29
+    package:
+      artifact: bin/admin.zip
+    events:
+      - http:
+          method: any
+          path: /v1/admin/{proxy+}
+          authorizer: aws_iam
+
 resources:
   Resources:
     # --- Roles (todos con la PermissionsBoundary del stage) ---
@@ -196,6 +210,54 @@ resources:
                 - Effect: Allow
                   Action: ssm:GetParameter
                   Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+
+    # Lambda de administración: base, pepper (emisión de tokens), cuenta de SW, API keys del stage y
+    # lectura del output UsagePlanId del stack (D-010). El usage plan va con comodín: referenciarlo
+    # crearía una dependencia circular (rol → usage plan → stage → método → función → rol).
+    AdminRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-admin
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: admin
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-admin:*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource:
+                    - arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/token-pepper-*
+                    - arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/sw-*
+                - Effect: Allow
+                  Action: cloudformation:DescribeStacks
+                  Resource: arn:aws:cloudformation:${aws:region}:${aws:accountId}:stack/valheis-timbrado-${sls:stage}/*
+                - Effect: Allow
+                  Action:
+                    - apigateway:POST
+                    - apigateway:PATCH
+                    - apigateway:DELETE
+                  Resource:
+                    - arn:aws:apigateway:${aws:region}::/apikeys
+                    - arn:aws:apigateway:${aws:region}::/apikeys/*
+                - Effect: Allow
+                  Action: apigateway:POST
+                  Resource: arn:aws:apigateway:${aws:region}::/usageplans/*/keys
 
     # Falla del autorizador (base o pepper no disponibles) → 503 sin detalles; no se cachea.
     AuthorizerFailureResponse:
@@ -336,6 +398,50 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
 
+    AdminErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-admin-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-admin
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    # Auditoría o API key que no se pudieron escribir/borrar (research R8 y R4 de la spec 003)
+    AdminIncidentsFilter:
+      Type: AWS::Logs::MetricFilter
+      DependsOn: AdminLogGroup
+      Properties:
+        LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-admin
+        FilterPattern: '{ ($.event = "audit_write_failed") || ($.event = "orphan_api_key") }'
+        MetricTransformations:
+          - MetricNamespace: valheis-timbrado/${sls:stage}
+            MetricName: AdminIncidents
+            MetricValue: "1"
+            DefaultValue: 0
+
+    AdminIncidentsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-admin-incidents
+        Namespace: valheis-timbrado/${sls:stage}
+        MetricName: AdminIncidents
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
     Api5xxAlarm:
       Type: AWS::CloudWatch::Alarm
       Properties:
@@ -398,5 +504,7 @@ resources:
       Value: !GetAtt AuthorizerRole.Arn
     OperatorRoleArn:
       Value: !GetAtt OperatorRole.Arn
+    AdminRoleArn:
+      Value: !GetAtt AdminRole.Arn
     CfdiBucketName:
       Value: !Ref CfdiBucket

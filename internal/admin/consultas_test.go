@@ -10,12 +10,12 @@ import (
 
 func TestAuditRetriesAndAlarmEvent(t *testing.T) {
 	f := newFixture()
-	f.audit.fails = 2
+	f.audit.Fails = 2
 	f.seedEmisor()
-	if len(f.audit.records) != 1 || contains(f.logs.String(), "audit_write_failed") {
+	if len(f.audit.Records) != 1 || contains(f.logs.String(), "audit_write_failed") {
 		t.Error("dos fallas se recuperan con reintentos")
 	}
-	f.audit.fails = auditRetries
+	f.audit.Fails = auditRetries
 	f.RecordDenied(ctx, actor, "/v1/admin/emisores")
 	if !contains(f.logs.String(), `"event":"audit_write_failed"`) || !contains(f.logs.String(), "auth.denied") {
 		t.Errorf("log: %s", f.logs.String())
@@ -43,7 +43,7 @@ func TestQueryAudit(t *testing.T) {
 
 func TestSaldo(t *testing.T) {
 	f := newFixture()
-	f.pac.balance = Balance{Disponibles: 980, Usados: 20}
+	f.pac.Saldo = Balance{Disponibles: 980, Usados: 20}
 	s, err := f.Saldo(ctx)
 	if err != nil || s.Disponibles != 980 || !s.ConsultadoAt.Equal(t0) {
 		t.Errorf("%+v %v", s, err)

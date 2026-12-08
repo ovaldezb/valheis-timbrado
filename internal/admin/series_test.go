@@ -13,8 +13,8 @@ func TestListSeries(t *testing.T) {
 	f := newFixture()
 	f.seedEmisor()
 	used := time.Now()
-	f.folios.m["EKU9003173C9:FA"] = Folio{RFC: "EKU9003173C9", Serie: "FA", Siguiente: 120, Asignados: 119, UltimoUso: &used}
-	f.folios.m["EKU9003173C9:VIEJA"] = Folio{RFC: "EKU9003173C9", Serie: "VIEJA", Siguiente: 9, Asignados: 8}
+	f.folios.M["EKU9003173C9:FA"] = Folio{RFC: "EKU9003173C9", Serie: "FA", Siguiente: 120, Asignados: 119, UltimoUso: &used}
+	f.folios.M["EKU9003173C9:VIEJA"] = Folio{RFC: "EKU9003173C9", Serie: "VIEJA", Siguiente: 9, Asignados: 8}
 	items, err := f.ListSeries(ctx, "EKU9003173C9")
 	if err != nil {
 		t.Fatal(err)
@@ -40,10 +40,10 @@ func TestSetFolioInicial(t *testing.T) {
 	f := newFixture()
 	f.seedEmisor()
 	fo, err := f.SetFolioInicial(ctx, actor, "EKU9003173C9", "CP", 1500)
-	if err != nil || fo.Siguiente != 1500 || f.audit.last().Action != "serie.set_folio" {
+	if err != nil || fo.Siguiente != 1500 || f.audit.Last().Action != "serie.set_folio" {
 		t.Errorf("%+v %v", fo, err)
 	}
-	f.folios.m["EKU9003173C9:FA"] = Folio{RFC: "EKU9003173C9", Serie: "FA", Siguiente: 2, Asignados: 1}
+	f.folios.M["EKU9003173C9:FA"] = Folio{RFC: "EKU9003173C9", Serie: "FA", Siguiente: 2, Asignados: 1}
 	if _, err := f.SetFolioInicial(ctx, actor, "EKU9003173C9", "FA", 10); apperr.As(err).Code != "folios_assigned" {
 		t.Errorf("con folios asignados: %v", err)
 	}

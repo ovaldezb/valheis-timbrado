@@ -37,6 +37,8 @@ var Indexes = []Index{
 	{Name: "admin_audit_at", Collection: "admin_audit", Keys: []Key{{"at", -1}}},
 	{Name: "admin_audit_resource", Collection: "admin_audit", Keys: []Key{{"resource", 1}, {"at", -1}}},
 	{Name: "admin_audit_actor", Collection: "admin_audit", Keys: []Key{{"actor", 1}, {"at", -1}}},
+	// spec 005: catálogos del SAT
+	{Name: "catalogos_catalogo", Collection: "catalogos", Keys: []Key{{"catalogo", 1}}},
 }
 
 // IndexConflictError indica que ya existe un índice con el mismo nombre y otra definición.

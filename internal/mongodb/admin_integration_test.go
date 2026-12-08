@@ -285,3 +285,39 @@ func TestStoresPropagateDBError(t *testing.T) {
 
 func second[T any](_ T, err error) error        { return err }
 func third[T, U any](_ T, _ U, err error) error { return err }
+
+func TestCatalogStore(t *testing.T) {
+	db := dbFunc(t)
+	s := CatalogStore{DB: db}
+	if ok, err := s.Loaded(ictx, "c_RegimenFiscal"); ok || err != nil {
+		t.Errorf("no cargado: %v %v", ok, err)
+	}
+	d, _ := db(ictx)
+	d.Collection("catalogos").InsertOne(ictx, map[string]any{"_id": "c_RegimenFiscal:601", "catalogo": "c_RegimenFiscal",
+		"clave": "601", "descripcion": "General de Ley Personas Morales", "attrs": map[string]string{"fisica": "No", "moral": "Sí"}})
+	d.Collection("catalogos_meta").InsertOne(ictx, map[string]any{"_id": "c_RegimenFiscal"})
+	if ok, err := s.Loaded(ictx, "c_RegimenFiscal"); !ok || err != nil {
+		t.Errorf("cargado: %v %v", ok, err)
+	}
+	e, ok, err := s.Get(ictx, "c_RegimenFiscal", "601")
+	if !ok || err != nil || e.Attrs["moral"] != "Sí" || e.Clave != "601" {
+		t.Errorf("%+v %v %v", e, ok, err)
+	}
+	if _, ok, err := s.Get(ictx, "c_RegimenFiscal", "999"); ok || err != nil {
+		t.Errorf("inexistente: %v %v", ok, err)
+	}
+	list, err := s.List(ictx, "c_RegimenFiscal")
+	if err != nil || len(list) != 1 {
+		t.Errorf("%v %v", list, err)
+	}
+	fail := CatalogStore{DB: func(context.Context) (*mongo.Database, error) { return nil, errors.New("sin base") }}
+	if _, err := fail.Loaded(ictx, "x"); err == nil {
+		t.Error("loaded")
+	}
+	if _, _, err := fail.Get(ictx, "x", "y"); err == nil {
+		t.Error("get")
+	}
+	if _, err := fail.List(ictx, "x"); err == nil {
+		t.Error("list")
+	}
+}

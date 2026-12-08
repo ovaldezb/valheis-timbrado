@@ -32,7 +32,7 @@ func TestCreateEmisor(t *testing.T) {
 	if !slices.Contains(c[emisor.Egreso].Motivos, emisor.MotivoSinSerie) {
 		t.Errorf("egreso sin serie: %+v", c[emisor.Egreso])
 	}
-	rec := f.audit.last()
+	rec := f.audit.Last()
 	if rec.Action != "emisor.create" || rec.Resource != "emisor/EKU9003173C9" || rec.Actor != actor.ARN ||
 		rec.CorrelationID != "c-1" || rec.Before != nil || rec.After == nil {
 		t.Errorf("auditoría: %+v", rec)
@@ -62,7 +62,7 @@ func TestCreateEmisorValidation(t *testing.T) {
 	if got := fieldPaths(err); !slices.Equal(got, []string{"regimen_fiscal", "codigo_postal"}) {
 		t.Errorf("régimen inexistente y CP corto: %v", got)
 	}
-	if len(f.audit.records) != 0 {
+	if len(f.audit.Records) != 0 {
 		t.Error("un rechazo de validación no crea recurso ni auditoría de cambio")
 	}
 	f.cat.Err = errors.New("db")
@@ -121,7 +121,7 @@ func TestUpdateEmisor(t *testing.T) {
 		*v.Series.Egreso != "NC" || *v.Series.Ingreso != "FA" || v.Active || v.CodigoPostal != "50130" {
 		t.Errorf("%+v", v.Emisor)
 	}
-	rec := f.audit.last()
+	rec := f.audit.Last()
 	if rec.Action != "emisor.update" || rec.Before.(emisor.Emisor).Version != 1 || rec.After.(emisor.Emisor).Version != 2 {
 		t.Errorf("auditoría: %+v", rec)
 	}
@@ -154,9 +154,9 @@ func TestUpdateEmisorRace(t *testing.T) {
 	f := newFixture()
 	f.seedEmisor()
 	// Otro operador cambia el emisor entre la lectura y la escritura.
-	f.emisores.m["EKU9003173C9"] = func() emisor.Emisor { e := f.emisores.m["EKU9003173C9"]; return e }()
+	f.emisores.M["EKU9003173C9"] = func() emisor.Emisor { e := f.emisores.M["EKU9003173C9"]; return e }()
 	real := f.emisores
-	f.Emisores = &racingRepo{memEmisores: real}
+	f.Emisores = &racingRepo{MemEmisores: real}
 	_, err := f.UpdateEmisor(ctx, actor, "EKU9003173C9", decodePatch(t, `{"version":1,"nombre":"Z"}`))
 	if apperr.As(err).Code != "version_conflict" {
 		t.Errorf("%v", err)
@@ -164,11 +164,11 @@ func TestUpdateEmisorRace(t *testing.T) {
 }
 
 // racingRepo sube la versión guardada justo antes de cada Update.
-type racingRepo struct{ *memEmisores }
+type racingRepo struct{ *MemEmisores }
 
 func (r *racingRepo) Update(c context.Context, e emisor.Emisor, expected int64) error {
-	cur := r.m[e.RFC]
+	cur := r.M[e.RFC]
 	cur.Version++
-	r.m[e.RFC] = cur
-	return r.memEmisores.Update(c, e, expected)
+	r.M[e.RFC] = cur
+	return r.MemEmisores.Update(c, e, expected)
 }

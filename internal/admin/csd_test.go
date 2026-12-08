@@ -54,7 +54,7 @@ func TestUploadCSD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Numero != numeroPrueba || f.pac.uploads != 1 || f.pac.password != "12345678a" {
+	if c.Numero != numeroPrueba || f.pac.Uploads != 1 || f.pac.Password != "12345678a" {
 		t.Errorf("%+v", c)
 	}
 	v, _ := f.GetEmisor(ctx, "EKU9003173C9")
@@ -70,7 +70,7 @@ func TestUploadCSD(t *testing.T) {
 		t.Errorf("duplicado: %+v", v.Certificados)
 	}
 	everything := f.logs.String()
-	for _, r := range f.audit.records {
+	for _, r := range f.audit.Records {
 		s, _ := jsonString(r)
 		everything += s
 	}
@@ -102,7 +102,7 @@ func TestUploadCSDRejectsBeforePac(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if f.pac.uploads != 0 {
+	if f.pac.Uploads != 0 {
 		t.Error("ningún caso inválido debe llegar al PAC")
 	}
 	if _, err := f.UploadCSD(ctx, actor, "XIQB891116QE4", validCSD(t)); apperr.As(err).Type != apperr.NotFound {
@@ -117,7 +117,7 @@ func TestUploadCSDRejectsBeforePac(t *testing.T) {
 func TestUploadCSDStorageFails(t *testing.T) {
 	f := newFixture()
 	f.seedEmisor()
-	f.Emisores = &racingRepo{memEmisores: f.emisores}
+	f.Emisores = &racingRepo{MemEmisores: f.emisores}
 	if _, err := f.UploadCSD(ctx, actor, "EKU9003173C9", validCSD(t)); apperr.As(err).Code != "version_conflict" {
 		t.Errorf("tras dos conflictos debe rendirse: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestListAndDisableCSD(t *testing.T) {
 	if certs, err := f.ListCSD(ctx, "EKU9003173C9"); err != nil || certs == nil {
 		t.Errorf("%v %v", certs, err)
 	}
-	f.pac.certs = []PacCert{{Numero: numeroPrueba}}
+	f.pac.Certs = []PacCert{{Numero: numeroPrueba}}
 	if certs, _ := f.ListCSD(ctx, "EKU9003173C9"); len(certs) != 1 {
 		t.Error(certs)
 	}
@@ -155,11 +155,11 @@ func TestListAndDisableCSD(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, _ := f.GetEmisor(ctx, "EKU9003173C9")
-	if len(v.Certificados) != 0 || f.audit.last().Action != "csd.disable" || f.pac.disabled[0] != numeroPrueba {
+	if len(v.Certificados) != 0 || f.audit.Last().Action != "csd.disable" || f.pac.Disabled[0] != numeroPrueba {
 		t.Errorf("%+v", v.Certificados)
 	}
 	f.UploadCSD(ctx, actor, "EKU9003173C9", validCSD(t))
-	f.Emisores = &racingRepo{memEmisores: f.emisores}
+	f.Emisores = &racingRepo{MemEmisores: f.emisores}
 	if err := f.DisableCSD(ctx, actor, "EKU9003173C9", numeroPrueba); err == nil {
 		t.Error("conflicto persistente")
 	}

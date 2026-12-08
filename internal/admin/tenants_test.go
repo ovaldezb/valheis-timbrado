@@ -25,7 +25,7 @@ func TestCreateTenant(t *testing.T) {
 	if !slices.Equal(tn.Emisores, []string{"EKU9003173C9"}) || !tn.Active || tn.Version != 1 {
 		t.Errorf("%+v", tn)
 	}
-	if f.audit.last().Action != "tenant.create" {
+	if f.audit.Last().Action != "tenant.create" {
 		t.Error("auditoría")
 	}
 	cases := []struct {
@@ -95,11 +95,11 @@ func TestIssueToken(t *testing.T) {
 	if !tenancy.TokenPattern.MatchString(token) || view.Last4 != tenancy.Last4(token) || !view.Active {
 		t.Errorf("%q %+v", token, view)
 	}
-	k := f.keys.m[tenancy.HMAC("pepper-de-prueba", token)]
-	if k.TenantID != "acme" || k.APIKeyID != "key1" || f.gw.keys["key1"] != token || !slices.Equal(f.gw.attached, []string{"key1"}) {
-		t.Errorf("registro: %+v gw=%v", k, f.gw.keys)
+	k := f.keys.M[tenancy.HMAC("pepper-de-prueba", token)]
+	if k.TenantID != "acme" || k.APIKeyID != "key1" || f.gw.Keys["key1"] != token || !slices.Equal(f.gw.Attached, []string{"key1"}) {
+		t.Errorf("registro: %+v gw=%v", k, f.gw.Keys)
 	}
-	rec := f.audit.last()
+	rec := f.audit.Last()
 	if rec.Action != "token.issue" || contains(f.logs.String(), token) {
 		t.Errorf("auditoría o log con token: %+v", rec)
 	}
@@ -118,8 +118,8 @@ func TestIssueTokenCompensates(t *testing.T) {
 			f.seedTenant()
 			setup(f)
 			_, token, err := f.IssueToken(ctx, actor, "acme")
-			if apperr.As(err).Code != "token_issue_failed" || token != "" || len(f.gw.keys) != 0 || len(f.keys.m) != 0 {
-				t.Errorf("%v token=%q gw=%v", err, token, f.gw.keys)
+			if apperr.As(err).Code != "token_issue_failed" || token != "" || len(f.gw.Keys) != 0 || len(f.keys.M) != 0 {
+				t.Errorf("%v token=%q gw=%v", err, token, f.gw.Keys)
 			}
 		})
 	}
@@ -147,7 +147,7 @@ func TestIssueTokenRejects(t *testing.T) {
 	if _, _, err := f.IssueToken(ctx, actor, "acme"); apperr.As(err).Code != "token_generation" {
 		t.Error(err)
 	}
-	f.Pepper = fixedSecret{err: errors.New("x")}
+	f.Pepper = FixedSecret{Err: errors.New("x")}
 	if _, _, err := f.IssueToken(ctx, actor, "acme"); apperr.As(err).Code != "secret_unavailable" {
 		t.Error(err)
 	}
@@ -169,7 +169,7 @@ func TestListAndRevokeTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ = f.ListTokens(ctx, "acme")
-	if list[0].Active || list[0].RevokedAt == nil || !f.gw.disabled["key1"] || f.audit.last().Action != "token.revoke" {
+	if list[0].Active || list[0].RevokedAt == nil || !f.gw.Disabled["key1"] || f.audit.Last().Action != "token.revoke" {
 		t.Errorf("%+v", list[0])
 	}
 	if err := f.RevokeToken(ctx, actor, "acme", v.Last4); apperr.As(err).Type != apperr.NotFound {
@@ -183,14 +183,14 @@ func TestListAndRevokeTokens(t *testing.T) {
 func TestRevokeTokenErrors(t *testing.T) {
 	f := newFixture()
 	f.seedTenant()
-	f.keys.m["a"] = APIKey{Hash: "a", TenantID: "acme", Last4: "AAAA", Active: true, APIKeyID: "k1"}
-	f.keys.m["b"] = APIKey{Hash: "b", TenantID: "acme", Last4: "AAAA", Active: true, APIKeyID: "k2"}
+	f.keys.M["a"] = APIKey{Hash: "a", TenantID: "acme", Last4: "AAAA", Active: true, APIKeyID: "k1"}
+	f.keys.M["b"] = APIKey{Hash: "b", TenantID: "acme", Last4: "AAAA", Active: true, APIKeyID: "k2"}
 	if err := f.RevokeToken(ctx, actor, "acme", "AAAA"); apperr.As(err).Code != "ambiguous_token" {
 		t.Error(err)
 	}
-	delete(f.keys.m, "b")
+	delete(f.keys.M, "b")
 	f.gw.FailDisable = errors.New("x")
-	if err := f.RevokeToken(ctx, actor, "acme", "AAAA"); apperr.As(err).Code != "gateway_unavailable" || !f.keys.m["a"].Active {
+	if err := f.RevokeToken(ctx, actor, "acme", "AAAA"); apperr.As(err).Code != "gateway_unavailable" || !f.keys.M["a"].Active {
 		t.Error(err)
 	}
 	f.gw.FailDisable = nil

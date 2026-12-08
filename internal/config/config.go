@@ -67,5 +67,11 @@ func (s Settings) SWSecretID() string { return "valheis-timbrado/" + s.Stage + "
 // UsagePlanName es el nombre del usage plan que crea Serverless para el stage.
 func (s Settings) UsagePlanName() string { return "valheis-timbrado-" + s.Stage }
 
+// StackName es el stack de CloudFormation que crea Serverless para el stage.
+func (s Settings) StackName() string { return "valheis-timbrado-" + s.Stage }
+
+// OperatorRoleName es el rol de IAM de las personas que administran el ambiente.
+func (s Settings) OperatorRoleName() string { return "valheis-timbrado-" + s.Stage + "-operator" }
+
 // SWTestMode indica si el ambiente usa los servicios de pruebas de SW.
 func (s Settings) SWTestMode() bool { return s.Stage != "produccion" }

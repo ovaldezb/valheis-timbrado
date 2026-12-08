@@ -109,7 +109,7 @@ func (k *Keys) DeleteKey(ctx context.Context, keyID string) error {
 // DisableKey deshabilita la API key (idempotente; si ya no existe, no hay nada que deshabilitar).
 func (k *Keys) DisableKey(ctx context.Context, keyID string) error {
 	_, err := k.API.UpdateApiKey(ctx, &apigateway.UpdateApiKeyInput{
-		ApiKey: aws.String(keyID),
+		ApiKey:          aws.String(keyID),
 		PatchOperations: []types.PatchOperation{{Op: types.OpReplace, Path: aws.String("/enabled"), Value: aws.String("false")}},
 	})
 	return ignoreNotFound(err)

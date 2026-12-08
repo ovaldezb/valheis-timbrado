@@ -476,6 +476,8 @@ Resources:
                   - logs:DeleteLogGroup
                   - logs:PutRetentionPolicy
                   - logs:DeleteRetentionPolicy
+                  - logs:PutMetricFilter
+                  - logs:DeleteMetricFilter
                   - logs:TagResource
                   - logs:UntagResource
                   - logs:ListTagsForResource
@@ -485,7 +487,9 @@ Resources:
                     aws:RequestedRegion: us-east-1
               - Sid: DescribeLogGroups
                 Effect: Allow
-                Action: logs:DescribeLogGroups
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:DescribeMetricFilters
                 Resource: !Sub "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:*"
                 Condition:
                   StringEquals:
@@ -971,6 +975,8 @@ Resources:
                   - logs:DeleteLogGroup
                   - logs:PutRetentionPolicy
                   - logs:DeleteRetentionPolicy
+                  - logs:PutMetricFilter
+                  - logs:DeleteMetricFilter
                   - logs:TagResource
                   - logs:UntagResource
                   - logs:ListTagsForResource
@@ -980,7 +986,9 @@ Resources:
                     aws:RequestedRegion: us-west-1
               - Sid: DescribeLogGroups
                 Effect: Allow
-                Action: logs:DescribeLogGroups
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:DescribeMetricFilters
                 Resource: !Sub "arn:aws:logs:us-west-1:${AWS::AccountId}:log-group:*"
                 Condition:
                   StringEquals:

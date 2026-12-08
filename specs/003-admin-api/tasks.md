@@ -59,10 +59,10 @@ Pruebas primero en cada fase (Principio VI). `[P]` = paralelizable.
 
 ## Phase 7: HTTP y despliegue
 
-- [ ] T019 `internal/handler/admin`: rutas del contrato, verificación del ARN del operador
+- [X] T019 `internal/handler/admin`: rutas del contrato, verificación del ARN del operador
   (403 + auditoría `auth.denied`), extracción del actor y del correlation id; pruebas de punta a
   punta con dobles.
-- [ ] T020 `cmd/admin/main.go` y `serverless.yml`: función `admin` (`ANY /v1/admin/{proxy+}`,
+- [X] T020 `cmd/admin/main.go` y `serverless.yml`: función `admin` (`ANY /v1/admin/{proxy+}`,
   `authorizer: aws_iam`), rol `valheis-timbrado-<stage>-admin` (logs, SSM de la URI, secretos de
   pepper y SW, `cloudformation:DescribeStacks` del stack, API keys y usage plan), alarma de
   errores, filtro de métricas `audit_write_failed`.

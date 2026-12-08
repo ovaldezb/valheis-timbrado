@@ -29,7 +29,7 @@ func TestCreatePlantilla(t *testing.T) {
 	if p.Impuestos[0].TasaOCuota.String() != "0.160000" || p.Version != 1 || !p.Active {
 		t.Errorf("tasa normalizada: %+v", p.Impuestos[0].TasaOCuota)
 	}
-	if f.audit.last().Resource != "plantilla/EKU9003173C9/flete" {
+	if f.audit.Last().Resource != "plantilla/EKU9003173C9/flete" {
 		t.Error("auditoría")
 	}
 	if _, err := f.CreatePlantilla(ctx, actor, "EKU9003173C9", flete()); apperr.As(err).Type != apperr.Conflict {
