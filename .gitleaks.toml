@@ -9,15 +9,30 @@ description = "URI de MongoDB con usuario y contraseña"
 regex = '''mongodb(\+srv)?://[^/\s:@]+:[^/\s@]+@'''
 keywords = ["mongodb"]
 
+[[rules.allowlists]]
+description = "URIs de ejemplo en pruebas (usuario y contraseña falsos)"
+condition = "AND"
+paths = ['''_test\.go$''']
+regexTarget = "match" # el "secreto" de la regla es el grupo (+srv)
+regexes = ['''://(user:pass|u:p)@''']
+
 [[rules]]
 id = "valheis-timbrado-tenant-token"
 description = "Token de tenant en texto plano"
 regex = '''vht_[0-9A-Za-z]{43}'''
 keywords = ["vht_"]
 
+[[rules.allowlists]]
+description = "Tokens sintéticos de pruebas: un solo carácter repetido"
+condition = "AND"
+paths = ['''_test\.go$''']
+regexes = ['''^vht_(A{43}|B{43}|C{43}|D{43}|0{43})$''']
+
 [allowlist]
-description = "Archivos de bloqueo generados"
+description = "Archivos de bloqueo generados y vectores sintéticos"
 paths = [
+    # Vectores Go/Python derivados de bytes fijos (00..1f, ff.., 00..): no son tokens emitidos.
+    '''^testdata/token_vectors\.json$''',
     '''(^|/)uv\.lock$''',
     '''(^|/)package-lock\.json$''',
 ]
