@@ -57,14 +57,18 @@ documenta en Complexity Tracking.
 ```text
 cmd/admin/main.go                   # Arma dependencias reales y arranca la Lambda
 internal/admin/                     # Casos de uso (sin AWS ni MongoDB)
-├── ports.go                        # Interfaces: repositorios, Gateway, PacAdmin, Catalog, Audit
-├── errors.go                       # Errores de dominio con tipo, código y campos
-├── emisores.go  tenants.go  tokens.go  csd.go  plantillas.go  series.go  audit.go  saldo.go
-└── *_test.go                       # Dobles en memoria (memory_test.go)
+├── ports.go                        # Interfaces: repositorios, Gateway, PacAdmin, Secret
+├── service.go                      # Service (puertos inyectados), auditoría, Opt[T] para PATCH
+├── emisores.go  tenants.go  csd.go  plantillas.go  series.go  consultas.go
+├── memory.go                       # Dobles en memoria exportados (pruebas y handler)
+└── *_test.go
+internal/apperr/                    # Errores de dominio con tipo, código, campos y detalle del PAC
+internal/emisor/                    # Modelo del emisor y completitud por tipo (compartido con la 002)
 internal/handler/admin/             # Evento API Gateway → net/http → casos de uso
 internal/httpapi/                   # Adaptador evento ⇄ http.Request y formato de errores
 internal/sat/csd.go                 # Lectura del .cer (RFC, número, vigencia, CSD/FIEL)
-internal/catalog/                   # Reglas sobre catálogos (régimen por persona, tasas)
+internal/catalog/                   # Puerto de catálogos, reglas (régimen por persona, tasas) y caché
+internal/mongodb/catalog.go         # Lector de catálogos (catalogos + catalogos_meta)
 internal/mongodb/admin.go           # Repositorios de la spec 003
 internal/apigw/keys.go              # API keys y usage plan
 internal/pac/sw/                    # Cliente HTTP de SW (auth, CSD, saldo; timbrado en la 002)

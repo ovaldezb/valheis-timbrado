@@ -177,3 +177,86 @@ el runbook y el contrato `contracts/migrate.md` siguen valiendo sin cambios.
 
 **Para Omar**: si agregas un índice, va en `internal/mongodb/indexes.go` (con su prueba en
 `indexes_test.go` e `integration_test.go`).
+
+## D-012 — Forma de la API de administración
+
+**Decisión**: una sola Lambda en Go (`cmd/admin`) con `net/http.ServeMux` sobre el evento de API
+Gateway (`internal/httpapi`). Los casos de uso viven en `internal/admin.Service`, que solo conoce
+interfaces (`ports.go`); `cmd/admin` es el único lugar que arma los adaptadores reales.
+
+**Por qué**: una Lambda por ruta serían ~20 funciones y roles casi iguales. Con `ServeMux` las rutas se
+prueban con `httptest` sin AWS, y el `Service` se prueba con dobles en memoria.
+
+**Detalles que conviene saber**:
+- Los dobles en memoria están en `internal/admin/memory.go` (código normal, no `_test.go`) para que
+  los usen también las pruebas del handler. El linker los descarta del binario porque producción no
+  los referencia. Mismo patrón que `catalog.Memory`.
+- Errores: `internal/apperr` define `type` → código HTTP (`validation` 422, `conflict` 409,
+  `pac` 502, `unavailable` 503…). Un error que no sea `apperr` sale como 500 genérico y su detalle
+  solo va al log. La spec 002 usará el mismo formato.
+- `PATCH` usa `admin.Opt[T]` para distinguir "no enviado" de `null` (p. ej. quitar una serie).
+- Control optimista con `version` en emisores, tenants y plantillas; sin transacciones (el Mongo de CI
+  es standalone).
+
+## D-013 — Validación del CSD sin abrir la llave
+
+**Decisión**: del `.cer` leemos con `crypto/x509` el RFC (OID 2.5.4.45), el número (el serial son los
+dígitos ASCII), la vigencia y si es FIEL (KeyUsage con `keyAgreement`/`dataEncipherment`). La llave y la
+contraseña no se abren: se reenvían a SW, que valida que correspondan al certificado.
+
+**Por qué**: abrir el PKCS#8 cifrado del SAT exige algoritmos (PBES2/DES3) que la biblioteca estándar
+de Go no trae, y no aporta nada: SW lo valida de todas formas. Así la llave nunca se descifra en
+nuestra infraestructura. `UploadCSDInput` implementa `String()` para que un `%v` accidental no imprima
+la contraseña.
+
+**Pendiente de validar en pruebas**: la regla FIEL/CSD por KeyUsage con certificados reales del SAT
+(las pruebas usan certificados sintéticos).
+
+## D-014 — Credenciales de SW: token infinito recomendado
+
+**Decisión**: el secreto `valheis-timbrado/<stage>/sw` acepta `{"token"}` (token infinito del portal
+de SW) o `{"user","password"}`. Con usuario y contraseña, el cliente pide un token de sesión, lo cachea
+hasta 5 min antes de `expires_in` y lo renueva una vez ante un 401. Las fechas sin zona que devuelve SW
+se interpretan en hora del centro de México (UTC−6, sin horario de verano desde 2022).
+
+**Por qué**: el token infinito evita guardar la contraseña de la cuenta y una llamada de autenticación.
+
+## D-015 — Contrato con la carga de catálogos (spec 005)
+
+**Decisión**: la Lambda de catálogos (Python) escribe cada renglón en `catalogos` con
+`_id = "<catálogo>:<clave>"` y campos `catalogo`, `clave`, `descripcion`, `attrs` (cadenas),
+`vigencia_desde` y `vigencia_hasta`; y **al terminar** un catálogo completo escribe
+`catalogos_meta {_id: "<catálogo>"}`. Para Go, un catálogo sin ese documento no está cargado y la
+validación falla cerrada (503 `catalog_unavailable`): nunca se acepta un dato sin validar.
+
+`attrs` usa estos nombres: en `c_RegimenFiscal`, `fisica` y `moral` ("Sí"/"No"); en `c_TasaOCuota`,
+`rango_o_fijo`, `valor_minimo`, `valor_maximo`, `impuesto` (ISR/IVA/IEPS), `factor`, `traslado`
+y `retencion`.
+
+## D-016 — Auditoría
+
+**Decisión**: un registro por operación en `admin_audit`, con `before`/`after` guardados en su forma
+JSON (la del contrato), así las tasas quedan como texto y nunca como float. Si la escritura falla
+3 veces, la operación **no** se revierte: se emite un log `event=audit_write_failed` con el registro
+completo y la alarma `admin-incidents` avisa. Lo mismo para una API key que no se pudo borrar tras una
+emisión fallida (`event=orphan_api_key`).
+
+**Por qué**: revertir un cambio ya aplicado (p. ej. un CSD ya cargado en SW) es más riesgoso que
+completar la auditoría desde el log. Los rechazos que hace API Gateway antes de invocar la Lambda
+(firma inválida u otro rol) no llegan a `admin_audit`; quedan en la métrica 4XX y su alarma.
+
+## D-017 — Reglas de `objeto_imp` en plantillas
+
+**Decisión**: `02` exige al menos un impuesto; `01`, `03` y `04` no llevan impuestos; los demás
+valores del catálogo no tienen regla adicional por ahora. Una retención no puede ser `Exento`; un
+traslado `Exento` no lleva tasa. Las tasas se normalizan a 6 decimales y se validan contra
+`c_TasaOCuota` (fija o rango, por impuesto, factor y traslado/retención).
+
+**Para contabilidad**: confirmar si `05`–`08` requieren reglas específicas antes de usarlos.
+
+## D-018 — Cambios al bootstrap que requieren redespliegue manual
+
+Además de D-010, esta rama agrega al rol de ejecución de CloudFormation `logs:PutMetricFilter`,
+`logs:DeleteMetricFilter` y `logs:DescribeMetricFilters` (filtro de la alarma de D-016). Un
+administrador debe redesplegar `infra/bootstrap/github-oidc.yml` **antes** del primer despliegue de
+esta rama, o CloudFormation fallará al crear `AdminIncidentsFilter`.
