@@ -159,3 +159,21 @@ necesita el usage plan para asociar cada token nuevo. Pasarlo como variable de e
 dependencia circular en CloudFormation (función → usage plan → stage → métodos → función). La
 boundary ya permite `cloudformation:DescribeStacks` sobre el propio stack, así que se lee el output
 `UsagePlanId` en tiempo de ejecución.
+
+## D-011 — Integración del PR #2 (Fase 4 en Python) con la rama en Go
+
+**Contexto**: el PR #2 se mergeó a `main` con la Fase 4 de la spec 001 en Python (`db/client.py`,
+`db/indexes.py`, `handlers/migrate.py`, `handlers/health.py`). La rama `003-admin-api` ya tenía esas
+mismas tareas en Go (D-008).
+
+**Decisión**: al integrar `main` se conserva la versión en Go de `health`, `migrate` e índices, y se
+retiran los equivalentes en Python con sus pruebas. Se conservan `db/client.py` y su prueba (los usará
+la Lambda de catálogos en Python, spec 005) y `docs/runbooks/atlas.md`.
+
+**Por qué**: tener los índices definidos en dos lenguajes es la forma más fácil de que un día
+diverjan y `migrate` falle con `IndexConflictError`. Los nombres, llaves y respuestas (`skipped`,
+`ok`, `error` con `index_conflict`/`database_unavailable`) del PR #2 coinciden con los de Go, así que
+el runbook y el contrato `contracts/migrate.md` siguen valiendo sin cambios.
+
+**Para Omar**: si agregas un índice, va en `internal/mongodb/indexes.go` (con su prueba en
+`indexes_test.go` e `integration_test.go`).
