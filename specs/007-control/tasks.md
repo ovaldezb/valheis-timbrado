@@ -11,4 +11,4 @@
 - [X] T009 Contrato OpenAPI
 - [X] T010 Consola: Operación, Facturación y tarifas del tenant; pruebas con cobertura ≥ 80 %
 - [X] T011 Humo, runbook `docs/runbooks/operacion.md` y README
-- [ ] T012 (administrador) Actualizar el stack de arranque, desplegar, fijar las tarifas de los tenants y recorrer SC-001 a SC-003 en pruebas
+- [ ] T012 (administrador) Actualizar el stack de arranque y los roles del usuario de Atlas `-admin`, desplegar, fijar las tarifas de los tenants y recorrer SC-001 a SC-003 en pruebas

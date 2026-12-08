@@ -623,5 +623,6 @@ saldo de SW cada hora.
   responder.
 
 **Pendiente de un administrador**: actualizar el stack de arranque antes de desplegar (reglas de
-EventBridge y tableros), fijar las tarifas de cada tenant y ajustar `saldoMinimo` por stage en
+EventBridge y tableros), agregar `bitacora` (lectura), `tarifas`, `cortes` y `saldos` al usuario de
+Atlas `-admin` ([atlas.md](runbooks/atlas.md) §3), fijar las tarifas de cada tenant y ajustar `saldoMinimo` por stage en
 `serverless.yml` si 100 (pruebas) o 1 000 (producción) no son los umbrales correctos.
