@@ -1,0 +1,47 @@
+{
+  "cfdi_Comprobante": {
+    "@Version": "4.0",
+    "@Fecha": "2026-12-07T10:00:00",
+    "@FormaPago": "03",
+    "@MetodoPago": "PUE",
+    "@Moneda": "MXN",
+    "@SubTotal": "1000.00",
+    "@Total": "1120.00",
+    "@TipoDeComprobante": "E",
+    "@Exportacion": "01",
+    "CfdiRelacionados": {
+      "@TipoRelacion": "01",
+      "cfdi:CfdiRelacionado": [{"@UUID": "6F1C2B0E-3A4D-4E5F-8A9B-0C1D2E3F4A5B"}]
+    },
+    "Receptor": {
+      "@Rfc": "URE180429TM6",
+      "@Nombre": "UNIVERSIDAD ROBOTICA ESPAÑOLA",
+      "@DomicilioFiscalReceptor": "86991",
+      "@RegimenFiscalReceptor": "601",
+      "@UsoCFDI": "G02"
+    },
+    "Conceptos": {
+      "Concepto": [
+        {
+          "@ClaveProdServ": "84111506",
+          "@Cantidad": "1",
+          "@ClaveUnidad": "ACT",
+          "@Descripcion": "Bonificación de prueba",
+          "@ValorUnitario": "1000.00",
+          "@Importe": "1000.00",
+          "@ObjetoImp": "02",
+          "Impuestos": {
+            "Traslados": {"Traslado": [{"@Base": "1000.00", "@Impuesto": "002", "@TipoFactor": "Tasa", "@TasaOCuota": "0.160000", "@Importe": "160.00"}]},
+            "Retenciones": {"Retencion": [{"@Base": "1000.00", "@Impuesto": "002", "@TipoFactor": "Tasa", "@TasaOCuota": "0.040000", "@Importe": "40.00"}]}
+          }
+        }
+      ]
+    },
+    "Impuestos": {
+      "@TotalImpuestosRetenidos": "40.00",
+      "@TotalImpuestosTrasladados": "160.00",
+      "Retenciones": {"Retencion": [{"@Impuesto": "002", "@Importe": "40.00"}]},
+      "Traslados": {"Traslado": [{"@Base": "1000.00", "@Impuesto": "002", "@TipoFactor": "Tasa", "@TasaOCuota": "0.160000", "@Importe": "160.00"}]}
+    }
+  }
+}

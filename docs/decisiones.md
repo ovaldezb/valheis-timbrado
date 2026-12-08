@@ -260,3 +260,106 @@ Además de D-010, esta rama agrega al rol de ejecución de CloudFormation `logs:
 `logs:DeleteMetricFilter` y `logs:DescribeMetricFilters` (filtro de la alarma de D-016). Un
 administrador debe redesplegar `infra/bootstrap/github-oidc.yml` **antes** del primer despliegue de
 esta rama, o CloudFormation fallará al crear `AdminIncidentsFilter`.
+
+## D-019 — Formato de entrada del timbrado (spec 002)
+
+**Decisión**: el cuerpo es `{"cfdi_Comprobante": {...}}` en la convención XML→JSON de las plantillas
+de los clientes: atributos con `@`, elementos como objetos, elementos repetidos como arreglos (o un
+objeto si es uno solo). Los nombres de elemento pueden llevar prefijo (`cfdi:`, `cfdi_`, `pago20:`,
+`cartaporte31:`/`_`) o no; se normalizan antes de leer. Todos los valores **deben ser cadenas**: un
+número JSON se rechaza. Cualquier llave desconocida se rechaza con su ruta
+(`Conceptos.Concepto[1].@Foo`) y se informan todos los errores, no solo el primero.
+
+**Por qué**: es el formato que ya generan los clientes, corresponde 1:1 con el XML del Anexo 20 y
+evita que un importe pase por float (`116.5` vs `"116.50"`). Un solo juego de structs
+(`internal/cfdi`) sirve para leer el JSON y escribir el XML: la llave JSON se deriva del tag `xml`,
+así no hay dos modelos que se desincronicen.
+
+**No soportado (error explícito)**: Addenda, ComplementoConcepto, Parte y transporte marítimo, aéreo
+o ferroviario en Carta Porte.
+
+**Para los clientes**: sus plantillas no traen impuestos por concepto (`Concepto.Impuestos`). El
+Anexo 20 los exige con `ObjetoImp = 02`, y el servicio los valida (FR-013). Hay que pedirles que los
+envíen. `Serie`, `Folio`, `Emisor` y `LugarExpedicion` pueden omitirse: el servicio los asigna.
+
+## D-020 — El servicio genera el XML; SW sella y timbra
+
+**Decisión**: el servicio genera el XML sin sellar (`Sello`, `NoCertificado` y `Certificado` vacíos)
+y lo manda a la emisión de SW con `customid`. El `IdCCP` de la Carta Porte, si el cliente no lo
+envía, se genera de forma determinista a partir del `customid` (`CCC` + 5-4-4-4-12 hex), para que un
+reintento produzca exactamente el mismo XML.
+
+**Por qué**: el XML lo definen los XSD del SAT. La emisión JSON de SW no documenta cómo representar
+los complementos. Los XML de referencia (`testdata/cfdi/*.xml`) se revisan a mano en cada cambio
+(`go test ./internal/cfdi -run TestXMLReferencia -update` y revisar el diff).
+
+**Pendiente de validar en pruebas** (T014): que SW acepte los atributos de sello vacíos en la
+emisión por XML.
+
+## D-021 — Validación previa al timbrado: reglas, tolerancias y catálogos
+
+**Dónde**: `internal/cfdi/validate`. Se corre sobre el comprobante ya completado (serie, folio,
+emisor) y devuelve **todos** los errores con su ruta, el motivo y el valor esperado.
+
+**Aritmética** (Anexo 20, sin tolerancias propias):
+- Importe del concepto entre `(Cantidad ∓ ½·10^-dc)·(ValorUnitario ∓ ½·10^-dv)`, truncado abajo y
+  redondeado arriba a los decimales del Importe. Igual para el Importe de cada impuesto con
+  `(Base ∓ ½·10^-db)·TasaOCuota`.
+- Base de cada impuesto = Importe − Descuento del concepto, salvo el IVA de un concepto que traslada
+  IEPS (su base incluye el IEPS).
+- SubTotal, Descuento, impuestos agrupados y Total: suma de los conceptos redondeada a los
+  decimales de la moneda (`c_Moneda.decimales`), comparación exacta.
+
+**REP**: `ImpuestosP` y `Totales` se comparan contra la suma de los documentos convertida con
+`EquivalenciaDR` / `TipoCambioP`, con tolerancia de **una unidad del último decimal por documento**
+(por pago, en `Totales`). Es el margen que generan los redondeos por documento; el SAT hace la
+validación definitiva.
+
+**Fecha de emisión**: entre 72 h antes y 65 min después de la hora del centro de México (el margen
+cubre Quintana Roo). El SAT valida con la zona del código postal.
+
+**No se valida (y por qué)**: el tipo de cambio contra Banxico (no hay fuente confiable en línea;
+el SAT lo valida), saldos y parcialidades contra pagos previos (FR-026), el corredor
+interoceánico, transporte marítimo/aéreo/ferroviario.
+
+**Contrato de catálogos (amplía D-015, para la spec 005)**:
+| Catálogo | Clave | `attrs` |
+|---|---|---|
+| `c_Moneda` | código | `decimales`, `porcentaje_variacion` |
+| `c_UsoCFDI` | código | `fisica`, `moral` ("Sí"/"No"), `regimen_receptor` (regímenes separados por coma) |
+| `c_ClaveProdServCP` | código | `material_peligroso` ("0", "1" o "0,1") |
+| `c_ConfigAutotransporte` | código | `remolque` ("0", "1" o "0,1") |
+| `c_Estado` | `<pais>:<estado>` | — |
+| `c_Municipio` | `<estado>:<municipio>` | — |
+| `c_Localidad` | `<estado>:<localidad>` | — |
+| `c_Colonia` | `<cp>:<colonia>` | — |
+
+Si `c_Moneda` no trae `decimales`, la validación falla cerrada (503), igual que con un catálogo no
+cargado.
+
+## D-022 — Qué queda ligado a la llave de idempotencia y cómo se resuelven los pendientes
+
+**Decisión**:
+- Los rechazos **previos al PAC** (JSON inválido, emisor no autorizado o incompleto, validación
+  fiscal) **no** crean la llave ni consumen folio. El cliente corrige y reintenta con la misma llave.
+  Es el criterio de Stripe: solo se guarda el resultado si la operación empezó a ejecutarse.
+- A partir de que la validación pasa, la llave queda ligada a la **huella** del comprobante (el
+  JSON ya normalizado: los prefijos o una lista enviada como objeto no la cambian). Otra huella con
+  la misma llave es `409 idempotency_conflict`. Un rechazo del PAC sí queda guardado y el reintento
+  devuelve el mismo error sin volver a llamar al PAC (FR-007).
+- El folio se asigna **una vez** y el XML enviado se guarda en la solicitud: todo reintento envía
+  exactamente el mismo XML con el mismo `customid`.
+- Ante una respuesta ambigua del PAC se reintenta una vez en la misma invocación. Si sigue ambigua,
+  la respuesta es `202` con `estado: pendiente` y la llave queda libre. El siguiente reintento
+  vuelve a enviar el mismo XML: si SW ya lo había timbrado, responde `CFDI3307` con el UUID y el
+  servicio recupera el XML (`pendiente_resuelto`). **No hay proceso en segundo plano**: el
+  reintento del cliente (o la consulta por llave, que muestra el estado) resuelve el pendiente.
+- Una llave en proceso por otra invocación responde `409 in_progress` con `Retry-After: 5`. El
+  lease (60 s) es mayor que el timeout de la Lambda, así que nunca hay dos procesos sobre la misma
+  llave.
+- Si el PDF falla, el timbrado es exitoso (`pdf_url: null`) y la consulta lo vuelve a intentar.
+- Los UUID se guardan y buscan en mayúsculas (SW los devuelve en minúsculas en algunos servicios).
+
+**FR-026**: para REP y notas de crédito, los UUID relacionados que este servicio emitió se
+verifican (mismo emisor y receptor; REP sobre PPD; la nota no excede el total original si es de la
+misma moneda). Los UUID que no conoce (emitidos con otro PAC) no se validan.

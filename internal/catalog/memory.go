@@ -79,3 +79,54 @@ func Basic() *Memory {
 	)
 	return m
 }
+
+// Timbrado extiende Basic con los catálogos que usa la validación de comprobantes (spec 002).
+func Timbrado() *Memory {
+	m := Basic()
+	moneda := func(c, dec string) Entry { return Entry{Clave: c, Attrs: map[string]string{"decimales": dec}} }
+	uso := func(c, fisica, moral, regimenes string) Entry {
+		return Entry{Clave: c, Attrs: map[string]string{"fisica": fisica, "moral": moral, "regimen_receptor": regimenes}}
+	}
+	m.Add(CodigoPostal, Entry{Clave: "64000"}, Entry{Clave: "86991"})
+	m.Add(ClaveProdServ, Entry{Clave: "78101802"})
+	m.Add(ClaveUnidad, Entry{Clave: "XBX"}, Entry{Clave: "KGM"})
+	m.Add(Moneda, moneda("MXN", "2"), moneda("USD", "2"), moneda("XXX", "0"), moneda("JPY", "0"))
+	m.Add(FormaPago, Entry{Clave: "01"}, Entry{Clave: "03"}, Entry{Clave: "99"})
+	m.Add(MetodoPago, Entry{Clave: "PUE"}, Entry{Clave: "PPD"})
+	m.Add(UsoCFDI,
+		uso("G02", "Sí", "Sí", "601, 603, 606, 612, 616, 620, 621, 622, 623, 624, 625, 626"),
+		uso("G03", "Sí", "Sí", "601, 603, 606, 612, 620, 621, 622, 623, 624, 625, 626"),
+		uso("CP01", "Sí", "Sí", ""),
+		uso("S01", "Sí", "Sí", ""),
+	)
+	m.Add(Exportacion, Entry{Clave: "01"}, Entry{Clave: "02"})
+	m.Add(TipoRelacion, Entry{Clave: "01"}, Entry{Clave: "03"}, Entry{Clave: "04"}, Entry{Clave: "07"})
+	m.Add(Periodicidad, Entry{Clave: "01"}, Entry{Clave: "04"})
+	m.Add(Meses, Entry{Clave: "01"}, Entry{Clave: "12"})
+	m.Add(Pais, Entry{Clave: "MEX"}, Entry{Clave: "USA"})
+	m.Add(Estado, Entry{Clave: "MEX:NLE"}, Entry{Clave: "MEX:TAB"}, Entry{Clave: "MEX:HID"}, Entry{Clave: "USA:TX"})
+	m.Add(Municipio, Entry{Clave: "NLE:039"})
+	m.Add(Localidad, Entry{Clave: "NLE:07"})
+	m.Add(Colonia, Entry{Clave: "64000:0001"})
+	m.Add(ClaveUnidadPeso, Entry{Clave: "KGM"})
+	m.Add(ClaveProdServCP,
+		Entry{Clave: "24112700", Attrs: map[string]string{"material_peligroso": "0,1"}},
+		Entry{Clave: "12352104", Attrs: map[string]string{"material_peligroso": "1"}},
+		Entry{Clave: "50202201", Attrs: map[string]string{"material_peligroso": "0"}},
+	)
+	m.Add(MaterialPeligroso, Entry{Clave: "1203"})
+	m.Add(TipoEmbalaje, Entry{Clave: "4H2"})
+	m.Add(TipoPermiso, Entry{Clave: "TPAF01"})
+	m.Add(ConfigAutotransp,
+		Entry{Clave: "T3S2", Attrs: map[string]string{"remolque": "1"}},
+		Entry{Clave: "C2", Attrs: map[string]string{"remolque": "0"}},
+		Entry{Clave: "VL", Attrs: map[string]string{"remolque": "0,1"}},
+	)
+	m.Add(SubTipoRem, Entry{Clave: "CTR004"})
+	m.Add(FiguraTransporte, Entry{Clave: "01"}, Entry{Clave: "02"}, Entry{Clave: "03"})
+	m.Add(CveTransporte, Entry{Clave: "01"})
+	m.Add(RegimenAduanero, Entry{Clave: "IMD"}, Entry{Clave: "EXD"})
+	m.Add(ParteTransporte, Entry{Clave: "PT01"})
+	m.Add(DocumentoAduanero, Entry{Clave: "01"})
+	return m
+}

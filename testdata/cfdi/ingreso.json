@@ -1,0 +1,39 @@
+{
+  "Comprobante": {
+    "@Version": "4.0",
+    "@Fecha": "2026-12-07T10:00:00",
+    "@FormaPago": "03",
+    "@MetodoPago": "PUE",
+    "@Moneda": "MXN",
+    "@SubTotal": "5000.00",
+    "@Total": "5800.00",
+    "@TipoDeComprobante": "I",
+    "@Exportacion": "01",
+    "Emisor": {"@Rfc": "EKU9003173C9", "@Nombre": "ESCUELA KEMPER URGATE", "@RegimenFiscal": "601"},
+    "Receptor": {
+      "@Rfc": "URE180429TM6",
+      "@Nombre": "UNIVERSIDAD ROBOTICA ESPAÑOLA",
+      "@DomicilioFiscalReceptor": "86991",
+      "@RegimenFiscalReceptor": "601",
+      "@UsoCFDI": "G03"
+    },
+    "Conceptos": {
+      "Concepto": {
+        "@ClaveProdServ": "80131500",
+        "@Cantidad": "1",
+        "@ClaveUnidad": "E48",
+        "@Descripcion": "Renta de semirremolque de prueba",
+        "@ValorUnitario": "5000.00",
+        "@Importe": "5000.00",
+        "@ObjetoImp": "02",
+        "Impuestos": {
+          "Traslados": {"Traslado": {"@Base": "5000.00", "@Impuesto": "002", "@TipoFactor": "Tasa", "@TasaOCuota": "0.160000", "@Importe": "800.00"}}
+        }
+      }
+    },
+    "Impuestos": {
+      "@TotalImpuestosTrasladados": "800.00",
+      "Traslados": {"Traslado": [{"@Base": "5000.00", "@Impuesto": "002", "@TipoFactor": "Tasa", "@TasaOCuota": "0.160000", "@Importe": "800.00"}]}
+    }
+  }
+}

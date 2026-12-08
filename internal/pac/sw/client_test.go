@@ -1,6 +1,7 @@
 package sw
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,7 @@ func newServer(t *testing.T) *server {
 	s := &server{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b))
 		s.lastBody = map[string]string{}
 		json.Unmarshal(b, &s.lastBody)
 		if r.URL.Path == "/v2/security/authenticate" {
@@ -201,7 +203,7 @@ func TestUnavailable(t *testing.T) {
 	if e := apperr.As(c.DisableCSD(ctx, "1")); e.Code != "pac_request" {
 		t.Errorf("url: %+v", e)
 	}
-	if _, _, err := c.send(ctx, "POST", s.URL, func() {}, ""); apperr.As(err).Code != "pac_request" {
+	if _, err := c.do(ctx, "POST", s.URL, func() {}, true); apperr.As(err).Code != "pac_request" {
 		t.Error("cuerpo no serializable")
 	}
 }

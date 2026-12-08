@@ -160,6 +160,36 @@ func (d Decimal) Round(places int32) Decimal {
 	return Decimal{coef: q, scale: places}
 }
 
+// Quo divide entre o y redondea el resultado a `places` decimales (ROUND_HALF_UP). Dividir entre
+// cero es un error de programación: el llamador valida antes que el divisor sea positivo.
+func (d Decimal) Quo(o Decimal, places int32) Decimal {
+	if o.Sign() == 0 {
+		panic("money: división entre cero")
+	}
+	// d/o = (dc/10^ds) / (oc/10^os); se calcula con un decimal extra y se redondea.
+	extra := places + 1
+	num := new(big.Int).Mul(d.c(), pow10(extra+o.scale))
+	den := new(big.Int).Mul(o.c(), pow10(d.scale))
+	q := new(big.Int).Quo(num, den)
+	return Decimal{coef: q, scale: extra}.Round(places)
+}
+
+// RoundUp redondea a `places` decimales alejándose del cero cuando hay residuo: el "redondeo
+// hacia arriba" del límite superior en las validaciones del Anexo 20.
+func (d Decimal) RoundUp(places int32) Decimal {
+	if places >= d.scale {
+		return Decimal{coef: d.rescaled(places), scale: places}
+	}
+	q, r := new(big.Int).QuoRem(d.c(), pow10(d.scale-places), new(big.Int))
+	switch r.Sign() {
+	case 1:
+		q.Add(q, big.NewInt(1))
+	case -1:
+		q.Sub(q, big.NewInt(1))
+	}
+	return Decimal{coef: q, scale: places}
+}
+
 // Truncate corta a `places` decimales sin redondear (hacia el cero).
 func (d Decimal) Truncate(places int32) Decimal {
 	if places >= d.scale {

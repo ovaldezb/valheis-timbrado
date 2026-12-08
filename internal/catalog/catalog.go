@@ -24,6 +24,34 @@ const (
 	Impuesto      = "c_Impuesto"
 	TipoFactor    = "c_TipoFactor"
 	TasaOCuota    = "c_TasaOCuota"
+
+	// Timbrado (spec 002). Claves compuestas: c_Estado "<pais>:<estado>", c_Municipio
+	// "<estado>:<municipio>", c_Localidad "<estado>:<localidad>", c_Colonia "<cp>:<colonia>".
+	Moneda            = "c_Moneda"
+	FormaPago         = "c_FormaPago"
+	MetodoPago        = "c_MetodoPago"
+	UsoCFDI           = "c_UsoCFDI"
+	Exportacion       = "c_Exportacion"
+	TipoRelacion      = "c_TipoRelacion"
+	Periodicidad      = "c_Periodicidad"
+	Meses             = "c_Meses"
+	Pais              = "c_Pais"
+	Estado            = "c_Estado"
+	Municipio         = "c_Municipio"
+	Localidad         = "c_Localidad"
+	Colonia           = "c_Colonia"
+	ClaveUnidadPeso   = "c_ClaveUnidadPeso"
+	ClaveProdServCP   = "c_ClaveProdServCP"
+	MaterialPeligroso = "c_MaterialPeligroso"
+	TipoEmbalaje      = "c_TipoEmbalaje"
+	TipoPermiso       = "c_TipoPermiso"
+	ConfigAutotransp  = "c_ConfigAutotransporte"
+	SubTipoRem        = "c_SubTipoRem"
+	FiguraTransporte  = "c_FiguraTransporte"
+	CveTransporte     = "c_CveTransporte"
+	RegimenAduanero   = "c_RegimenAduanero"
+	ParteTransporte   = "c_ParteTransporte"
+	DocumentoAduanero = "c_DocumentoAduanero"
 )
 
 // Entry es un renglón de un catálogo.
@@ -82,6 +110,9 @@ func RegimenAplica(e Entry, persona sat.Persona) bool {
 var impuestoNombre = map[string]string{"001": "ISR", "002": "IVA", "003": "IEPS"}
 
 func si(v string) bool { return v == "Sí" || v == "Si" || v == "SI" || v == "SÍ" }
+
+// Si indica si un atributo "Sí"/"No" del catálogo es afirmativo.
+func Si(v string) bool { return si(v) }
 
 // TasaValida indica si `tasa` existe en c_TasaOCuota para el impuesto (clave c_Impuesto), el tipo
 // de factor (Tasa o Cuota) y el tipo (traslado o retención). Renglón "Fijo": la tasa es igual al

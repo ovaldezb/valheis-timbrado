@@ -1,0 +1,90 @@
+{
+  "cfdi_Comprobante": {
+    "@Version": "4.0",
+    "@Fecha": "2026-12-07T10:00:00",
+    "@FormaPago": "99",
+    "@MetodoPago": "PPD",
+    "@Moneda": "MXN",
+    "@SubTotal": "10000.00",
+    "@Total": "11200.00",
+    "@TipoDeComprobante": "I",
+    "@Exportacion": "01",
+    "Receptor": {
+      "@Rfc": "URE180429TM6",
+      "@Nombre": "UNIVERSIDAD ROBOTICA ESPAÑOLA",
+      "@DomicilioFiscalReceptor": "86991",
+      "@RegimenFiscalReceptor": "601",
+      "@UsoCFDI": "G03"
+    },
+    "Conceptos": {
+      "Concepto": [
+        {
+          "@ClaveProdServ": "78101802",
+          "@Cantidad": "1",
+          "@ClaveUnidad": "E48",
+          "@Unidad": "Servicio",
+          "@Descripcion": "Flete de prueba",
+          "@ValorUnitario": "10000.00",
+          "@Importe": "10000.00",
+          "@ObjetoImp": "02",
+          "Impuestos": {
+            "Traslados": {"Traslado": [{"@Base": "10000.00", "@Impuesto": "002", "@TipoFactor": "Tasa", "@TasaOCuota": "0.160000", "@Importe": "1600.00"}]},
+            "Retenciones": {"Retencion": [{"@Base": "10000.00", "@Impuesto": "002", "@TipoFactor": "Tasa", "@TasaOCuota": "0.040000", "@Importe": "400.00"}]}
+          }
+        }
+      ]
+    },
+    "Impuestos": {
+      "@TotalImpuestosRetenidos": "400.00",
+      "@TotalImpuestosTrasladados": "1600.00",
+      "Retenciones": {"Retencion": [{"@Impuesto": "002", "@Importe": "400.00"}]},
+      "Traslados": {"Traslado": [{"@Base": "10000.00", "@Impuesto": "002", "@TipoFactor": "Tasa", "@TasaOCuota": "0.160000", "@Importe": "1600.00"}]}
+    },
+    "Complemento": {
+      "cartaporte31:CartaPorte": {
+        "@Version": "3.1",
+        "@TranspInternac": "No",
+        "@TotalDistRec": "250",
+        "Ubicaciones": {
+          "Ubicacion": [
+            {
+              "@TipoUbicacion": "Origen",
+              "@IDUbicacion": "OR000001",
+              "@RFCRemitenteDestinatario": "EKU9003173C9",
+              "@FechaHoraSalidaLlegada": "2026-12-07T08:00:00",
+              "Domicilio": {"@Estado": "NLE", "@Pais": "MEX", "@CodigoPostal": "64000"}
+            },
+            {
+              "@TipoUbicacion": "Destino",
+              "@IDUbicacion": "DE000001",
+              "@RFCRemitenteDestinatario": "URE180429TM6",
+              "@FechaHoraSalidaLlegada": "2026-12-07T18:00:00",
+              "@DistanciaRecorrida": "250",
+              "Domicilio": {"@Estado": "TAB", "@Pais": "MEX", "@CodigoPostal": "86991"}
+            }
+          ]
+        },
+        "Mercancias": {
+          "@PesoBrutoTotal": "1000.000",
+          "@UnidadPeso": "KGM",
+          "@NumTotalMercancias": "1",
+          "Mercancia": [
+            {"@BienesTransp": "24112700", "@Descripcion": "Cajas de prueba", "@Cantidad": "10", "@ClaveUnidad": "XBX", "@MaterialPeligroso": "No", "@PesoEnKg": "1000.000"}
+          ],
+          "Autotransporte": {
+            "@PermSCT": "TPAF01",
+            "@NumPermisoSCT": "0123456789",
+            "IdentificacionVehicular": {"@ConfigVehicular": "T3S2", "@PesoBrutoVehicular": "20.00", "@PlacaVM": "ABC123D", "@AnioModeloVM": "2020"},
+            "Seguros": {"@AseguraRespCivil": "ASEGURADORA DE PRUEBA", "@PolizaRespCivil": "123456"},
+            "Remolques": {"Remolque": [{"@SubTipoRem": "CTR004", "@Placa": "XYZ12A"}]}
+          }
+        },
+        "FiguraTransporte": {
+          "TiposFigura": [
+            {"@TipoFigura": "01", "@RFCFigura": "XIQB891116QE4", "@NumLicencia": "LIC123456", "@NombreFigura": "OPERADOR DE PRUEBA"}
+          ]
+        }
+      }
+    }
+  }
+}
