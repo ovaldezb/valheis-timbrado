@@ -19,7 +19,7 @@
 ## Phase 3: Timbrado (US1, US2)
 - [X] T006 Puertos y `stamping.Service`: idempotencia (R3), folio (R4), emisión, almacenamiento,
   bitácora; pruebas con dobles de cada falla (conflicto, en curso, CFDI3307, timeout, rechazo).
-- [ ] T007 Adaptador SW: emisión V4 con `customid` (multipart), recuperación por UUID y PDF.
+- [X] T007 Adaptador SW: emisión V4 con `customid` (multipart), recuperación por UUID y PDF.
 - [ ] T008 Almacenamiento S3 y URLs prefirmadas.
 - [ ] T009 Repositorios MongoDB (`solicitudes`, `comprobantes`, `bitacora`, folio atómico) e índices.
 

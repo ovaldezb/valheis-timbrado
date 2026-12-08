@@ -91,8 +91,31 @@ func rejected(env envelope) error {
 	return apperr.New(apperr.Pac, "pac_error", "El PAC rechazó la operación: "+msg).WithDetail(env.MessageDetail)
 }
 
-// do envía la solicitud y decodifica el sobre. auth=false solo para la autenticación.
+// request describe una llamada. body se construye en cada intento (un reader solo se lee una vez).
+type request struct {
+	method, url string
+	body        func() (io.Reader, string, error) // cuerpo y Content-Type; nil = sin cuerpo
+	headers     map[string]string
+	auth        bool
+	timeout     time.Duration
+}
+
+// do envía un cuerpo JSON y decodifica el sobre. auth=false solo para la autenticación.
 func (c *Client) do(ctx context.Context, method, url string, body any, auth bool) (envelope, error) {
+	r := request{method: method, url: url, auth: auth, timeout: Timeout}
+	if body != nil {
+		r.body = func() (io.Reader, string, error) {
+			b, err := json.Marshal(body)
+			return bytes.NewReader(b), "application/json", err
+		}
+	}
+	return c.doRequest(ctx, r)
+}
+
+// doRequest envía la solicitud, renueva el token una vez ante un 401 y traduce los errores:
+// 5xx o red → pac_unavailable (ambiguo); 4xx o status != success → pac_error con el sobre.
+func (c *Client) doRequest(ctx context.Context, rq request) (envelope, error) {
+	auth := rq.auth
 	for attempt := 0; ; attempt++ {
 		var token string
 		if auth {
@@ -101,7 +124,7 @@ func (c *Client) do(ctx context.Context, method, url string, body any, auth bool
 				return envelope{}, err
 			}
 		}
-		env, status, err := c.send(ctx, method, url, body, token)
+		env, status, err := c.send(ctx, rq, token)
 		if err != nil {
 			return envelope{}, err
 		}
@@ -119,24 +142,27 @@ func (c *Client) do(ctx context.Context, method, url string, body any, auth bool
 	}
 }
 
-func (c *Client) send(ctx context.Context, method, url string, body any, token string) (envelope, int, error) {
+func (c *Client) send(ctx context.Context, rq request, token string) (envelope, int, error) {
 	var r io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
+	contentType := ""
+	if rq.body != nil {
+		var err error
+		if r, contentType, err = rq.body(); err != nil {
 			return envelope{}, 0, apperr.Wrap(apperr.Internal, "pac_request", "No se pudo armar la solicitud al PAC", err)
 		}
-		r = bytes.NewReader(b)
 	}
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	ctx, cancel := context.WithTimeout(ctx, rq.timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, url, r)
+	req, err := http.NewRequestWithContext(ctx, rq.method, rq.url, r)
 	if err != nil {
 		return envelope{}, 0, apperr.Wrap(apperr.Internal, "pac_request", "No se pudo armar la solicitud al PAC", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	for k, v := range rq.headers {
+		req.Header.Set(k, v)
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
