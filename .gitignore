@@ -39,3 +39,7 @@ Thumbs.db
 # Datos de clientes y documentos comerciales (no se versionan)
 /clientes/
 /docs/cotizacion-*
+
+# Go
+/bin/
+coverage.out

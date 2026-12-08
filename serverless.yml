@@ -22,8 +22,9 @@ stages:
 
 provider:
   name: aws
-  runtime: python3.13
-  architecture: x86_64
+  # Go por defecto (constitución, Principio X): binario `bootstrap` compilado con `make build`.
+  runtime: provided.al2023
+  architecture: arm64
   region: ${param:region}
   memorySize: 256
   timeout: 10
@@ -40,10 +41,9 @@ provider:
     STAGE: ${sls:stage}
     APP_VERSION: ${env:APP_VERSION, 'main-0000000'}
     APP_COMMIT: ${env:APP_COMMIT, '0000000000000000000000000000000000000000'}
-    PYTHONPATH: /var/task/src:/var/runtime
   apiGateway:
     apiKeySourceType: HEADER
-    # Sin apiKeys: los tokens los emite el CLI (tools/tokens.py), cada uno con su propia cuota.
+    # Sin apiKeys: los tokens los emite la API de administración (spec 003), cada uno con su cuota.
     usagePlan:
       quota:
         limit: 1000
@@ -51,9 +51,23 @@ provider:
       throttle:
         rateLimit: 5
         burstLimit: 5
+    # Las rutas de tenants pasan por API key + autorizador. /v1/admin/* exige firma IAM y, además,
+    # solo la acepta del rol de operador del ambiente (docs/decisiones.md, D-004).
+    resourcePolicy:
+      - Effect: Allow
+        Principal: "*"
+        Action: execute-api:Invoke
+        Resource: execute-api:/*
+      - Effect: Deny
+        Principal: "*"
+        Action: execute-api:Invoke
+        Resource: execute-api:/*/*/v1/admin/*
+        Condition:
+          ArnNotEquals:
+            aws:PrincipalArn: arn:aws:iam::${aws:accountId}:role/valheis-timbrado-${sls:stage}-operator
 
 custom:
-  # Empaquetado de Python integrado en Serverless v4 (no requiere plugin)
+  # Empaquetado de Python integrado en Serverless v4, para las Lambdas de Python (catálogos SAT)
   pythonRequirements:
     installer: uv
     fileName: requirements.txt
@@ -61,23 +75,43 @@ custom:
     slim: true
 
 package:
+  individually: true
   patterns:
     - "!**"
-    - src/**
-    - "!src/**/__pycache__/**"
 
 functions:
+  authorizer:
+    handler: bootstrap
+    role: AuthorizerRole
+    package:
+      artifact: bin/authorizer.zip
+
   health:
-    handler: src/valheis_timbrado/handlers/health.handler
+    handler: bootstrap
     role: LambdaRole
+    package:
+      artifact: bin/health.zip
     events:
       - http:
           method: get
           path: /v1/health
           private: true
+          authorizer: &tenantAuthorizer
+            name: authorizer
+            type: request
+            identitySource: method.request.header.x-api-key
+            resultTtlInSeconds: 300
+
+  migrate:
+    handler: bootstrap
+    role: LambdaRole
+    timeout: 60
+    package:
+      artifact: bin/migrate.zip
 
 resources:
   Resources:
+    # --- Roles (todos con la PermissionsBoundary del stage) ---
     LambdaRole:
       Type: AWS::IAM::Role
       Properties:
@@ -91,7 +125,7 @@ resources:
                 Service: lambda.amazonaws.com
               Action: sts:AssumeRole
         Policies:
-          - PolicyName: logs
+          - PolicyName: lambda
             PolicyDocument:
               Version: "2012-10-17"
               Statement:
@@ -100,8 +134,269 @@ resources:
                     - logs:CreateLogStream
                     - logs:PutLogEvents
                   Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-*:*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+
+    AuthorizerRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-authorizer
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: authorizer
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-authorizer:*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/token-pepper-*
+
+    # Personas: se asume con MFA desde la propia cuenta. Invoca la API de administración y, en
+    # emergencias documentadas, lee la URI de MongoDB para entrar a Atlas por IAM.
+    OperatorRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-operator
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        MaxSessionDuration: 3600
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                AWS: arn:aws:iam::${aws:accountId}:root
+              Action: sts:AssumeRole
+              Condition:
+                Bool:
+                  aws:MultiFactorAuthPresent: "true"
+        Policies:
+          - PolicyName: operator
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: execute-api:Invoke
+                  Resource: arn:aws:execute-api:${aws:region}:${aws:accountId}:*/${sls:stage}/*/v1/admin/*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+
+    # Falla del autorizador (base o pepper no disponibles) → 503 sin detalles; no se cachea.
+    AuthorizerFailureResponse:
+      Type: AWS::ApiGateway::GatewayResponse
+      Properties:
+        RestApiId: !Ref ApiGatewayRestApi
+        ResponseType: AUTHORIZER_FAILURE
+        StatusCode: "503"
+        ResponseTemplates:
+          application/json: '{"message":"Servicio no disponible, intenta de nuevo"}'
+
+    # --- Comprobantes: XML y PDF con retención de 5 años (CFF art. 30) ---
+    CfdiBucket:
+      Type: AWS::S3::Bucket
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        BucketName: valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}
+        ObjectLockEnabled: true
+        ObjectLockConfiguration:
+          ObjectLockEnabled: Enabled
+          Rule:
+            DefaultRetention:
+              Mode: ${param:objectLockMode}
+              Years: ${param:objectLockYears}
+        VersioningConfiguration:
+          Status: Enabled
+        BucketEncryption:
+          ServerSideEncryptionConfiguration:
+            - ServerSideEncryptionByDefault:
+                SSEAlgorithm: AES256
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+        OwnershipControls:
+          Rules:
+            - ObjectOwnership: BucketOwnerEnforced
+
+    CfdiBucketPolicy:
+      Type: AWS::S3::BucketPolicy
+      Properties:
+        Bucket: !Ref CfdiBucket
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Sid: DenyInsecureTransport
+              Effect: Deny
+              Principal: "*"
+              Action: s3:*
+              Resource:
+                - !GetAtt CfdiBucket.Arn
+                - !Sub "${CfdiBucket.Arn}/*"
+              Condition:
+                Bool:
+                  aws:SecureTransport: "false"
+
+    # --- Secretos ---
+    # Credenciales de la cuenta de SW del ambiente. Se crea vacío; el valor lo carga un
+    # administrador (docs/runbooks/sw.md), nunca el repositorio.
+    SwSecret:
+      Type: AWS::SecretsManager::Secret
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        Name: valheis-timbrado/${sls:stage}/sw
+        Description: Cuenta de SW (modo ${param:swMode}). JSON {"token"} o {"user","password"}.
+
+    PepperSecret:
+      Type: AWS::SecretsManager::Secret
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        Name: valheis-timbrado/${sls:stage}/token-pepper
+        Description: Pepper del HMAC de los tokens de tenant. Rotarlo invalida todos los tokens.
+        GenerateSecretString:
+          PasswordLength: 64
+          ExcludePunctuation: true
+
+    # --- Alarmas ---
+    AlarmsTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: valheis-timbrado-${sls:stage}-alarms
+        Subscription:
+          - Protocol: email
+            Endpoint: ${param:alarmEmail}
+
+    AuthorizerErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-authorizer-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-authorizer
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    HealthErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-health-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-health
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    MigrateErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-migrate-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-migrate
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    Api5xxAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-api-5xx
+        Namespace: AWS/ApiGateway
+        MetricName: 5XXError
+        Dimensions:
+          - Name: ApiName
+            Value: ${sls:stage}-valheis-timbrado
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    Api4xxRateAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-api-4xx-rate
+        EvaluationPeriods: 1
+        Threshold: 0.2
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+        Metrics:
+          - Id: rate
+            Expression: errors / MAX([requests, 1])
+            ReturnData: true
+          - Id: errors
+            ReturnData: false
+            MetricStat:
+              Metric:
+                Namespace: AWS/ApiGateway
+                MetricName: 4XXError
+                Dimensions:
+                  - Name: ApiName
+                    Value: ${sls:stage}-valheis-timbrado
+              Period: 300
+              Stat: Sum
+          - Id: requests
+            ReturnData: false
+            MetricStat:
+              Metric:
+                Namespace: AWS/ApiGateway
+                MetricName: Count
+                Dimensions:
+                  - Name: ApiName
+                    Value: ${sls:stage}-valheis-timbrado
+              Period: 300
+              Stat: Sum
+
   Outputs:
     UsagePlanId:
       Value: !Ref ApiGatewayUsagePlan
     LambdaRoleArn:
       Value: !GetAtt LambdaRole.Arn
+    AuthorizerRoleArn:
+      Value: !GetAtt AuthorizerRole.Arn
+    OperatorRoleArn:
+      Value: !GetAtt OperatorRole.Arn
+    CfdiBucketName:
+      Value: !Ref CfdiBucket

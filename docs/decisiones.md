@@ -114,3 +114,48 @@ declaran con `runtime: provided.al2023`, `architecture: arm64` y `package.artifa
 
 **Por qué**: cambiar de herramienta a mitad de proyecto no aporta y rompe el pipeline que ya está
 validado (T022). ARM64 es más barato y Go compila igual para esa arquitectura.
+
+## D-008 · Spec 001 terminada en Go; el health de Python se retira
+
+**Contexto**: la spec 001 tenía pendientes el autorizador, `migrate`, el cliente de MongoDB y el CLI
+de tokens, planeados en Python.
+
+**Decisión**: se implementaron en Go con los mismos contratos (`specs/001-infra-cicd/contracts/`)
+y las mismas pruebas traducidas. El `health` en Python se borró: dos implementaciones del mismo
+endpoint solo invitan a que diverjan. `config.py` y `observability.py` se quedan para la Lambda de
+catálogos (D-001). La tabla de equivalencias está al inicio de `specs/001-infra-cicd/tasks.md`.
+
+**Detalles que importan**:
+- Formato del token y HMAC fijados con `testdata/token_vectors.json`, calculados con `openssl` y
+  Python (no con el código que prueban).
+- El autorizador nunca responde `Deny` ante una falla de la base o del pepper: devuelve error y
+  API Gateway responde 503 (`AUTHORIZER_FAILURE`), que no se cachea.
+- `migrate` nunca borra ni modifica índices: si uno existe con otra definición, responde
+  `status: error` (`index_conflict`).
+
+## D-009 · Puertas de Go en CI y `tools/covergate`
+
+**Decisión**: `quality.yml` corre `gofmt`, `go vet`, `staticcheck` (versión fija con `go run`, sin
+instalar nada global), `go test -race` contra el `mongo:8` del job y `tools/covergate`, un programa
+de 100 líneas que exige ≥ 80 % global y ≥ 90 % en los paquetes fiscales (`internal/money`,
+`internal/sat`, `internal/cfdi`). `ci.yml` compila las Lambdas (`make build`) antes de
+`serverless package`.
+
+**Por qué no golangci-lint**: `go vet` + `staticcheck` cubren lo que necesitamos y no agregan otra
+herramienta con su propia configuración.
+
+## D-010 · Cambios en la plantilla de arranque (`infra/bootstrap/github-oidc.yml`)
+
+**Contexto**: todo rol que crea el pipeline tiene una *permissions boundary*. El rol de operador
+necesita `execute-api:Invoke` sobre `/v1/admin/*` (D-004) y la boundary no lo permitía.
+
+**Decisión**: se agregó `OperatorAdminApi` a las boundaries de ambos ambientes. **Un administrador
+debe volver a desplegar el stack de arranque** (`docs/runbooks/bootstrap.md`) antes del primer
+despliegue con la spec 003; si no, el operador recibe 403 en la administración aunque su rol diga
+lo contrario.
+
+**Por qué el id del usage plan se lee de los Outputs del stack**: la Lambda de administración
+necesita el usage plan para asociar cada token nuevo. Pasarlo como variable de entorno crea una
+dependencia circular en CloudFormation (función → usage plan → stage → métodos → función). La
+boundary ya permite `cloudformation:DescribeStacks` sobre el propio stack, así que se lee el output
+`UsagePlanId` en tiempo de ejecución.

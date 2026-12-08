@@ -17,6 +17,26 @@ dependencia técnica (US1 → US5 parte A → US4 parte A → US2 → US3 → US
 conservan su número original, así que no son consecutivos: el orden de ejecución es el de aparición
 en este archivo.
 
+
+> **Replaneación (2026-12-07, constitución 2.0.0)**: las tareas de código pendientes se hicieron en
+> **Go** (Principio X), con el mismo contrato y las mismas pruebas descritas abajo, traducidas:
+>
+> | Tarea(s) | Python (plan original) | Go (implementado) |
+> |---|---|---|
+> | T030, T033 | `tenants_registry.py` | `internal/tenancy` (token, HMAC, `Registry`) + `internal/secrets` |
+> | T031, T034 | `handlers/authorizer.py` | `internal/handler/authorizer`, `cmd/authorizer` |
+> | T046, T050 | `db/client.py` | `internal/mongodb/provider.go` |
+> | T047, T051 | `db/indexes.py` | `internal/mongodb/indexes.go` (+ índices de la spec 003) |
+> | T048, T052 | `handlers/migrate.py` | `internal/handler/migrate`, `cmd/migrate` |
+> | T049, T053, T012 | `handlers/health.py` | `internal/handler/health`, `cmd/health` (se retiró la versión Python) |
+> | T036–T039, T054 | `serverless.yml` | `serverless.yml` con `package.artifact` por función (`make build`) |
+>
+> T032 y T035 (CLI de tokens, marcadas `[~]`) se **reemplazan** por la API de administración de la
+> spec 003 (docs/decisiones.md, D-004). Los vectores del HMAC y del token están en
+> `testdata/token_vectors.json`. Las tareas que requieren la cuenta de AWS, Atlas o GitHub
+> (T022 en adelante de validación, T026, T029, T045, T058, T059) siguen pendientes para un
+> administrador.
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: se puede ejecutar en paralelo (archivo distinto, sin dependencias pendientes).
@@ -163,31 +183,31 @@ despliega nada.
 
 ### Pruebas (escribir primero)
 
-- [ ] T046 [P] [US5] Escribir `tests/unit/test_db_client.py`:
+- [X] T046 [P] [US5] Escribir `tests/unit/test_db_client.py`:
   - `get_database(settings, ssm)` devuelve `None` si no existe `/valheis-timbrado/<stage>/mongodb/uri`.
   - Rechaza (`ValueError`) cualquier URI con usuario o contraseña (userinfo antes de `@`) o sin `authMechanism=MONGODB-AWS` y `authSource=$external`.
   - Crea un único `MongoClient` reutilizado entre invocaciones, con `serverSelectionTimeoutMS=2000` y `tls=True`.
   - Usa la base `valheis_timbrado_<stage>`.
-- [ ] T047 [P] [US5] Escribir `tests/integration/test_indexes.py` (marcador `integration`; usa `MONGODB_TEST_URI` y hace `skip` si falta):
+- [X] T047 [P] [US5] Escribir `tests/integration/test_indexes.py` (marcador `integration`; usa `MONGODB_TEST_URI` y hace `skip` si falta):
   - `apply_indexes(db)` crea `api_keys_tenant` (`{tenant_id: 1, last4: 1}`) y `api_keys_api_key_id_unique` (`{api_key_id: 1}`, único).
   - Ejecutarla dos veces deja el mismo estado.
   - Un índice existente con el mismo nombre y opciones distintas → `IndexConflictError`, sin borrar nada.
-- [ ] T048 [P] [US5] Escribir `tests/unit/test_migrate.py` (con dobles de `get_database` y de `apply_indexes` creados con `unittest.mock`), según `contracts/migrate.md`:
+- [X] T048 [P] [US5] Escribir `tests/unit/test_migrate.py` (con dobles de `get_database` y de `apply_indexes` creados con `unittest.mock`), según `contracts/migrate.md`:
   - Sin URI → `status: "skipped"`.
   - Conflicto de índice → `status: "error"` con `error: {code, message}`.
   - Éxito → `status: "ok"`, `environment`, `database` e `indexes_applied`; el contenido del evento no cambia el resultado.
-- [ ] T049 [P] [US5] Ampliar `tests/unit/test_health.py` con los estados de base de datos:
+- [X] T049 [P] [US5] Ampliar `tests/unit/test_health.py` con los estados de base de datos:
   - `ping` ok → 200, `status: ok`, `database: connected`.
   - `ping` con excepción o timeout → 503, `status: degraded`, `database: unavailable`, sin el mensaje de la excepción en el cuerpo.
   - Sin URI → 200, `database: not_configured`.
 
 ### Implementación
 
-- [ ] T050 [US5] Implementar `src/valheis_timbrado/db/client.py` (cliente de MongoDB cacheado a nivel módulo, validación de la URI y lectura del parámetro SSM). Hace pasar T046.
-- [ ] T051 [US5] Implementar `src/valheis_timbrado/db/indexes.py`: lista versionada `INDEXES` (nombre, colección, llaves y opciones) con los índices de data-model §4; `apply_indexes(db) -> list[str]`, que compara con `index_information()` antes de `create_index`; `IndexConflictError`. Hace pasar T047.
-- [ ] T052 [US5] Implementar `src/valheis_timbrado/handlers/migrate.py` según `contracts/migrate.md`. Hace pasar T048.
-- [ ] T053 [US5] Actualizar `src/valheis_timbrado/handlers/health.py`: usa `get_database` y `db.command("ping")` con timeout de 2 s; mapea los estados de T049 y registra el error solo en el log. Hace pasar T049.
-- [ ] T054 [US5] Actualizar `serverless.yml`:
+- [X] T050 [US5] Implementar `src/valheis_timbrado/db/client.py` (cliente de MongoDB cacheado a nivel módulo, validación de la URI y lectura del parámetro SSM). Hace pasar T046.
+- [X] T051 [US5] Implementar `src/valheis_timbrado/db/indexes.py`: lista versionada `INDEXES` (nombre, colección, llaves y opciones) con los índices de data-model §4; `apply_indexes(db) -> list[str]`, que compara con `index_information()` antes de `create_index`; `IndexConflictError`. Hace pasar T047.
+- [X] T052 [US5] Implementar `src/valheis_timbrado/handlers/migrate.py` según `contracts/migrate.md`. Hace pasar T048.
+- [X] T053 [US5] Actualizar `src/valheis_timbrado/handlers/health.py`: usa `get_database` y `db.command("ping")` con timeout de 2 s; mapea los estados de T049 y registra el error solo en el log. Hace pasar T049.
+- [X] T054 [US5] Actualizar `serverless.yml`:
   - Al rol `valheis-timbrado-${sls:stage}-lambda` agregar `ssm:GetParameter` sobre `/valheis-timbrado/${sls:stage}/mongodb/uri`.
   - Agregar la función `migrate` (sin eventos, `timeout: 60`, mismo rol, sin `vpc`). Su alarma se crea en T039, junto con el SNS topic.
   - Ninguna función declara `vpc`: la conexión a Atlas es directa (constitución v1.5.0).
@@ -221,7 +241,7 @@ recursos nuevos. Aún no se despliega nada.
 
 ### Pruebas (escribir primero)
 
-- [ ] T030 [P] [US4] Escribir `tests/unit/test_tenants_registry.py` (moto para Secrets Manager; dobles de las colecciones) y `tests/integration/test_tenants_registry.py` (marcador `integration`, mismo comportamiento contra `MONGODB_TEST_URI`), según data-model §4:
+- [X] T030 [P] [US4] Escribir `tests/unit/test_tenants_registry.py` (moto para Secrets Manager; dobles de las colecciones) y `tests/integration/test_tenants_registry.py` (marcador `integration`, mismo comportamiento contra `MONGODB_TEST_URI`), según data-model §4:
   - `token_hmac(pepper, token)` devuelve `hex(HMAC-SHA256(pepper, token))` en minúsculas (vector de prueba fijo).
   - `TOKEN_PATTERN` acepta `^vht_[0-9A-Za-z]{43}$` y rechaza otros formatos.
   - `lookup(token)` busca el HMAC en `api_keys` y su tenant en `tenants`, y devuelve el `Tenant` o `None`; dos tokens del mismo tenant resuelven al mismo `tenant_id`.
@@ -229,7 +249,7 @@ recursos nuevos. Aún no se despliega nada.
   - Caché en memoria: solo resultados válidos 60 s y pepper 300 s (con el reloj inyectado).
   - `PyMongoError`, base sin configurar (`get_database` devuelve `None`) o pepper ausente → `RegistryError`.
   - Valida `tenant_id` con `^[a-z0-9-]{3,40}$`, `emisores` como lista de RFC de 12–13 caracteres (puede estar vacía), `name` de 1–100 caracteres y `last4` de 4 caracteres.
-- [ ] T031 [P] [US4] Escribir `tests/unit/test_authorizer.py`, según `contracts/authorizer.md`:
+- [X] T031 [P] [US4] Escribir `tests/unit/test_authorizer.py`, según `contracts/authorizer.md`:
   - Sin `x-api-key` (el header no distingue mayúsculas) → lanza `Exception("Unauthorized")`.
   - Token con formato distinto de `^vht_[0-9A-Za-z]{43}$` → `Deny`, sin consultar la base de datos ni Secrets Manager.
   - Token no registrado, revocado o de un tenant inactivo → `Deny`.
@@ -237,7 +257,7 @@ recursos nuevos. Aún no se despliega nada.
   - Token válido → `Allow` con `principalId=tenant_id`, `Resource = arn:aws:execute-api:<region>:<acct>:<apiId>/<stage>/*/v1/*` (derivado de `methodArn`) y `context = {"tenantId": ..., "emisores": "RFC1,RFC2"}`.
   - Un header `x-tenant-id` en el evento no cambia el resultado ni el `tenantId`.
   - Los logs (capturados con `caplog` o `capsys`) nunca contienen el token, el HMAC ni el pepper; solo `last4`.
-- [ ] T032 [P] [US4] Escribir `tests/unit/test_tokens_cli.py` (con moto para API Gateway, SSM, Secrets Manager y CloudFormation, y dobles de las colecciones), según data-model §4:
+- [~] T032 [P] [US4] Escribir `tests/unit/test_tokens_cli.py` (con moto para API Gateway, SSM, Secrets Manager y CloudFormation, y dobles de las colecciones), según data-model §4:
   - `issue --stage <s> --tenant <id> --name <n> --emisores RFC1,RFC2`: genera un token que cumple `^vht_[0-9A-Za-z]{43}$`; crea el tenant si no existe; crea una API key habilitada con nombre `<tenant_id>-<last4>` y ese valor, asociada al usage plan `UsagePlanId` del stack `valheis-timbrado-<stage>`; inserta en `api_keys` el HMAC, `tenant_id`, `last4`, `api_key_id`, `active=true` y `created_at`; imprime el token una sola vez.
   - Tenant existente: `--name` y `--emisores` son opcionales; si difieren de los guardados, falla sin cambiar nada. Tenant nuevo sin ellos → falla.
   - Si la inserción en `api_keys` falla, borra la API key creada y no imprime el token.
@@ -249,10 +269,10 @@ recursos nuevos. Aún no se despliega nada.
 
 ### Implementación
 
-- [ ] T033 [US4] Implementar `src/valheis_timbrado/tenants_registry.py`: `Tenant` (dataclass congelada), `RegistryError`, `TOKEN_PATTERN`, `token_hmac(pepper, token) -> str` y `TenantsRegistry(database, secrets_client, pepper_secret_id, entry_ttl=60, pepper_ttl=300, clock=time.monotonic)` con `lookup(token) -> Tenant | None`. Hace pasar T030.
-- [ ] T034 [US4] Implementar `src/valheis_timbrado/handlers/authorizer.py`: base de datos (`get_database` de T050), cliente de Secrets Manager y `TenantsRegistry` creados a nivel módulo; política `Allow`/`Deny` según el contrato; logs con `tenant_id`, `decision`, `correlation_id` y `last4`. Hace pasar T031.
-- [ ] T035 [US4] Implementar `src/valheis_timbrado/tools/__init__.py` y `src/valheis_timbrado/tools/tokens.py`: CLI con `argparse` (`python -m valheis_timbrado.tools.tokens`) y subcomandos `issue`, `update`, `revoke` y `list`; token = `vht_` + `secrets.token_bytes(32)` codificado en base62 a 43 caracteres; clientes boto3 en la región del stage (`pruebas` → us-east-1, `produccion` → us-west-1); reutiliza `token_hmac` y las validaciones de `tenants_registry.py`, y `get_database` de `db/client.py` con las credenciales del rol de operador. Hace pasar T032.
-- [ ] T036 [US4] Agregar a `serverless.yml`:
+- [X] T033 [US4] Implementar `src/valheis_timbrado/tenants_registry.py`: `Tenant` (dataclass congelada), `RegistryError`, `TOKEN_PATTERN`, `token_hmac(pepper, token) -> str` y `TenantsRegistry(database, secrets_client, pepper_secret_id, entry_ttl=60, pepper_ttl=300, clock=time.monotonic)` con `lookup(token) -> Tenant | None`. Hace pasar T030.
+- [X] T034 [US4] Implementar `src/valheis_timbrado/handlers/authorizer.py`: base de datos (`get_database` de T050), cliente de Secrets Manager y `TenantsRegistry` creados a nivel módulo; política `Allow`/`Deny` según el contrato; logs con `tenant_id`, `decision`, `correlation_id` y `last4`. Hace pasar T031.
+- [~] T035 [US4] Implementar `src/valheis_timbrado/tools/__init__.py` y `src/valheis_timbrado/tools/tokens.py`: CLI con `argparse` (`python -m valheis_timbrado.tools.tokens`) y subcomandos `issue`, `update`, `revoke` y `list`; token = `vht_` + `secrets.token_bytes(32)` codificado en base62 a 43 caracteres; clientes boto3 en la región del stage (`pruebas` → us-east-1, `produccion` → us-west-1); reutiliza `token_hmac` y las validaciones de `tenants_registry.py`, y `get_database` de `db/client.py` con las credenciales del rol de operador. Hace pasar T032.
+- [X] T036 [US4] Agregar a `serverless.yml`:
   - Función `authorizer` con el rol `valheis-timbrado-${sls:stage}-authorizer`. El rol solo tiene permiso de logs, `ssm:GetParameter` sobre `arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri` y `secretsmanager:GetSecretValue` sobre `arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/token-pepper-*`.
   - Asociarla a `health` como `authorizer: {name: authorizer, type: request, identitySource: method.request.header.x-api-key, resultTtlInSeconds: 300}`.
   - Variable de entorno `PEPPER_SECRET_ID`.
@@ -260,14 +280,14 @@ recursos nuevos. Aún no se despliega nada.
   - Rol `valheis-timbrado-${sls:stage}-operator`: lo asume la propia cuenta solo con `aws:MultiFactorAuthPresent = true`. Permisos: `secretsmanager:GetSecretValue` sobre el pepper, `ssm:GetParameter` sobre `mongodb/uri`, `cloudformation:DescribeStacks` sobre el stack y, en `arn:aws:apigateway:${aws:region}::`, `GET`/`POST` en `/apikeys`, `GET`/`PATCH`/`DELETE` en `/apikeys/*` y `POST` en `/usageplans/*/keys`.
   - Los roles `-authorizer` y `-operator` declaran la misma `PermissionsBoundary` que T019.
   - Outputs `AuthorizerRoleArn` y `OperatorRoleArn`.
-- [ ] T037 [US4] Agregar a `serverless.yml` el recurso `CfdiBucket` (data-model §2, R11):
+- [X] T037 [US4] Agregar a `serverless.yml` el recurso `CfdiBucket` (data-model §2, R11):
   - Nombre `valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}`, con `DeletionPolicy` y `UpdateReplacePolicy` en `Retain`.
   - `ObjectLockEnabled: true` y `ObjectLockConfiguration.Rule.DefaultRetention = {Mode: ${param:objectLockMode}, Years: ${param:objectLockYears}}`.
   - Versionado `Enabled`, cifrado SSE-S3 (AES256), `PublicAccessBlockConfiguration` completo y `OwnershipControls: BucketOwnerEnforced`.
   - `BucketPolicy` que niega todo acceso cuando `aws:SecureTransport = false`.
   - Output `CfdiBucketName`.
-- [ ] T038 [US4] Agregar a `serverless.yml` el secreto `SwSecret` (`AWS::SecretsManager::Secret`, nombre `valheis-timbrado/${sls:stage}/sw`, sin `SecretString`, `DeletionPolicy` y `UpdateReplacePolicy` en `Retain`, descripción con el modo `${param:swMode}`). Ningún rol de este spec obtiene permiso de lectura. Agregar también `PepperSecret` (nombre `valheis-timbrado/${sls:stage}/token-pepper`, `GenerateSecretString: {PasswordLength: 64, ExcludePunctuation: true}`, `DeletionPolicy` y `UpdateReplacePolicy` en `Retain`); solo lo leen los roles del autorizador y de operador (T036).
-- [ ] T039 [US4] Agregar a `serverless.yml` el SNS topic `valheis-timbrado-${sls:stage}-alarms`, con suscripción por correo a `${param:alarmEmail}`, y las alarmas de R13 con `TreatMissingData: notBreaching` y la acción hacia el topic:
+- [X] T038 [US4] Agregar a `serverless.yml` el secreto `SwSecret` (`AWS::SecretsManager::Secret`, nombre `valheis-timbrado/${sls:stage}/sw`, sin `SecretString`, `DeletionPolicy` y `UpdateReplacePolicy` en `Retain`, descripción con el modo `${param:swMode}`). Ningún rol de este spec obtiene permiso de lectura. Agregar también `PepperSecret` (nombre `valheis-timbrado/${sls:stage}/token-pepper`, `GenerateSecretString: {PasswordLength: 64, ExcludePunctuation: true}`, `DeletionPolicy` y `UpdateReplacePolicy` en `Retain`); solo lo leen los roles del autorizador y de operador (T036).
+- [X] T039 [US4] Agregar a `serverless.yml` el SNS topic `valheis-timbrado-${sls:stage}-alarms`, con suscripción por correo a `${param:alarmEmail}`, y las alarmas de R13 con `TreatMissingData: notBreaching` y la acción hacia el topic:
   - `Errors > 0` en 5 min, una por función (`health`, `authorizer`, `migrate`).
   - `5XXError > 0` en 5 min sobre la API del stage.
   - `4XXError / Count > 0.20` en 5 min, con metric math.

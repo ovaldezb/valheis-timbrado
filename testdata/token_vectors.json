@@ -1,0 +1,15 @@
+{
+  "descripcion": "Vectores compartidos Go/Python (constitución, Principio X). Calculados con openssl y Python, no con el código que prueban.",
+  "hmac": [
+    {
+      "pepper": "pepper-de-prueba",
+      "token": "vht_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "hmac_sha256_hex": "dc47d8df08d7150ea364eba1bdc5529884d476292faf9c87b8d13a56a754cbdd"
+    }
+  ],
+  "base62": [
+    {"bytes_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "token": "vht_003aUlTJC7tjlCTQj2uNU3MFagCXG9LRKRcwGkBIDlf"},
+    {"bytes_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "token": "vht_yhjskwdA6OZ1AL1YmHWZWm8LLG7HjnuCA2j5rOw8Xp1"},
+    {"bytes_hex": "0000000000000000000000000000000000000000000000000000000000000000", "token": "vht_0000000000000000000000000000000000000000000"}
+  ]
+}
