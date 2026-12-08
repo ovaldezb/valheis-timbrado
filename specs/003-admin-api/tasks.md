@@ -7,48 +7,48 @@ Pruebas primero en cada fase (Principio VI). `[P]` = paralelizable.
 
 ## Phase 1: Fundamentos
 
-- [ ] T001 [P] `internal/admin/errors.go` + prueba: `Error{Type, Code, Message, Fields, Detail}`,
+- [X] T001 [P] `internal/admin/errors.go` + prueba: `Error{Type, Code, Message, Fields, Detail}`,
   constructores por tipo y `errors.As`.
-- [ ] T002 [P] `internal/httpapi`: adaptador `events.APIGatewayProxyRequest` → `*http.Request` y
+- [X] T002 [P] `internal/httpapi`: adaptador `events.APIGatewayProxyRequest` → `*http.Request` y
   `ResponseWriter` → respuesta; decodificador JSON estricto (campos desconocidos → error de
   validación con la ruta); escritura de errores con el formato de research R9. Pruebas con
   `httptest`.
-- [ ] T003 [P] `internal/sat/csd.go` + pruebas con certificados sintéticos (RFC en OID 2.5.4.45,
+- [X] T003 [P] `internal/sat/csd.go` + pruebas con certificados sintéticos (RFC en OID 2.5.4.45,
   `RFC / CURP`, serial ASCII, FIEL vs CSD por KeyUsage, vencido, PEM y DER, basura).
-- [ ] T004 [P] `internal/catalog`: puerto `Reader` (`Get`, `List`) y reglas: régimen aplica a
+- [X] T004 [P] `internal/catalog`: puerto `Reader` (`Get`, `List`) y reglas: régimen aplica a
   persona, tasa válida para impuesto/factor/tipo. Pruebas con un lector en memoria.
-- [ ] T005 `internal/admin/ports.go`: interfaces de repositorios, `Gateway`, `PacAdmin`, `Audit`,
+- [X] T005 `internal/admin/ports.go`: interfaces de repositorios, `Gateway`, `PacAdmin`, `Audit`,
   `Clock`; dobles en memoria en `memory_test.go`.
 
 ## Phase 2: Emisores (US1, P1)
 
-- [ ] T006 Pruebas de `CreateEmisor`, `GetEmisor`, `ListEmisores`, `UpdateEmisor`: escenarios US1
+- [X] T006 Pruebas de `CreateEmisor`, `GetEmisor`, `ListEmisores`, `UpdateEmisor`: escenarios US1
   1–6, completitud por tipo y advertencia de CSD por vencer.
-- [ ] T007 Implementar `internal/admin/emisores.go`.
+- [X] T007 Implementar `internal/admin/emisores.go`.
 
 ## Phase 3: Tenants y tokens (US2, P1)
 
-- [ ] T008 Pruebas de tenants (alta con emisores existentes, emisor inexistente, cambio con
+- [X] T008 Pruebas de tenants (alta con emisores existentes, emisor inexistente, cambio con
   versión, desactivación) y tokens (emisión con compensación en cada paso, el token solo en la
   respuesta, listado sin valor, revocación por `last4`, `last4` ambiguo → 409).
-- [ ] T009 Implementar `internal/admin/tenants.go` y `tokens.go`.
+- [X] T009 Implementar `internal/admin/tenants.go` y `tokens.go`.
 
 ## Phase 4: CSD (US3, P1)
 
-- [ ] T010 Pruebas de carga (RFC distinto, FIEL, vencido → sin llamar al PAC; éxito registra número
+- [X] T010 Pruebas de carga (RFC distinto, FIEL, vencido → sin llamar al PAC; éxito registra número
   y vigencia en el emisor; error del PAC traducido; la contraseña nunca aparece en errores ni
   auditoría), listado y desactivación.
-- [ ] T011 Implementar `internal/admin/csd.go`.
+- [X] T011 Implementar `internal/admin/csd.go`.
 
 ## Phase 5: Plantillas, series, auditoría y saldo (US4–US7)
 
-- [ ] T012 [P] Pruebas e implementación de plantillas (catálogos, consistencia objeto/impuestos,
+- [X] T012 [P] Pruebas e implementación de plantillas (catálogos, consistencia objeto/impuestos,
   desactivar).
-- [ ] T013 [P] Pruebas e implementación de series (listado desde emisor + contadores; folio inicial
+- [X] T013 [P] Pruebas e implementación de series (listado desde emisor + contadores; folio inicial
   solo sin asignados).
-- [ ] T014 [P] Pruebas e implementación de auditoría (registro por operación, reintentos y
+- [X] T014 [P] Pruebas e implementación de auditoría (registro por operación, reintentos y
   `audit_write_failed`; consulta con filtros y paginación).
-- [ ] T015 [P] Pruebas e implementación de saldo.
+- [X] T015 [P] Pruebas e implementación de saldo.
 
 ## Phase 6: Adaptadores
 
