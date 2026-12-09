@@ -641,3 +641,93 @@ func decodeVector(t *testing.T, body []byte) (*cfdi.Comprobante, error) {
 	}
 	return c, nil
 }
+
+// nuevoNomina es el entorno con los catálogos de nómina.
+func nuevoNomina(t *testing.T, registro *string) *entorno {
+	t.Helper()
+	e := nuevo(t)
+	e.svc.Validador = &validate.Validator{Catalog: catalog.Nomina(), Now: e.clk.Now}
+	e.mem.Emisores.M[rfcPrueba] = emisorNomina(registro)
+	return e
+}
+
+func emisorNomina(registro *string) emisor.Emisor {
+	em := emisorPrueba()
+	em.Series.Nomina = ptr("N")
+	em.RegistroPatronal = registro
+	return em
+}
+
+func TestNominaSinRegistroPatronal(t *testing.T) {
+	// Sin registro configurado el emisor no queda incompleto (los asimilados no lo usan): un recibo
+	// con relación laboral lo rechaza el validador, no la completitud del emisor.
+	e := nuevoNomina(t, nil)
+	_, err := e.svc.Timbrar(context.Background(), e.entrada(t, emisor.Nomina, "nomina.json", "k-1"))
+	f := tipoErr(t, err, apperr.Validation, "invalid_field")
+	if !slices.ContainsFunc(f.Fields, func(x apperr.Field) bool { return x.Path == "Complemento.Nomina.Emisor.@RegistroPatronal" }) {
+		t.Fatalf("%+v", f.Fields)
+	}
+
+	e.mem.Emisores.M[rfcPrueba] = emisorNomina(ptr("B5510768108"))
+	r, err := e.svc.Timbrar(context.Background(), e.entrada(t, emisor.Nomina, "nomina.json", "k-1"))
+	if err != nil || r.Serie != "N" {
+		t.Fatalf("%+v %v", r, apperr.As(err))
+	}
+	if ev := e.mem.Bitacora.Eventos; ev[len(ev)-1].Total != "" {
+		t.Fatalf("la bitácora de nómina no lleva el total: %+v", ev[len(ev)-1])
+	}
+}
+
+func TestBitacoraDeNominaSinImportes(t *testing.T) {
+	e := nuevoNomina(t, ptr("B5510768108"))
+	in := e.entrada(t, emisor.Nomina, "nomina.json", "k-1")
+	in.Body = bytes.Replace(in.Body, []byte(`"@Total": "6750.00"`), []byte(`"@Total": "6750.01"`), 1)
+	_, err := e.svc.Timbrar(context.Background(), in)
+	f := tipoErr(t, err, apperr.Validation, "invalid_field")
+	if f.Fields[0].Expected != "6750.00" {
+		t.Fatalf("la respuesta al cliente conserva el valor esperado: %+v", f.Fields)
+	}
+	ev := e.mem.Bitacora.Eventos
+	if len(ev) != 1 || ev[0].Error == nil || len(ev[0].Error.Campos) == 0 {
+		t.Fatalf("bitácora = %+v", ev)
+	}
+	for _, c := range ev[0].Error.Campos {
+		if c.Expected != "" {
+			t.Fatalf("importe en la bitácora: %+v", c)
+		}
+	}
+
+	// Un error de ingreso sí guarda el valor esperado.
+	if got := paraBitacora(string(emisor.Ingreso), &ErrorInfo{Detalle: "d", Campos: []apperr.Field{{Expected: "1"}}}); got.Detalle != "d" || got.Campos[0].Expected != "1" {
+		t.Fatalf("%+v", got)
+	}
+	if got := paraBitacora(string(emisor.Nomina), &ErrorInfo{Detalle: "CURP X"}); got.Detalle != "" {
+		t.Fatalf("%+v", got)
+	}
+	if paraBitacora(string(emisor.Nomina), nil) != nil {
+		t.Fatal("nil")
+	}
+}
+
+func TestReintentoDeNominaRechazadaSinDetalleEnBitacora(t *testing.T) {
+	e := nuevoNomina(t, ptr("B5510768108"))
+	e.mem.PAC.Errores = []error{apperr.New(apperr.Pac, "pac_error", "Rechazado por el PAC").WithDetail("NOM123 - CURP X")}
+	in := e.entrada(t, emisor.Nomina, "nomina.json", "k-1")
+	for range 2 { // rechazo y reintento con la misma llave
+		_, err := e.svc.Timbrar(context.Background(), in)
+		if f := tipoErr(t, err, apperr.Pac, "pac_error"); f.Detail != "NOM123 - CURP X" {
+			t.Fatalf("el cliente recibe el detalle completo: %+v", f)
+		}
+	}
+	if got := e.mem.Bitacora.Ev(); !slices.Equal(got, []string{"error_pac/error", "reintento_idempotente/error"}) {
+		t.Fatalf("bitácora = %v", got)
+	}
+	for _, ev := range e.mem.Bitacora.Eventos {
+		if ev.Error == nil || ev.Error.Detalle != "" || ev.Error.Codigo != "pac_error" {
+			t.Fatalf("bitácora con detalle: %+v", ev.Error)
+		}
+	}
+	if e.mem.Solicitudes.Unica().Error.Detalle != "NOM123 - CURP X" {
+		t.Fatal("la solicitud conserva el detalle")
+	}
+}

@@ -107,7 +107,7 @@ Esperado: todo en verde.
 
 ## 7. Historia 4: recursos y aislamiento
 
-`pytest tests/smoke` (se ejecuta en cada despliegue) comprueba:
+`pytest smoke` (se ejecuta en cada despliegue) comprueba:
 
 | Prueba | Esperado |
 |---|---|

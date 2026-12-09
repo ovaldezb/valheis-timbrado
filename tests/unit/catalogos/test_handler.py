@@ -61,16 +61,40 @@ def test_procesar_desde_url_guarda_copia(s3: Any, monkeypatch: pytest.MonkeyPatc
     assert set(repo.escritos) == {"c_Moneda"}
 
 
-def test_procesar_desde_s3_no_duplica(s3: Any) -> None:
-    s3.put_object(Bucket=BUCKET, Key="catalogos/catCFDI_V_4_20250115.xls", Body=xls(cfdi()))
+def test_procesar_desde_s3_guarda_copia_por_sha(s3: Any) -> None:
+    contenido = xls(cfdi())
+    s3.put_object(Bucket=BUCKET, Key="catalogos/catCFDI_V_4_20250115.xls", Body=contenido)
     datos = h.procesar(
         {"s3_key": "catalogos/catCFDI_V_4_20250115.xls", "catalogos": ["c_FormaPago"]},
         s3,
         Cargador(RepoFalso()),
         BUCKET,
     )
-    assert datos["copia"] == "catalogos/catCFDI_V_4_20250115.xls"
-    assert s3.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 1
+    sha = hashlib.sha256(contenido).hexdigest()
+    # La llave subida se puede reemplazar con otro archivo del mismo nombre; la copia no.
+    assert datos["copia"] == f"catalogos/{sha}/catCFDI_V_4_20250115.xls"
+    assert s3.get_object(Bucket=BUCKET, Key=datos["copia"])["Body"].read() == contenido
+
+
+def test_copia_se_guarda_antes_de_cargar(s3: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    contenido = xls(cfdi())
+    monkeypatch.setattr(h, "descargar", lambda url: (contenido, "catCFDI_V_4_20250115.xls"))
+    cargador = MagicMock()
+    cargador.cargar.side_effect = RuntimeError("falla a la mitad")
+    with pytest.raises(RuntimeError, match="a la mitad"):
+        h.procesar({"url": URL}, s3, cargador, BUCKET)
+    sha = hashlib.sha256(contenido).hexdigest()
+    assert s3.get_object(Bucket=BUCKET, Key=f"catalogos/{sha}/catCFDI_V_4_20250115.xls")
+
+
+def test_sin_copia_no_se_carga(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(h, "descargar", lambda url: (b"x", "catCFDI_V_4_20250115.xls"))
+    s3 = MagicMock()
+    s3.put_object.side_effect = RuntimeError("s3 caído")
+    cargador = MagicMock()
+    with pytest.raises(RuntimeError, match="s3 caído"):
+        h.procesar({"url": URL}, s3, cargador, BUCKET)
+    cargador.cargar.assert_not_called()
 
 
 def test_procesar_con_error_falla_la_invocacion(s3: Any, monkeypatch: pytest.MonkeyPatch) -> None:

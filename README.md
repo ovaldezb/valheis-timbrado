@@ -36,7 +36,7 @@ EventBridge (cada hora) ──▶ Lambda vigia (Go) ──▶ saldo de SW ──
   de permisos están en `infra/bootstrap/github-oidc.yml`.
 - **Despliegue**: merge a `main` → pruebas (`deploy-pruebas.yml`); tag `vX.Y.Z` de un commit ya
   probado → producción con aprobación (`deploy-produccion.yml`). Ambos aplican índices (`migrate`) y
-  corren `tests/smoke`.
+  corren las pruebas de humo (`smoke/`).
 - **¿Llegas nuevo?** Empieza por [`docs/para-omar.md`](docs/para-omar.md): qué se hizo, por qué y qué
   falta, en una sola lectura.
 - Las reglas del proyecto están en la constitución (`.specify/memory/constitution.md`) y **el porqué

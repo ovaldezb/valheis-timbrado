@@ -115,10 +115,18 @@ class Cargador:
     def _uno(
         self, d: Definicion, hojas: list[Hoja], meta_base: dict[str, str], forzar: bool
     ) -> Resultado:
+        """Un catálogo que falla, por la hoja o por MongoDB, no detiene a los demás (FR-005)."""
         try:
-            ext = extraer(d, hojas)
+            return self._uno_sin_atrapar(d, hojas, meta_base, forzar)
         except CatalogoInvalidoError as e:
             return Resultado(d.nombre, "error", error=str(e))
+        except Exception as e:  # noqa: BLE001 (se reporta en el resumen y la invocación falla)
+            return Resultado(d.nombre, "error", error=f"{type(e).__name__}: {e}")
+
+    def _uno_sin_atrapar(
+        self, d: Definicion, hojas: list[Hoja], meta_base: dict[str, str], forzar: bool
+    ) -> Resultado:
+        ext = extraer(d, hojas)
         if ext is None:
             return Resultado(d.nombre, "ausente")
         carga = meta_base["carga"]

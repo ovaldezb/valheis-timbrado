@@ -129,8 +129,12 @@ jobs:
             --query "Stacks[0].Outputs[?OutputKey=='CfdiBucketName'].OutputValue" --output text)
           # El token de humo es un tenant "smoke-<stage>" dado de alta con la API de administración;
           # sus API keys se llaman "smoke-<stage>-<últimos 4>". Se usa la habilitada más reciente.
-          key=$(aws apigateway get-api-keys --name-query "smoke-$STAGE" --include-values \
-            --query 'reverse(sort_by(items[?enabled], &createdDate))[0].value' --output text)
+          # --name-query es por prefijo (también trae "smoke-<stage>2-..."): se filtra el nombre exacto.
+          prefijo="smoke-$STAGE-"
+          largo=$(( ${#prefijo} + 4 ))
+          key=$(aws apigateway get-api-keys --name-query "$prefijo" --include-values \
+            --query "reverse(sort_by(items[?enabled && starts_with(name, '$prefijo') && length(name) == \`$largo\`], &createdDate))[0].value" \
+            --output text)
           if [ -z "$key" ] || [ "$key" = "None" ]; then
             echo "::error::emite el token de humo: POST /v1/admin/tenants/smoke-$STAGE/tokens (docs/runbooks/bootstrap.md)"
             exit 1
@@ -155,4 +159,5 @@ jobs:
           SMOKE_REGION: ${{ vars.AWS_REGION }}
           EXPECTED_VERSION: ${{ inputs.version }}
           EXPECTED_COMMIT: ${{ github.sha }}
-        run: uv run --frozen pytest tests/smoke -m smoke -p no:cacheprovider
+          SMOKE_REQUIRED: "1" # una variable vacía falla en vez de saltar las pruebas
+        run: uv run --frozen pytest smoke -m smoke -p no:cacheprovider

@@ -52,7 +52,7 @@ versionada. Las decisiones están en [research.md](./research.md).
 
 **Testing**:
 - `pytest`: unitarias con `moto` para SSM/S3, e integración contra un servicio `mongo:8` en CI.
-- Pruebas de humo e aislamiento contra los ambientes desplegados (`tests/smoke/`).
+- Pruebas de humo e aislamiento contra los ambientes desplegados (`smoke/`, fuera de `tests/` para que no les aplique su `conftest.py`).
 
 **Target Platform**: AWS Lambda + API Gateway REST en us-east-1 (pruebas) y us-west-1 (producción);
 GitHub Actions `ubuntu-latest`.
@@ -154,8 +154,10 @@ src/valheis_timbrado/
 
 tests/
 ├── unit/                         # authorizer, health, migrate, config, registry, tokens, IAM (moto)
-├── integration/                  # db/client e indexes contra mongo:8 (servicio de CI)
-└── smoke/                        # Contra el ambiente desplegado: health, límites, aislamiento
+└── integration/                  # db/client e indexes contra mongo:8 (servicio de CI)
+
+smoke/                            # Contra el ambiente desplegado: health, límites, aislamiento
+                                  # (fuera de tests/: su conftest pone credenciales falsas)
 
 infra/bootstrap/
 └── github-oidc.yml               # Proveedor OIDC + roles gha-ci / gha-deploy-<stage> + cfn-exec-<stage>

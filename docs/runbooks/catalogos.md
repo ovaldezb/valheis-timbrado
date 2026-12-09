@@ -50,7 +50,8 @@ aws lambda invoke --region "$REGION" --function-name "valheis-timbrado-$STAGE-ca
   --payload '{"s3_key": "catalogos/catNomina.xls"}' /dev/stdout | jq .
 ```
 
-`--cli-read-timeout 960`: la carga del catCFDI tarda minutos (≈150 000 colonias). Con el timeout por
+`--cli-read-timeout 960`: la carga del catCFDI tarda 7 s en local, pero en la Lambda la escritura de
+≈150 000 colonias a Atlas puede pasar del minuto. Con el timeout por
 omisión (60 s) el CLI reintenta la invocación; el candado por catálogo lo evita, pero el reintento
 reportaría `otra carga de este catálogo está en curso`.
 
