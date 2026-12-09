@@ -44,6 +44,8 @@ func New(svc *stamping.Service, log *slog.Logger) *Handler {
 	routes := map[string]func(http.ResponseWriter, *http.Request, stamping.Acceso) error{
 		"POST /v1/emisores/{rfc}/cfdi/{tipo}": h.timbrar,
 		"GET /v1/cfdi/{uuid}":                 h.porUUID,
+		"POST /v1/cfdi/{uuid}/cancelacion":    h.cancelar,
+		"GET /v1/cfdi/{uuid}/estatus-sat":     h.estatusSAT,
 		"GET /v1/emisores/{rfc}/cfdi":         h.consultar,
 		"GET /v1/bitacora":                    h.bitacora,
 		"GET /v1/uso":                         h.uso,
@@ -69,6 +71,29 @@ func acceso(ev events.APIGatewayProxyRequest) (stamping.Acceso, bool) {
 		}
 	}
 	return stamping.Acceso{TenantID: tenant, Emisores: emisores}, true
+}
+
+// maxUserAgent acota lo que se guarda del cliente HTTP en la bitácora.
+const maxUserAgent = 256
+
+// tokenLast4 es el token que usó la solicitud, según el authorizer (spec 007).
+func tokenLast4(ev events.APIGatewayProxyRequest) string {
+	s, _ := ev.RequestContext.Authorizer["tokenLast4"].(string)
+	return s
+}
+
+// origen es la IP y el cliente HTTP que ve API Gateway (no los headers del cliente, que se
+// pueden falsear).
+func origen(ev events.APIGatewayProxyRequest) *stamping.Origen {
+	id := ev.RequestContext.Identity
+	ua := strings.ToValidUTF8(id.UserAgent, "")
+	if len(ua) > maxUserAgent {
+		ua = strings.ToValidUTF8(ua[:maxUserAgent], "")
+	}
+	if id.SourceIP == "" && ua == "" {
+		return nil
+	}
+	return &stamping.Origen{IP: id.SourceIP, UserAgent: ua}
 }
 
 func (h *Handler) wrap(fn func(http.ResponseWriter, *http.Request, stamping.Acceso) error) http.Handler {
@@ -117,7 +142,8 @@ func (h *Handler) timbrar(w http.ResponseWriter, r *http.Request, a stamping.Acc
 	}
 	res, err := h.Svc.Timbrar(r.Context(), stamping.Entrada{
 		TenantID: a.TenantID, Emisores: a.Emisores, RFC: strings.ToUpper(r.PathValue("rfc")), Tipo: tipo,
-		Llave: r.Header.Get("Idempotency-Key"), Body: body, CorrelationID: httpapi.CorrelationID(r.Context()),
+		Llave: r.Header.Get("Idempotency-Key"), Referencia: r.Header.Get(stamping.HeaderReferencia), Body: body, CorrelationID: httpapi.CorrelationID(r.Context()),
+		TokenLast4: tokenLast4(httpapi.Event(r.Context())), Origen: origen(httpapi.Event(r.Context())),
 	})
 	if err != nil {
 		return err
@@ -130,6 +156,41 @@ func (h *Handler) timbrar(w http.ResponseWriter, r *http.Request, a stamping.Acc
 		status = http.StatusOK
 	}
 	httpapi.WriteJSON(w, status, res)
+	return nil
+}
+
+// cancelar atiende POST /v1/cfdi/{uuid}/cancelacion (spec 009): 200 si el SAT ya lo confirma
+// cancelado; 202 si queda en proceso (aceptación del receptor) o pendiente (reintento automático).
+func (h *Handler) cancelar(w http.ResponseWriter, r *http.Request, a stamping.Acceso) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxCuerpoCancelacion+1))
+	if err != nil || len(body) > maxCuerpoCancelacion {
+		return apperr.New(apperr.Validation, "invalid_body", "El cuerpo de la cancelación excede 4 KiB o no se pudo leer")
+	}
+	ev := httpapi.Event(r.Context())
+	res, err := h.Svc.Cancelar(r.Context(), stamping.EntradaCancelacion{
+		TenantID: a.TenantID, Emisores: a.Emisores, UUID: r.PathValue("uuid"), Llave: r.Header.Get("Idempotency-Key"),
+		Body: body, CorrelationID: httpapi.CorrelationID(r.Context()), TokenLast4: tokenLast4(ev), Origen: origen(ev),
+	})
+	if err != nil {
+		return err
+	}
+	status := http.StatusAccepted
+	if res.Estado == stamping.CancCancelada {
+		status = http.StatusOK
+	}
+	httpapi.WriteJSON(w, status, res)
+	return nil
+}
+
+// maxCuerpoCancelacion acota el JSON de la cancelación (motivo y folio de sustitución).
+const maxCuerpoCancelacion = 4 << 10
+
+func (h *Handler) estatusSAT(w http.ResponseWriter, r *http.Request, a stamping.Acceso) error {
+	st, err := h.Svc.EstatusSATDe(r.Context(), a, r.PathValue("uuid"))
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, st)
 	return nil
 }
 
@@ -150,6 +211,16 @@ func (h *Handler) consultar(w http.ResponseWriter, r *http.Request, a stamping.A
 		err error
 	)
 	switch {
+	case q.Get("referencia") != "":
+		if q.Get("idempotency_key") != "" || q.Has("serie") || q.Get("folio") != "" {
+			return apperr.Invalid("referencia", "con referencia no se envían idempotency_key, serie ni folio", "")
+		}
+		tipo, ok := tipos[q.Get("tipo")]
+		if !ok {
+			return apperr.Invalid("tipo", "obligatorio con referencia: la referencia es única por tipo de documento",
+				"ingreso-carta-porte, ingreso, pago, egreso o nomina")
+		}
+		res, err = h.Svc.PorReferencia(r.Context(), a, rfc, tipo, q.Get("referencia"))
 	case q.Get("idempotency_key") != "" && q.Get("serie") == "" && q.Get("folio") == "":
 		res, err = h.Svc.PorLlave(r.Context(), a, rfc, q.Get("idempotency_key"))
 	case q.Get("idempotency_key") == "" && q.Has("serie") && q.Get("folio") != "":
@@ -159,7 +230,7 @@ func (h *Handler) consultar(w http.ResponseWriter, r *http.Request, a stamping.A
 		}
 		res, err = h.Svc.PorSerieFolio(r.Context(), a, rfc, q.Get("serie"), folio)
 	default:
-		return apperr.Invalid("idempotency_key", "indique idempotency_key, o serie y folio", "")
+		return apperr.Invalid("idempotency_key", "indique idempotency_key, referencia y tipo, o serie y folio", "")
 	}
 	if err != nil {
 		return err

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -19,17 +18,16 @@ import (
 
 // Handler atiende la API de administración.
 type Handler struct {
-	Svc *core.Service
-	// OperatorRole es el nombre del rol autorizado (valheis-timbrado-<stage>-operator).
-	OperatorRole string
-	Log          *slog.Logger
+	Svc    *core.Service
+	Access Access
+	Log    *slog.Logger
 
 	mux *http.ServeMux
 }
 
 // New arma el handler con sus rutas.
-func New(svc *core.Service, operatorRole string, log *slog.Logger) *Handler {
-	h := &Handler{Svc: svc, OperatorRole: operatorRole, Log: log, mux: http.NewServeMux()}
+func New(svc *core.Service, access Access, log *slog.Logger) *Handler {
+	h := &Handler{Svc: svc, Access: access, Log: log, mux: http.NewServeMux()}
 	routes := map[string]func(http.ResponseWriter, *http.Request) error{
 		"GET /v1/admin/emisores":                                    h.listEmisores,
 		"POST /v1/admin/emisores":                                   h.createEmisor,
@@ -53,6 +51,14 @@ func New(svc *core.Service, operatorRole string, log *slog.Logger) *Handler {
 		"DELETE /v1/admin/tenants/{id}/tokens/{last4}":              h.revokeToken,
 		"GET /v1/admin/auditoria":                                   h.audit,
 		"GET /v1/admin/pac/saldo":                                   h.saldo,
+		// spec 007
+		"GET /v1/admin/operacion/resumen":                          h.resumenOperacion,
+		"GET /v1/admin/operacion/eventos":                          h.buscarEventos,
+		"GET /v1/admin/tenants/{id}/tarifas":                       h.listarTarifas,
+		"PUT /v1/admin/tenants/{id}/tarifas":                       h.guardarTarifa,
+		"GET /v1/admin/facturacion/{periodo}":                      h.facturacion,
+		"GET /v1/admin/facturacion/{periodo}/tenants/{id}/detalle": h.detalleCSV,
+		"POST /v1/admin/facturacion/{periodo}/cierre":              h.cerrarPeriodo,
 	}
 	for pattern, fn := range routes {
 		h.mux.Handle(pattern, h.wrap(fn))
@@ -76,30 +82,28 @@ func (h *Handler) logger(r *http.Request) *slog.Logger {
 	return h.Log.With("correlation_id", httpapi.CorrelationID(r.Context()), "actor", actor(r).ARN)
 }
 
-// isOperator verifica que la sesión sea del rol de operador de la misma cuenta de la API:
-// arn:aws:sts::<cuenta>:assumed-role/<rol>/<sesión>. Es la tercera barrera, después de la firma
-// IAM y la política de recurso de la API (research R2).
-func (h *Handler) isOperator(ev events.APIGatewayProxyRequest) bool {
-	parts := strings.Split(ev.RequestContext.Identity.UserArn, ":")
-	if len(parts) != 6 || parts[0] != "arn" || parts[2] != "sts" || parts[4] != ev.RequestContext.AccountID || parts[4] == "" {
-		return false
-	}
-	res := strings.Split(parts[5], "/")
-	return len(res) == 3 && res[0] == "assumed-role" && res[1] == h.OperatorRole && res[2] != ""
-}
-
 // Handle es el punto de entrada de la Lambda.
 func (h *Handler) Handle(ctx context.Context, ev events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-	a := core.Actor{ARN: ev.RequestContext.Identity.UserArn}
+	who, allowed := h.Access.Authorize(ev)
+	a := core.Actor{ARN: who}
+	if !allowed {
+		a.ARN = ev.RequestContext.Identity.UserArn
+	}
+	origin := h.Access.allowOrigin(ev)
 	start := time.Now()
 	var pattern string
 	resp := httpapi.Serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a.CorrelationID = httpapi.CorrelationID(r.Context())
 		r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, a))
 		w.Header().Set("Cache-Control", "no-store")
-		if !h.isOperator(httpapi.Event(r.Context())) {
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Expose-Headers", "X-Correlation-Id")
+			w.Header().Set("Vary", "Origin")
+		}
+		if !allowed {
 			h.Svc.RecordDenied(r.Context(), a, r.Method+" "+r.URL.Path)
-			httpapi.WriteError(w, nil, apperr.New(apperr.Authorization, "forbidden", "Solo el rol de operador puede usar la administración"))
+			httpapi.WriteError(w, nil, apperr.New(apperr.Authorization, "forbidden", "Solo los operadores del ambiente pueden usar la administración"))
 			return
 		}
 		// mux.Handler solo informa la ruta; ServeHTTP es quien llena r.PathValue.

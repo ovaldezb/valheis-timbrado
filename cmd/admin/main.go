@@ -1,9 +1,10 @@
-// Lambda de la API de administración (/v1/admin/*), spec 003.
+// Lambda de la API de administración (/v1/admin/*), specs 003 y 007.
 package main
 
 import (
 	"context"
 	"crypto/rand"
+	"os"
 	"time"
 
 	"github.com/aws/aws-lambda-go/lambda"
@@ -42,10 +43,20 @@ func main() {
 			StackName: a.Settings.StackName()},
 		Pac:     sw.New(secrets.NewCached(sm, a.Settings.SWSecretID(), secretTTL, nil), a.Settings.SWTestMode()),
 		Catalog: catalog.NewCached(mongodb.CatalogStore{DB: db}, catalogTTL, nil),
+		Eventos: mongodb.EventosStore{DB: db},
+		Tarifas: mongodb.TarifaStore{DB: db},
+		Cortes:  mongodb.CorteStore{DB: db},
+		Saldos:  mongodb.SaldoStore{DB: db},
 		Pepper:  secrets.NewCached(sm, a.Settings.PepperSecretID(), secretTTL, nil),
 		Now:     time.Now,
 		Rand:    rand.Reader,
 		Log:     a.Log,
 	}
-	lambda.Start(handler.New(svc, a.Settings.OperatorRoleName(), a.Log).Handle)
+	console, err := handler.ConsoleFromEnv(os.Getenv, a.Settings.Stage)
+	if err != nil {
+		a.Log.Error("configuración de la consola inválida", "error", err.Error())
+		os.Exit(1)
+	}
+	access := handler.Access{OperatorRole: a.Settings.OperatorRoleName(), Console: console}
+	lambda.Start(handler.New(svc, access, a.Log).Handle)
 }

@@ -42,8 +42,29 @@ func (m *MemSolicitudes) Crear(_ context.Context, s Solicitud) error {
 	if _, ok := m.M[s.ID]; ok {
 		return ErrExists
 	}
+	if s.RefUnica != "" {
+		for _, o := range m.M {
+			if o.RefUnica == s.RefUnica {
+				return ErrReferenciaExiste
+			}
+		}
+	}
 	m.M[s.ID] = s
 	return nil
+}
+
+func (m *MemSolicitudes) PorReferencia(_ context.Context, refUnica string) (Solicitud, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailObtener != nil {
+		return Solicitud{}, m.FailObtener
+	}
+	for _, s := range m.M {
+		if refUnica != "" && s.RefUnica == refUnica {
+			return s, nil
+		}
+	}
+	return Solicitud{}, ErrNotFound
 }
 
 func (m *MemSolicitudes) Obtener(_ context.Context, id string) (Solicitud, error) {
@@ -148,6 +169,21 @@ func (m *MemComprobantes) ActualizarPDF(_ context.Context, uuid, key string) err
 	return nil
 }
 
+func (m *MemComprobantes) ActualizarCancelacion(_ context.Context, uuid string, r ResumenCancelacion) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailGuardar != nil {
+		return m.FailGuardar
+	}
+	c, ok := m.M[uuid]
+	if !ok {
+		return ErrNotFound
+	}
+	c.Cancelacion = &r
+	m.M[uuid] = c
+	return nil
+}
+
 // MemFolios implementa FolioRepo.
 type MemFolios struct {
 	mu   sync.Mutex
@@ -232,7 +268,7 @@ func (m *MemBitacora) Uso(_ context.Context, tenantID string, _, _ time.Time, _ 
 	}
 	cnt := map[string]*Uso{}
 	for _, e := range m.Eventos {
-		if e.TenantID != tenantID {
+		if e.TenantID != tenantID || (e.Operacion != "" && e.Evento != EvCancelado) {
 			continue
 		}
 		k := e.RFCEmisor + "|" + e.Tipo
@@ -242,6 +278,8 @@ func (m *MemBitacora) Uso(_ context.Context, tenantID string, _, _ time.Time, _ 
 		switch {
 		case (e.Evento == EvTimbrado || e.Evento == EvPendienteResuelto) && e.Estatus == EstatusExito:
 			cnt[k].Timbrados++
+		case e.Evento == EvCancelado:
+			cnt[k].Cancelados++
 		case e.Estatus == EstatusError:
 			cnt[k].Rechazos++
 		}
@@ -382,16 +420,179 @@ func (m *MemArchivos) URL(_ context.Context, key string, ttl time.Duration) (str
 	return "https://archivos.test/" + key + "?ttl=" + strconv.Itoa(int(ttl.Seconds())), nil
 }
 
+// MemCancelaciones implementa CancelacionRepo.
+type MemCancelaciones struct {
+	mu                     sync.Mutex
+	M                      map[string]Cancelacion
+	FailObtener, FailCrear error
+	FailGuardar, FailTomar error
+	FailSeguir             error
+}
+
+func (m *MemCancelaciones) Crear(_ context.Context, c Cancelacion) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailCrear != nil {
+		return m.FailCrear
+	}
+	if m.M == nil {
+		m.M = map[string]Cancelacion{}
+	}
+	if _, ok := m.M[c.ID]; ok {
+		return ErrExists
+	}
+	for _, o := range m.M {
+		if c.Activa != "" && o.Activa == c.Activa {
+			return ErrCancelacionActiva
+		}
+	}
+	m.M[c.ID] = c
+	return nil
+}
+
+func (m *MemCancelaciones) Obtener(_ context.Context, id string) (Cancelacion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailObtener != nil {
+		return Cancelacion{}, m.FailObtener
+	}
+	c, ok := m.M[id]
+	if !ok {
+		return Cancelacion{}, ErrNotFound
+	}
+	return c, nil
+}
+
+func (m *MemCancelaciones) Activa(_ context.Context, uuid string) (Cancelacion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range m.M {
+		if c.Activa == uuid {
+			return c, nil
+		}
+	}
+	return Cancelacion{}, ErrNotFound
+}
+
+func (m *MemCancelaciones) Tomar(_ context.Context, id string, now, hasta time.Time) (Cancelacion, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailTomar != nil {
+		return Cancelacion{}, false, m.FailTomar
+	}
+	c, ok := m.M[id]
+	if !ok || c.Estado == CancCancelada || c.Estado == CancRechazada || c.LeaseHasta.After(now) {
+		return Cancelacion{}, false, nil
+	}
+	c.LeaseHasta = hasta
+	m.M[id] = c
+	return c, true, nil
+}
+
+func (m *MemCancelaciones) Guardar(_ context.Context, c Cancelacion) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailGuardar != nil {
+		return m.FailGuardar
+	}
+	m.M[c.ID] = c
+	return nil
+}
+
+func (m *MemCancelaciones) PorSeguir(_ context.Context, now time.Time, limit int) ([]Cancelacion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailSeguir != nil {
+		return nil, m.FailSeguir
+	}
+	var out []Cancelacion
+	for _, c := range m.M {
+		if (c.Estado == CancPendiente || c.Estado == CancEnProceso) && c.ProximaConsulta != nil && !c.ProximaConsulta.After(now) {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ProximaConsulta.Before(*out[j].ProximaConsulta) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// Unica devuelve la única cancelación guardada (pruebas).
+func (m *MemCancelaciones) Unica() Cancelacion {
+	for _, c := range m.M {
+		return c
+	}
+	return Cancelacion{}
+}
+
+// FakeCancelador implementa Cancelador. Cada Cancelar consume la siguiente respuesta de
+// Respuestas (por omisión, 201 con acuse); cada EstatusSAT, la siguiente de Estatus (por omisión,
+// Vigente y cancelable sin aceptación).
+type FakeCancelador struct {
+	mu            sync.Mutex
+	Respuestas    []RespuestaFake
+	Estatus       []EstatusFake
+	Rel           []RelacionadoSAT
+	FailRel       error
+	Cancelaciones []string // rfc/uuid/motivo/folio de cada llamada
+	Consultas     []ConsultaSAT
+}
+
+// RespuestaFake es una respuesta de Cancelar.
+type RespuestaFake struct {
+	Codigo string
+	Err    error
+}
+
+// EstatusFake es una respuesta de EstatusSAT.
+type EstatusFake struct {
+	St  EstatusSAT
+	Err error
+}
+
+func (f *FakeCancelador) Cancelar(_ context.Context, rfc, uuid, motivo, folio string) (AcusePAC, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Cancelaciones = append(f.Cancelaciones, rfc+"/"+uuid+"/"+motivo+"/"+folio)
+	r := RespuestaFake{Codigo: "201"}
+	if len(f.Respuestas) > 0 {
+		r, f.Respuestas = f.Respuestas[0], f.Respuestas[1:]
+	}
+	if r.Err != nil {
+		return AcusePAC{}, r.Err
+	}
+	return AcusePAC{Codigo: r.Codigo, Acuse: []byte("<Acuse><EstatusUUID>" + r.Codigo + "</EstatusUUID></Acuse>")}, nil
+}
+
+func (f *FakeCancelador) EstatusSAT(_ context.Context, q ConsultaSAT) (EstatusSAT, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Consultas = append(f.Consultas, q)
+	r := EstatusFake{St: EstatusSAT{CodigoEstatus: "S - Comprobante obtenido satisfactoriamente.", Estado: SATVigente,
+		EsCancelable: "Cancelable sin aceptación"}}
+	if len(f.Estatus) > 0 {
+		r, f.Estatus = f.Estatus[0], f.Estatus[1:]
+	}
+	return r.St, r.Err
+}
+
+func (f *FakeCancelador) Relacionados(_ context.Context, _, _ string) ([]RelacionadoSAT, error) {
+	return f.Rel, f.FailRel
+}
+
 // InMemory agrupa los dobles.
 type InMemory struct {
-	Solicitudes  *MemSolicitudes
-	Comprobantes *MemComprobantes
-	Folios       *MemFolios
-	Emisores     *MemEmisores
-	Bitacora     *MemBitacora
-	PAC          *FakePAC
-	Impresor     *FakeImpresor
-	Archivos     *MemArchivos
+	Solicitudes   *MemSolicitudes
+	Comprobantes  *MemComprobantes
+	Folios        *MemFolios
+	Emisores      *MemEmisores
+	Bitacora      *MemBitacora
+	PAC           *FakePAC
+	Impresor      *FakeImpresor
+	Archivos      *MemArchivos
+	Cancelaciones *MemCancelaciones
+	Cancelador    *FakeCancelador
 }
 
 // NewInMemory crea un Service con dobles en memoria y el validador dado.
@@ -400,8 +601,10 @@ func NewInMemory(v Validador, now func() time.Time, log *slog.Logger) (*Service,
 		Solicitudes: &MemSolicitudes{M: map[string]Solicitud{}}, Comprobantes: &MemComprobantes{},
 		Folios: &MemFolios{}, Emisores: &MemEmisores{M: map[string]emisor.Emisor{}}, Bitacora: &MemBitacora{},
 		PAC: &FakePAC{}, Impresor: &FakeImpresor{}, Archivos: &MemArchivos{},
+		Cancelaciones: &MemCancelaciones{M: map[string]Cancelacion{}}, Cancelador: &FakeCancelador{},
 	}
 	return &Service{Solicitudes: m.Solicitudes, Comprobantes: m.Comprobantes, Folios: m.Folios,
 		Emisores: m.Emisores, Bitacora: m.Bitacora, Validador: v, PAC: m.PAC, Impresor: m.Impresor,
-		Archivos: m.Archivos, Ambiente: "pruebas", Now: now, Log: log}, m
+		Archivos: m.Archivos, Cancelaciones: m.Cancelaciones, Cancelador: m.Cancelador,
+		Ambiente: "pruebas", Now: now, Log: log}, m
 }

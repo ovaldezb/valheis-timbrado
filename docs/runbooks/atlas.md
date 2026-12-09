@@ -50,7 +50,7 @@ atlas accessLists create 0.0.0.0/0 --type cidrBlock --projectId "$PROJECT" --com
 
 ## 3. Usuarios de base de datos
 
-Son cinco, todos de tipo *AWS IAM Role*:
+Son seis, todos de tipo *AWS IAM Role*:
 
 ```bash
 R="arn:aws:iam::$ACCOUNT:role/valheis-timbrado-$STAGE"
@@ -61,13 +61,39 @@ atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-aut
   --role "read@$DB.tenants,read@$DB.api_keys"
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-operator" \
   --role "readWrite@$DB.tenants,readWrite@$DB.api_keys"
-# API de administración (spec 003): solo sus colecciones; catálogos de solo lectura
+# API de administración (spec 003) y vigía (spec 007, comparte el rol): sus colecciones; catálogos y
+# bitácora de solo lectura
+ADMIN_ROLES="readWrite@$DB.tenants,readWrite@$DB.api_keys,readWrite@$DB.emisores,readWrite@$DB.plantillas,readWrite@$DB.folios,readWrite@$DB.admin_audit,read@$DB.catalogos,read@$DB.catalogos_meta,read@$DB.bitacora,readWrite@$DB.tarifas,readWrite@$DB.cortes,readWrite@$DB.saldos"
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-admin" \
-  --role "readWrite@$DB.tenants,readWrite@$DB.api_keys,readWrite@$DB.emisores,readWrite@$DB.plantillas,readWrite@$DB.folios,readWrite@$DB.admin_audit,read@$DB.catalogos,read@$DB.catalogos_meta"
-# Timbrado (spec 002): sus colecciones; emisores y catálogos de solo lectura
+  --role "$ADMIN_ROLES"
+# Timbrado (spec 002) y seguimiento de cancelaciones (spec 009, comparte el rol): sus colecciones;
+# emisores y catálogos de solo lectura
+CFDI_ROLES="readWrite@$DB.solicitudes,readWrite@$DB.comprobantes,readWrite@$DB.folios,readWrite@$DB.bitacora,readWrite@$DB.cancelaciones,read@$DB.emisores,read@$DB.catalogos,read@$DB.catalogos_meta"
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-cfdi" \
-  --role "readWrite@$DB.solicitudes,readWrite@$DB.comprobantes,readWrite@$DB.folios,readWrite@$DB.bitacora,read@$DB.emisores,read@$DB.catalogos,read@$DB.catalogos_meta"
+  --role "$CFDI_ROLES"
+# Carga de catálogos (spec 005): solo sus tres colecciones
+atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-catalogos" \
+  --role "readWrite@$DB.catalogos,readWrite@$DB.catalogos_meta,readWrite@$DB.catalogos_cargas"
 ```
+
+**Si `-admin` ya existía antes de la spec 007**, agrégale `bitacora` (lectura), `tarifas`, `cortes` y
+`saldos`. `--role` **reemplaza** todos los roles, así que se pasa la lista completa:
+
+```bash
+atlas dbusers update "$R-admin" --projectId "$PROJECT" --authDB '$external' --role "$ADMIN_ROLES"
+```
+
+Sin esto, Operación, Facturación y la función `vigia` fallan, y el log muestra el error de permisos
+de Mongo (`Unauthorized`).
+
+**Si `-cfdi` ya existía antes de la spec 009**, agrégale `cancelaciones` (lectura y escritura), con la
+lista completa:
+
+```bash
+atlas dbusers update "$R-cfdi" --projectId "$PROJECT" --authDB '$external' --role "$CFDI_ROLES"
+```
+
+Sin esto, la cancelación responde 503 y la función `seguimiento` falla (`Unauthorized` en el log).
 
 El usuario `-operator` queda solo para emergencias documentadas: la operación diaria va por la API de
 administración ([bootstrap.md](./bootstrap.md), paso 5).
@@ -83,10 +109,10 @@ for u in users:
     print(u["username"], u.get("awsIAMType"), u.get("x509Type"),
           [(r["roleName"], r["databaseName"], r.get("collectionName")) for r in u["roles"]])
 bad = [u["username"] for u in users if u.get("awsIAMType") != "ROLE"]
-sys.exit(f"PROHIBIDO: usuarios que no son de rol IAM: {bad}" if bad or len(users) != 5 else 0)'
+sys.exit(f"PROHIBIDO: usuarios que no son de rol IAM: {bad}" if bad or len(users) != 6 else 0)'
 ```
 
-Esperado: exactamente cinco usuarios, con `ROLE` y los permisos del paso 3 (el autorizador solo `read`). Si
+Esperado: exactamente seis usuarios, con `ROLE` y los permisos del paso 3 (el autorizador solo `read`). Si
 aparece cualquier otro, bórralo antes de continuar. **Repite este paso en cada revisión de seguridad** y
 cada vez que se cambie un usuario: sin restricción de red, un usuario con contraseña quedaría expuesto a
 internet. El permiso del autorizador se comprueba aquí porque es un rol de servicio que una persona no

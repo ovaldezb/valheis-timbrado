@@ -53,8 +53,10 @@ type Client struct {
 	HTTP        *http.Client
 	ServicesURL string
 	APIURL      string
-	Secret      Secret
-	Now         func() time.Time
+	// SATURL es el servicio de consulta de estatus de CFDI (spec 009).
+	SATURL string
+	Secret Secret
+	Now    func() time.Time
 
 	mu      sync.Mutex
 	token   string
@@ -64,9 +66,9 @@ type Client struct {
 // New crea un cliente para el ambiente de pruebas de SW (test=true) o el productivo.
 func New(secret Secret, test bool) *Client {
 	c := &Client{HTTP: &http.Client{Timeout: Timeout}, Secret: secret, Now: time.Now,
-		ServicesURL: ServicesProd, APIURL: APIProd}
+		ServicesURL: ServicesProd, APIURL: APIProd, SATURL: SATConsultaProd}
 	if test {
-		c.ServicesURL, c.APIURL = ServicesTest, APITest
+		c.ServicesURL, c.APIURL, c.SATURL = ServicesTest, APITest, SATConsultaTest
 	}
 	return c
 }

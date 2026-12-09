@@ -1,5 +1,7 @@
 service: valheis-timbrado
-frameworkVersion: "4"
+# Versión exacta, la misma del lanzador en package.json: sin esto Serverless v4 descarga la última
+# 4.x y pruebas y producción podrían desplegarse con versiones distintas. Se actualiza por PR.
+frameworkVersion: "4.47.0"
 
 # Solo existen dos stages. Sin `stages.default`, cualquier otro falla al resolver ${param:region}.
 stages:
@@ -11,6 +13,7 @@ stages:
       objectLockYears: 5
       swMode: test
       alarmEmail: ${env:ALARM_EMAIL}
+      saldoMinimo: 100
   produccion:
     params:
       region: us-west-1
@@ -19,6 +22,7 @@ stages:
       objectLockYears: 5
       swMode: production
       alarmEmail: ${env:ALARM_EMAIL}
+      saldoMinimo: 1000
 
 provider:
   name: aws
@@ -52,7 +56,8 @@ provider:
         rateLimit: 5
         burstLimit: 5
     # Las rutas de tenants pasan por API key + autorizador. /v1/admin/* exige firma IAM y, además,
-    # solo la acepta del rol de operador del ambiente (docs/decisiones.md, D-004).
+    # solo la acepta del rol de operador y del rol de la consola web (D-004, D-026). OPTIONS queda
+    # fuera del Deny: es el preflight de CORS del navegador, que no lleva firma (lo responde un MOCK).
     resourcePolicy:
       - Effect: Allow
         Principal: "*"
@@ -61,10 +66,18 @@ provider:
       - Effect: Deny
         Principal: "*"
         Action: execute-api:Invoke
-        Resource: execute-api:/*/*/v1/admin/*
+        Resource:
+          - execute-api:/*/GET/v1/admin/*
+          - execute-api:/*/HEAD/v1/admin/*
+          - execute-api:/*/POST/v1/admin/*
+          - execute-api:/*/PUT/v1/admin/*
+          - execute-api:/*/PATCH/v1/admin/*
+          - execute-api:/*/DELETE/v1/admin/*
         Condition:
           ArnNotEquals:
-            aws:PrincipalArn: arn:aws:iam::${aws:accountId}:role/valheis-timbrado-${sls:stage}-operator
+            aws:PrincipalArn:
+              - arn:aws:iam::${aws:accountId}:role/valheis-timbrado-${sls:stage}-operator
+              - arn:aws:iam::${aws:accountId}:role/valheis-timbrado-${sls:stage}-console
 
 custom:
   # Empaquetado de Python integrado en Serverless v4, para las Lambdas de Python (catálogos SAT)
@@ -117,11 +130,59 @@ functions:
     timeout: 29
     package:
       artifact: bin/admin.zip
+    # Consola web (D-026): la Lambda acepta su rol solo con un usuario de este user pool y responde
+    # CORS solo a su origen.
+    environment:
+      COGNITO_IDENTITY_POOL_ID: !Ref ConsoleIdentityPool
+      COGNITO_USER_POOL_PROVIDER: !GetAtt ConsoleUserPool.ProviderName
+      CONSOLE_ORIGIN: !Sub "https://${WebDistribution.DomainName}"
     events:
       - http:
           method: any
           path: /v1/admin/{proxy+}
           authorizer: aws_iam
+          # Solo el preflight. La respuesta real lleva el origen exacto de la consola (la Lambda).
+          cors:
+            origin: "*"
+            headers:
+              - Content-Type
+              - Authorization
+              - X-Amz-Date
+              - X-Amz-Security-Token
+              - X-Amz-Content-Sha256
+              - X-Correlation-Id
+            maxAge: 600
+
+  # Vigía del saldo del PAC (spec 007): cada hora guarda el saldo para la conciliación y publica la
+  # métrica TimbresDisponibles. Comparte el rol de la administración (mismo secreto de SW y mismo
+  # usuario de Atlas); el rol solo agrega su grupo de logs.
+  vigia:
+    handler: bootstrap
+    role: AdminRole
+    timeout: 29
+    package:
+      artifact: bin/vigia.zip
+    events:
+      - schedule:
+          name: valheis-timbrado-${sls:stage}-vigia
+          rate: rate(1 hour)
+
+  # Seguimiento de cancelaciones (spec 009): cada 15 minutos consulta al SAT las cancelaciones en
+  # proceso y reintenta las pendientes. Comparte el rol de la API de timbrado (misma base, mismo
+  # secreto de SW y el prefijo cfdi/ del bucket para los acuses); el rol solo agrega su grupo de
+  # logs. Se detiene antes de su timeout, y el lease de cada cancelación evita procesarla dos veces.
+  seguimiento:
+    handler: bootstrap
+    role: CfdiRole
+    timeout: 300
+    package:
+      artifact: bin/seguimiento.zip
+    environment:
+      CFDI_BUCKET: !Ref CfdiBucket
+    events:
+      - schedule:
+          name: valheis-timbrado-${sls:stage}-seguimiento
+          rate: rate(15 minutes)
 
   # API de timbrado (spec 002): API key + autorizador de tenants. 29 s: el límite de API Gateway;
   # cada llamada a SW tiene 10 s y se reintenta una vez (research R3).
@@ -150,6 +211,17 @@ functions:
           path: /v1/cfdi/{uuid}
           private: true
           authorizer: *tenantAuthorizer
+      # Spec 009: cancelación y estatus ante el SAT
+      - http:
+          method: post
+          path: /v1/cfdi/{uuid}/cancelacion
+          private: true
+          authorizer: *tenantAuthorizer
+      - http:
+          method: get
+          path: /v1/cfdi/{uuid}/estatus-sat
+          private: true
+          authorizer: *tenantAuthorizer
       - http:
           method: get
           path: /v1/bitacora
@@ -160,6 +232,23 @@ functions:
           path: /v1/uso
           private: true
           authorizer: *tenantAuthorizer
+
+  # Carga de catálogos del SAT (spec 005, D-024). Python: xlrd lee los .xls (BIFF) del SAT (D-001).
+  # Sin eventos: la invoca un administrador (docs/runbooks/catalogos.md). PYTHONPATH incluye src/
+  # porque el paquete vive en src/valheis_timbrado.
+  catalogos:
+    handler: src/valheis_timbrado/catalogos/handler.handler
+    runtime: python3.13
+    role: CatalogosRole
+    timeout: 900
+    memorySize: 2048
+    package:
+      patterns:
+        - "src/valheis_timbrado/**"
+        - "!**/__pycache__/**"
+    environment:
+      PYTHONPATH: /var/runtime:/var/task/src:/var/task
+      CATALOGOS_BUCKET: !Ref CfdiBucket
 
 resources:
   Resources:
@@ -248,6 +337,48 @@ resources:
                 - Effect: Allow
                   Action: ssm:GetParameter
                   Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                # Altas, bajas y reinicio de MFA de los usuarios de la consola (runbook consola.md)
+                - Effect: Allow
+                  Action:
+                    - cognito-idp:AdminCreateUser
+                    - cognito-idp:AdminDisableUser
+                    - cognito-idp:AdminEnableUser
+                    - cognito-idp:AdminDeleteUser
+                    - cognito-idp:AdminGetUser
+                    - cognito-idp:AdminResetUserPassword
+                    - cognito-idp:AdminSetUserMFAPreference
+                    - cognito-idp:AdminUserGlobalSignOut
+                    - cognito-idp:ListUsers
+                  Resource: !GetAtt ConsoleUserPool.Arn
+
+    # Consola web (D-026): solo invoca la API de administración. Lo asume el identity pool para un
+    # usuario de Cognito ya autenticado con contraseña y TOTP.
+    ConsoleRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-console
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        MaxSessionDuration: 3600
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Federated: cognito-identity.amazonaws.com
+              Action: sts:AssumeRoleWithWebIdentity
+              Condition:
+                StringEquals:
+                  cognito-identity.amazonaws.com:aud: !Ref ConsoleIdentityPool
+                ForAnyValue:StringLike:
+                  cognito-identity.amazonaws.com:amr: authenticated
+        Policies:
+          - PolicyName: console
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: execute-api:Invoke
+                  Resource: arn:aws:execute-api:${aws:region}:${aws:accountId}:*/${sls:stage}/*/v1/admin/*
 
     # Lambda de administración: base, pepper (emisión de tokens), cuenta de SW, API keys del stage y
     # lectura del output UsagePlanId del stack (D-010). El usage plan va con comodín: referenciarlo
@@ -273,7 +404,9 @@ resources:
                   Action:
                     - logs:CreateLogStream
                     - logs:PutLogEvents
-                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-admin:*
+                  Resource:
+                    - arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-admin:*
+                    - arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-vigia:*
                 - Effect: Allow
                   Action: ssm:GetParameter
                   Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
@@ -320,7 +453,10 @@ resources:
                   Action:
                     - logs:CreateLogStream
                     - logs:PutLogEvents
-                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-cfdi:*
+                  Resource:
+                    - arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-cfdi:*
+                    # Spec 009: la función seguimiento comparte el rol
+                    - arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-seguimiento:*
                 - Effect: Allow
                   Action: ssm:GetParameter
                   Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
@@ -333,6 +469,39 @@ resources:
                     - s3:PutObject
                   Resource: arn:aws:s3:::valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}/cfdi/*
 
+    # Catálogos: base (usuario de Atlas -catalogos), y solo catalogos/ del bucket (lee lo que subió
+    # un administrador y guarda la copia de cada archivo cargado). Todo cabe en la boundary actual.
+    CatalogosRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-catalogos
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: catalogos
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-catalogos:*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                - Effect: Allow
+                  Action:
+                    - s3:GetObject
+                    - s3:PutObject
+                  Resource: arn:aws:s3:::valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}/catalogos/*
+
     # Falla del autorizador (base o pepper no disponibles) → 503 sin detalles; no se cachea.
     AuthorizerFailureResponse:
       Type: AWS::ApiGateway::GatewayResponse
@@ -342,6 +511,208 @@ resources:
         StatusCode: "503"
         ResponseTemplates:
           application/json: '{"message":"Servicio no disponible, intenta de nuevo"}'
+
+    # Errores de API Gateway (firma inválida, política de recurso, ruta inexistente) con el origen de
+    # la consola: sin él, el navegador oculta el error detrás de uno de CORS.
+    Default4xxResponse:
+      Type: AWS::ApiGateway::GatewayResponse
+      Properties:
+        RestApiId: !Ref ApiGatewayRestApi
+        ResponseType: DEFAULT_4XX
+        ResponseParameters:
+          gatewayresponse.header.Access-Control-Allow-Origin: !Sub "'https://${WebDistribution.DomainName}'"
+          gatewayresponse.header.Vary: "'Origin'"
+    Default5xxResponse:
+      Type: AWS::ApiGateway::GatewayResponse
+      Properties:
+        RestApiId: !Ref ApiGatewayRestApi
+        ResponseType: DEFAULT_5XX
+        ResponseParameters:
+          gatewayresponse.header.Access-Control-Allow-Origin: !Sub "'https://${WebDistribution.DomainName}'"
+          gatewayresponse.header.Vary: "'Origin'"
+
+    # --- Consola web (spec 006, D-026) ---
+    # Usuarios: solo los crea un operador; contraseña de 14+ y TOTP obligatorio. Retain: borrar el
+    # stack no debe llevarse a los usuarios.
+    ConsoleUserPool:
+      Type: AWS::Cognito::UserPool
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        UserPoolName: valheis-timbrado-${sls:stage}-console
+        UserPoolTier: LITE
+        DeletionProtection: ACTIVE
+        UsernameAttributes: [email]
+        AutoVerifiedAttributes: [email]
+        AdminCreateUserConfig:
+          AllowAdminCreateUserOnly: true
+        MfaConfiguration: "ON"
+        EnabledMfas: [SOFTWARE_TOKEN_MFA]
+        AccountRecoverySetting:
+          RecoveryMechanisms:
+            - Name: verified_email
+              Priority: 1
+        Policies:
+          PasswordPolicy:
+            MinimumLength: 14
+            RequireLowercase: true
+            RequireUppercase: true
+            RequireNumbers: true
+            RequireSymbols: true
+            TemporaryPasswordValidityDays: 3
+    # Cliente público (SPA): SRP, sin secreto, sin hosted UI. Sesiones cortas.
+    ConsoleUserPoolClient:
+      Type: AWS::Cognito::UserPoolClient
+      Properties:
+        ClientName: console
+        UserPoolId: !Ref ConsoleUserPool
+        GenerateSecret: false
+        ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+        PreventUserExistenceErrors: ENABLED
+        EnableTokenRevocation: true
+        SupportedIdentityProviders: [COGNITO]
+        AuthSessionValidity: 5
+        AccessTokenValidity: 60
+        IdTokenValidity: 60
+        RefreshTokenValidity: 8
+        TokenValidityUnits:
+          AccessToken: minutes
+          IdToken: minutes
+          RefreshToken: hours
+    # Cambia el token del user pool por credenciales temporales del rol de la consola
+    ConsoleIdentityPool:
+      Type: AWS::Cognito::IdentityPool
+      Properties:
+        IdentityPoolName: valheis_timbrado_${sls:stage}_console
+        AllowUnauthenticatedIdentities: false
+        AllowClassicFlow: false
+        CognitoIdentityProviders:
+          - ClientId: !Ref ConsoleUserPoolClient
+            ProviderName: !GetAtt ConsoleUserPool.ProviderName
+            ServerSideTokenCheck: true
+    ConsoleIdentityPoolRoles:
+      Type: AWS::Cognito::IdentityPoolRoleAttachment
+      Properties:
+        IdentityPoolId: !Ref ConsoleIdentityPool
+        Roles:
+          authenticated: !GetAtt ConsoleRole.Arn
+
+    # Sitio estático: bucket privado detrás de CloudFront (OAC)
+    WebBucket:
+      Type: AWS::S3::Bucket
+      Properties:
+        BucketName: valheis-timbrado-${sls:stage}-web-${aws:accountId}
+        BucketEncryption:
+          ServerSideEncryptionConfiguration:
+            - ServerSideEncryptionByDefault:
+                SSEAlgorithm: AES256
+        OwnershipControls:
+          Rules:
+            - ObjectOwnership: BucketOwnerEnforced
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+    WebBucketPolicy:
+      Type: AWS::S3::BucketPolicy
+      Properties:
+        Bucket: !Ref WebBucket
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Sid: CloudFrontOnly
+              Effect: Allow
+              Principal:
+                Service: cloudfront.amazonaws.com
+              Action: s3:GetObject
+              Resource: !Sub "${WebBucket.Arn}/*"
+              Condition:
+                StringEquals:
+                  AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}"
+            - Sid: DenyInsecureTransport
+              Effect: Deny
+              Principal: "*"
+              Action: s3:*
+              Resource:
+                - !GetAtt WebBucket.Arn
+                - !Sub "${WebBucket.Arn}/*"
+              Condition:
+                Bool:
+                  aws:SecureTransport: "false"
+    WebOriginAccessControl:
+      Type: AWS::CloudFront::OriginAccessControl
+      Properties:
+        OriginAccessControlConfig:
+          Name: valheis-timbrado-${sls:stage}-web
+          OriginAccessControlOriginType: s3
+          SigningBehavior: always
+          SigningProtocol: sigv4
+    # La CSP solo permite hablar con la API del stage y con Cognito de la región
+    WebHeadersPolicy:
+      Type: AWS::CloudFront::ResponseHeadersPolicy
+      Properties:
+        ResponseHeadersPolicyConfig:
+          Name: valheis-timbrado-${sls:stage}-web
+          SecurityHeadersConfig:
+            ContentSecurityPolicy:
+              Override: true
+              ContentSecurityPolicy: !Sub >-
+                default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+                img-src 'self' data:; font-src 'self';
+                connect-src 'self' https://${ApiGatewayRestApi}.execute-api.${AWS::Region}.amazonaws.com
+                https://cognito-idp.${AWS::Region}.amazonaws.com https://cognito-identity.${AWS::Region}.amazonaws.com;
+                frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
+            StrictTransportSecurity:
+              Override: true
+              AccessControlMaxAgeSec: 63072000
+              IncludeSubdomains: true
+            ContentTypeOptions:
+              Override: true
+            FrameOptions:
+              Override: true
+              FrameOption: DENY
+            ReferrerPolicy:
+              Override: true
+              ReferrerPolicy: no-referrer
+          CustomHeadersConfig:
+            Items:
+              - Header: Permissions-Policy
+                Value: camera=(), microphone=(), geolocation=(), payment=()
+                Override: true
+    WebDistribution:
+      Type: AWS::CloudFront::Distribution
+      Properties:
+        DistributionConfig:
+          Enabled: true
+          Comment: valheis-timbrado ${sls:stage} - consola
+          DefaultRootObject: index.html
+          HttpVersion: http2and3
+          PriceClass: PriceClass_100
+          Origins:
+            - Id: web
+              DomainName: !GetAtt WebBucket.RegionalDomainName
+              OriginAccessControlId: !GetAtt WebOriginAccessControl.Id
+              S3OriginConfig:
+                OriginAccessIdentity: ""
+          DefaultCacheBehavior:
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            # Administrada: CachingOptimized
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            ResponseHeadersPolicyId: !Ref WebHeadersPolicy
+          # SPA: las rutas de Angular no existen en el bucket (S3 responde 403 sin ListBucket)
+          CustomErrorResponses:
+            - ErrorCode: 403
+              ResponseCode: 200
+              ResponsePagePath: /index.html
+              ErrorCachingMinTTL: 0
+            - ErrorCode: 404
+              ResponseCode: 200
+              ResponsePagePath: /index.html
+              ErrorCachingMinTTL: 0
 
     # --- Comprobantes: XML y PDF con retención de 5 años (CFF art. 30) ---
     CfdiBucket:
@@ -533,13 +904,31 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
 
+    # Una carga de catálogos con algún catálogo en error termina en error de la Lambda (D-024)
+    CatalogosErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-catalogos-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-catalogos
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
     # Bitácora o estado de una solicitud que no se pudieron escribir (FR-034, D-022)
     CfdiIncidentsFilter:
       Type: AWS::Logs::MetricFilter
       DependsOn: CfdiLogGroup
       Properties:
         LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-cfdi
-        FilterPattern: '{ ($.event = "bitacora_write_failed") || ($.event = "state_write_failed") }'
+        FilterPattern: '{ ($.event = "bitacora_write_failed") || ($.event = "state_write_failed") || ($.event = "acuse_write_failed") }'
         MetricTransformations:
           - MetricNamespace: valheis-timbrado/${sls:stage}
             MetricName: CfdiIncidents
@@ -560,14 +949,14 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
 
-    # Timbrados que SW no confirmó: unos cuantos son normales (el cliente reintenta); muchos en
-    # 5 minutos indican una falla de SW.
+    # Timbrados (y, spec 009, cancelaciones) que SW no confirmó: unos cuantos son normales (se
+    # reintentan); muchos en 5 minutos indican una falla de SW.
     CfdiPendingFilter:
       Type: AWS::Logs::MetricFilter
       DependsOn: CfdiLogGroup
       Properties:
         LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-cfdi
-        FilterPattern: '{ $.event = "pac_pending" }'
+        FilterPattern: '{ ($.event = "pac_pending") || ($.event = "cancel_pending") }'
         MetricTransformations:
           - MetricNamespace: valheis-timbrado/${sls:stage}
             MetricName: CfdiPending
@@ -587,6 +976,177 @@ resources:
         ComparisonOperator: GreaterThanOrEqualToThreshold
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
+
+    # --- Spec 007: control de operación (métricas EMF ValheisTimbrado) ---
+    FallosPlataformaAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-fallos-plataforma
+        AlarmDescription: Fallas de nuestra infraestructura al timbrar (base, catálogos, almacenamiento). Ver Operación en la consola, responsable = plataforma.
+        Namespace: ValheisTimbrado
+        MetricName: Fallos
+        Dimensions:
+          - { Name: Stage, Value: "${sls:stage}" }
+          - { Name: Responsable, Value: plataforma }
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 3
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+        OKActions: [!Ref AlarmsTopic]
+
+    FallosPacAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-fallos-pac
+        AlarmDescription: El PAC no responde o no confirma timbrados. Revisar el estatus de SW; los pendientes se resuelven al reintentar con la misma llave.
+        Namespace: ValheisTimbrado
+        MetricName: Fallos
+        Dimensions:
+          - { Name: Stage, Value: "${sls:stage}" }
+          - { Name: Responsable, Value: pac }
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 5
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+        OKActions: [!Ref AlarmsTopic]
+
+    LatenciaPacAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-latencia-pac
+        AlarmDescription: El p95 de la latencia del PAC supera 8 s durante 15 min (API Gateway corta a los 29 s).
+        Namespace: ValheisTimbrado
+        MetricName: LatenciaPAC
+        Dimensions:
+          - { Name: Stage, Value: "${sls:stage}" }
+        ExtendedStatistic: p95
+        Period: 300
+        EvaluationPeriods: 3
+        Threshold: 8000
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+        OKActions: [!Ref AlarmsTopic]
+
+    SaldoBajoAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-saldo-bajo
+        AlarmDescription: Quedan menos de ${param:saldoMinimo} timbres en la cuenta de SW. Recargar antes de que los clientes reciban rechazos.
+        Namespace: ValheisTimbrado
+        MetricName: TimbresDisponibles
+        Dimensions:
+          - { Name: Stage, Value: "${sls:stage}" }
+        Statistic: Minimum
+        Period: 3600
+        EvaluationPeriods: 1
+        Threshold: ${param:saldoMinimo}
+        ComparisonOperator: LessThanThreshold
+        TreatMissingData: missing
+        AlarmActions: [!Ref AlarmsTopic]
+        OKActions: [!Ref AlarmsTopic]
+
+    # --- Spec 009: cancelaciones ---
+    # El seguimiento falla si la base no responde: 3 ejecuciones seguidas (45 min) es una alarma.
+    SeguimientoErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-seguimiento-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-seguimiento
+        Statistic: Sum
+        Period: 900
+        EvaluationPeriods: 3
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    # Cancelaciones que el SAT no confirma después de 7 días, y estados o acuses que no se pudieron
+    # escribir: requieren revisión manual (docs/runbooks/timbrado.md).
+    SeguimientoIncidentsFilter:
+      Type: AWS::Logs::MetricFilter
+      DependsOn: SeguimientoLogGroup
+      Properties:
+        LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-seguimiento
+        FilterPattern: '{ ($.event = "cancelacion_sin_confirmar") || ($.event = "state_write_failed") || ($.event = "acuse_write_failed") || ($.event = "bitacora_write_failed") }'
+        MetricTransformations:
+          - MetricNamespace: valheis-timbrado/${sls:stage}
+            MetricName: CancelacionIncidents
+            MetricValue: "1"
+            DefaultValue: 0
+
+    CancelacionIncidentsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-cancelacion-incidents
+        Namespace: valheis-timbrado/${sls:stage}
+        MetricName: CancelacionIncidents
+        Statistic: Sum
+        Period: 900
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    # El vigía falla si el PAC o la base no responden: 3 horas seguidas sin lectura es una alarma.
+    VigiaErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-vigia-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-vigia
+        Statistic: Sum
+        Period: 3600
+        EvaluationPeriods: 3
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    OperacionDashboard:
+      Type: AWS::CloudWatch::Dashboard
+      Properties:
+        DashboardName: valheis-timbrado-${sls:stage}-operacion
+        DashboardBody: !Sub |
+          {
+            "widgets": [
+              {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {
+                "title": "Solicitudes, timbrados y fallos", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+                "metrics": [["ValheisTimbrado", "Solicitudes", "Stage", "${sls:stage}"], [".", "Timbrados", ".", "."], [".", "Fallos", ".", "."]]}},
+              {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {
+                "title": "Fallos por responsable", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+                "metrics": [["ValheisTimbrado", "Fallos", "Stage", "${sls:stage}", "Responsable", "cliente"], ["...", "configuracion"], ["...", "pac"], ["...", "plataforma"]]}},
+              {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {
+                "title": "Latencia del PAC (ms)", "region": "${AWS::Region}", "period": 300,
+                "metrics": [["ValheisTimbrado", "LatenciaPAC", "Stage", "${sls:stage}", {"stat": "p50"}], ["...", {"stat": "p95"}]]}},
+              {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {
+                "title": "Timbres disponibles en SW", "region": "${AWS::Region}", "stat": "Minimum", "period": 3600,
+                "metrics": [["ValheisTimbrado", "TimbresDisponibles", "Stage", "${sls:stage}"]],
+                "annotations": {"horizontal": [{"label": "umbral", "value": ${param:saldoMinimo}}]}}},
+              {"type": "alarm", "x": 0, "y": 12, "width": 24, "height": 3, "properties": {
+                "title": "Alarmas", "alarms": [
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-fallos-plataforma",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-fallos-pac",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-latencia-pac",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-saldo-bajo",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-cfdi-errors",
+                  "arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:valheis-timbrado-${sls:stage}-api-5xx"]}}
+            ]
+          }
 
     Api5xxAlarm:
       Type: AWS::CloudWatch::Alarm
@@ -642,6 +1202,9 @@ resources:
               Stat: Sum
 
   Outputs:
+    OperacionDashboardUrl:
+      Description: Tablero de CloudWatch del control de operación (spec 007)
+      Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/valheis-timbrado-${sls:stage}-operacion"
     UsagePlanId:
       Value: !Ref ApiGatewayUsagePlan
     LambdaRoleArn:
@@ -654,5 +1217,21 @@ resources:
       Value: !GetAtt AdminRole.Arn
     CfdiRoleArn:
       Value: !GetAtt CfdiRole.Arn
+    CatalogosRoleArn:
+      Value: !GetAtt CatalogosRole.Arn
     CfdiBucketName:
       Value: !Ref CfdiBucket
+    ConsoleRoleArn:
+      Value: !GetAtt ConsoleRole.Arn
+    ConsoleUrl:
+      Value: !Sub "https://${WebDistribution.DomainName}"
+    ConsoleBucketName:
+      Value: !Ref WebBucket
+    ConsoleDistributionId:
+      Value: !Ref WebDistribution
+    ConsoleUserPoolId:
+      Value: !Ref ConsoleUserPool
+    ConsoleUserPoolClientId:
+      Value: !Ref ConsoleUserPoolClient
+    ConsoleIdentityPoolId:
+      Value: !Ref ConsoleIdentityPool

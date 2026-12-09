@@ -80,7 +80,8 @@ func (h Handler) Handle(ctx context.Context, req events.APIGatewayCustomAuthoriz
 	}
 	log.Info("autorización", "decision", "allow", "tenant_id", tenant.ID, "last4", last4)
 	return policy(tenant.ID, "Allow", res, map[string]any{
-		"tenantId": tenant.ID,
-		"emisores": strings.Join(tenant.Emisores, ","),
+		"tenantId":   tenant.ID,
+		"emisores":   strings.Join(tenant.Emisores, ","),
+		"tokenLast4": last4, // spec 007: qué token hizo la solicitud
 	}), nil
 }

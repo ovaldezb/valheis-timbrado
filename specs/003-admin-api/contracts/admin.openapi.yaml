@@ -3,8 +3,9 @@ info:
   title: valheis-timbrado — Administración
   version: 1.0.0
   description: >
-    API de administración de la plataforma (spec 003). Solo la invoca el rol de operador del
-    ambiente, con firma SigV4 (servicio execute-api). Los campos desconocidos se rechazan.
+    API de administración de la plataforma (spec 003). Solo la invocan el rol de operador del
+    ambiente y el rol de la consola web (spec 006, D-026), con firma SigV4 (servicio execute-api).
+    Los campos desconocidos se rechazan.
     Los ejemplos usan RFC de prueba del SAT; nunca datos de clientes (Principio IX).
 servers:
   - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/pruebas
@@ -368,13 +369,150 @@ paths:
                   ilimitado: { type: boolean }
                   consultado_at: { type: string, format: date-time }
         default: { $ref: "#/components/responses/Error" }
+  # --- Spec 007: control de operación y facturación ---
+  /v1/admin/operacion/resumen:
+    get:
+      operationId: getResumenOperacion
+      description: >-
+        Totales del periodo [from, to) (máximo 92 días) de todos los tenants. Solicitudes, fallos,
+        responsables, latencia, errores y tenants son solo de timbrado; las cancelaciones (spec 009)
+        van en cancelaciones.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: Tablero de operación
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResumenOperacion" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/operacion/eventos:
+    get:
+      operationId: buscarEventos
+      description: Bitácora de timbrado de todos los tenants, del más reciente al más antiguo.
+      parameters:
+        - { name: tenant, in: query, schema: { type: string } }
+        - { name: emisor, in: query, schema: { type: string } }
+        - { name: evento, in: query, schema: { type: string } }
+        - { name: responsable, in: query, schema: { type: string, enum: [cliente, configuracion, pac, plataforma] } }
+        - { name: codigo, in: query, schema: { type: string } }
+        - { name: uuid, in: query, schema: { type: string } }
+        - { name: correlation_id, in: query, schema: { type: string } }
+        - { name: llave, in: query, schema: { type: string }, description: "Idempotency-Key del cliente (spec 008)" }
+        - { name: referencia, in: query, schema: { type: string }, description: "X-Referencia del cliente: ticket o pedido (spec 008)" }
+        - { name: operacion, in: query, schema: { type: string, enum: [timbrado, cancelacion] }, description: "Spec 009; sin él, todas" }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Eventos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Evento" } }
+                  next_cursor: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/tenants/{id}/tarifas:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    get:
+      operationId: listTarifas
+      responses:
+        "200":
+          description: Tarifas, de la más reciente a la más antigua
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Tarifa" } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putTarifa
+      description: >-
+        Fija o reemplaza la tarifa del tenant a partir de un mes abierto (409 periodo_cerrado si ese
+        mes ya se cerró). Queda en la auditoría como tarifa.set.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [vigente_desde, precio_unitario]
+              properties:
+                vigente_desde: { type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$" }
+                precio_unitario: { type: string, description: "MXN por timbre, > 0, hasta 6 decimales" }
+                iva_tasa: { type: string, description: "0 a 1, por omisión 0.160000" }
+      responses:
+        "200":
+          description: Tarifa guardada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tarifa" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/facturacion/{periodo}:
+    parameters: [{ $ref: "#/components/parameters/Periodo" }]
+    get:
+      operationId: getFacturacion
+      description: >-
+        Estado de cuenta del mes (hora de la Ciudad de México). Si está cerrado, devuelve lo guardado
+        con `cierre` y las `diferencias` contra el cálculo de hoy.
+      responses:
+        "200":
+          description: Estado de cuenta
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EstadoCuenta" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/facturacion/{periodo}/tenants/{id}/detalle:
+    parameters: [{ $ref: "#/components/parameters/Periodo" }, { $ref: "#/components/parameters/TenantId" }]
+    get:
+      operationId: getDetalleFacturable
+      description: >-
+        Un renglón por timbre facturable (UTF-8 con BOM, máximo 25 000 renglones). Columnas -
+        fecha_timbrado, uuid, rfc_emisor, tipo, serie, folio, rfc_receptor, total, moneda, token,
+        correlation_id, idempotency_key, referencia.
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/facturacion/{periodo}/cierre:
+    parameters: [{ $ref: "#/components/parameters/Periodo" }]
+    post:
+      operationId: cerrarPeriodo
+      description: Cierra un mes vencido una sola vez (409 periodo_cerrado; 422 periodo_abierto).
+      responses:
+        "201":
+          description: Cierre con el estado de cuenta y su SHA-256
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [periodo, estado, sha256, actor, cerrado_at]
+                properties:
+                  periodo: { type: string }
+                  estado: { $ref: "#/components/schemas/EstadoCuenta" }
+                  sha256: { type: string }
+                  actor: { type: string }
+                  cerrado_at: { type: string, format: date-time }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     SigV4:
       type: apiKey
       in: header
       name: Authorization
-      description: Firma AWS SigV4 (servicio execute-api) del rol valheis-timbrado-<stage>-operator.
+      description: Firma AWS SigV4 (servicio execute-api) del rol valheis-timbrado-<stage>-operator o -console.
   parameters:
     Rfc:
       in: path
@@ -394,6 +532,11 @@ components:
       in: query
       name: cursor
       schema: { type: string }
+    Periodo:
+      name: periodo
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$" }
   responses:
     Error:
       description: Error con tipo y campos
@@ -548,6 +691,152 @@ components:
         before: { type: object, nullable: true }
         after: { type: object, nullable: true }
         correlation_id: { type: string }
+    Evento:
+      type: object
+      description: Registro de la bitácora de timbrado (spec 002, ampliado en la spec 007).
+      properties:
+        tenant_id: { type: string }
+        evento: { type: string }
+        estatus: { type: string, enum: [exito, error, pendiente] }
+        solicitada_at: { type: string, format: date-time }
+        timbrada_at: { type: string, format: date-time }
+        rfc_emisor: { type: string }
+        rfc_receptor: { type: string }
+        tipo: { type: string }
+        serie: { type: string }
+        folio: { type: integer }
+        uuid: { type: string }
+        total: { type: string }
+        moneda: { type: string }
+        correlation_id: { type: string }
+        llave: { type: string, description: Idempotency-Key del cliente }
+        referencia: { type: string, description: "X-Referencia del cliente (spec 008)" }
+        latencia_pac_ms: { type: integer }
+        duracion_ms: { type: integer }
+        token_last4: { type: string }
+        origen:
+          type: object
+          properties:
+            ip: { type: string }
+            user_agent: { type: string }
+        responsable: { type: string, enum: [cliente, configuracion, pac, plataforma] }
+        error:
+          type: object
+          properties:
+            origen: { type: string }
+            tipo: { type: string }
+            codigo: { type: string }
+            mensaje: { type: string }
+            detalle: { type: string }
+            campos: { type: array, items: { type: object } }
+    ResumenOperacion:
+      type: object
+      properties:
+        desde: { type: string, format: date-time }
+        hasta: { type: string, format: date-time }
+        solicitudes: { type: integer }
+        timbrados: { type: integer }
+        fallos: { type: integer }
+        por_responsable: { type: object, additionalProperties: { type: integer } }
+        latencia_pac:
+          type: object
+          properties:
+            p50_ms: { type: integer }
+            p95_ms: { type: integer }
+        errores:
+          type: array
+          items:
+            type: object
+            properties:
+              codigo: { type: string }
+              responsable: { type: string }
+              mensaje: { type: string }
+              cantidad: { type: integer }
+              ultimo_at: { type: string, format: date-time }
+        por_tenant:
+          type: array
+          items:
+            type: object
+            properties:
+              tenant_id: { type: string }
+              solicitudes: { type: integer }
+              timbrados: { type: integer }
+              fallos: { type: integer }
+        cancelaciones:
+          type: object
+          description: Spec 009. Eventos de cancelación del periodo.
+          properties:
+            solicitadas: { type: integer }
+            canceladas: { type: integer }
+            rechazadas: { type: integer }
+            pendientes: { type: integer }
+    Tarifa:
+      type: object
+      properties:
+        tenant_id: { type: string }
+        vigente_desde: { type: string }
+        precio_unitario: { type: string }
+        iva_tasa: { type: string }
+        actor: { type: string }
+        created_at: { type: string, format: date-time }
+    EstadoCuenta:
+      type: object
+      properties:
+        periodo: { type: string }
+        desde: { type: string, format: date-time }
+        hasta: { type: string, format: date-time }
+        moneda: { type: string, enum: [MXN] }
+        tenants:
+          type: array
+          items:
+            type: object
+            properties:
+              tenant_id: { type: string }
+              nombre: { type: string }
+              timbres: { type: integer }
+              tarifa:
+                type: object
+                nullable: true
+                properties:
+                  vigente_desde: { type: string }
+                  precio_unitario: { type: string }
+                  iva_tasa: { type: string }
+              subtotal: { type: string }
+              iva: { type: string }
+              total: { type: string }
+              avisos: { type: array, items: { type: string, enum: [sin_tarifa] } }
+              desglose:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    emisor: { type: string }
+                    tipo: { type: string }
+                    cantidad: { type: integer }
+        totales:
+          type: object
+          properties:
+            timbres: { type: integer }
+            subtotal: { type: string }
+            iva: { type: string }
+            total: { type: string }
+        conciliacion:
+          type: object
+          properties:
+            facturables: { type: integer }
+            consumidos_pac: { type: integer, nullable: true }
+            diferencia: { type: integer, nullable: true }
+            lecturas: { type: string }
+            nota: { type: string }
+        cierre:
+          type: object
+          nullable: true
+          properties:
+            cerrado_at: { type: string, format: date-time }
+            actor: { type: string }
+            sha256: { type: string }
+        diferencias: { type: array, items: { type: string } }
+        calculado_at: { type: string, format: date-time }
     Error:
       type: object
       required: [error]

@@ -42,9 +42,18 @@ type Service struct {
 	PAC          Stamper
 	Impresor     Impresor
 	Archivos     Archivos
-	Ambiente     string
-	Now          func() time.Time
-	Log          *slog.Logger
+	// Spec 009: cancelación y estatus ante el SAT.
+	Cancelaciones CancelacionRepo
+	Cancelador    Cancelador
+	Metricas      Metricas // opcional: métricas por evento (spec 007)
+	Ambiente      string
+	Now           func() time.Time
+	Log           *slog.Logger
+}
+
+// Metricas publica una métrica por evento registrado (EMF en producción).
+type Metricas interface {
+	Evento(ev Evento)
 }
 
 // Entrada es una solicitud de timbrado ya autenticada.
@@ -54,8 +63,11 @@ type Entrada struct {
 	RFC           string
 	Tipo          emisor.TipoDoc
 	Llave         string
+	Referencia    string // X-Referencia: ticket o pedido del cliente; opcional (spec 008)
 	Body          []byte
 	CorrelationID string
+	TokenLast4    string  // del autorizador; nunca el token
+	Origen        *Origen // IP y cliente HTTP de la solicitud
 }
 
 // Resultado es la respuesta de timbrado y de consulta.
@@ -70,10 +82,13 @@ type Resultado struct {
 	Total         string     `json:"total,omitempty"`
 	Moneda        string     `json:"moneda,omitempty"`
 	Llave         string     `json:"idempotency_key,omitempty"`
+	Referencia    string     `json:"referencia,omitempty"`
 	XMLURL        string     `json:"xml_url,omitempty"`
 	PDFURL        *string    `json:"pdf_url"`
 	Historial     []Paso     `json:"historial,omitempty"`
 	Error         *ErrorInfo `json:"error,omitempty"`
+	// Cancelacion es la última solicitud de cancelación del CFDI (spec 009).
+	Cancelacion *ResumenCancelacion `json:"cancelacion,omitempty"`
 	// Reintento indica que se devolvió un resultado guardado (HTTP 200 en vez de 201).
 	Reintento bool `json:"-"`
 }
@@ -112,11 +127,28 @@ func info(origen string, err error) *ErrorInfo {
 	return &ErrorInfo{Origen: origen, Tipo: e.Type, Codigo: e.Code, Mensaje: e.Message, Detalle: e.Detail, Campos: e.Fields}
 }
 
-// Timbrar valida, asigna folio y timbra el comprobante, respetando la idempotencia.
+// Timbrar valida, asigna folio y timbra el comprobante, respetando la idempotencia. Todo
+// resultado queda en la bitácora (spec 007, FR-001): los caminos de validación y del PAC
+// registran el suyo; las fallas de la plataforma y las solicitudes en curso se registran aquí.
 func (s *Service) Timbrar(ctx context.Context, in Entrada) (Resultado, error) {
-	now := s.now()
-	ev := Evento{TenantID: in.TenantID, Ambiente: s.Ambiente, SolicitadaAt: now, RFCEmisor: in.RFC,
-		Tipo: string(in.Tipo), Llave: in.Llave, CorrelationID: in.CorrelationID}
+	ev := Evento{TenantID: in.TenantID, Ambiente: s.Ambiente, SolicitadaAt: s.now(), RFCEmisor: in.RFC,
+		Tipo: string(in.Tipo), Llave: in.Llave, Referencia: in.Referencia, CorrelationID: in.CorrelationID,
+		TokenLast4: in.TokenLast4, Origen: in.Origen}
+	r, err := s.timbrar(ctx, in, ev)
+	if err != nil {
+		e := apperr.As(err)
+		switch {
+		case e.Code == "in_progress":
+			s.registrarError(ctx, ev, EvEnProceso, "validacion", err)
+		case e.Type == apperr.Unavailable || e.Type == apperr.Internal:
+			s.registrarError(ctx, ev, EvFallaPlataforma, "plataforma", err)
+		}
+	}
+	return r, err
+}
+
+func (s *Service) timbrar(ctx context.Context, in Entrada, ev Evento) (Resultado, error) {
+	now := ev.SolicitadaAt
 
 	if !slices.Contains(in.Emisores, in.RFC) {
 		err := apperr.New(apperr.Authorization, "emisor_not_authorized", "El emisor no está autorizado para este token")
@@ -125,6 +157,11 @@ func (s *Service) Timbrar(ctx context.Context, in Entrada) (Resultado, error) {
 	}
 	if !reLlave.MatchString(in.Llave) {
 		err := apperr.Invalid("Idempotency-Key", "obligatoria: 1 a 64 caracteres [A-Za-z0-9_.:-]", "")
+		s.registrarError(ctx, ev, EvSolicitudIncompleta, "validacion", err)
+		return Resultado{}, err
+	}
+	if in.Referencia != "" && !reReferencia.MatchString(in.Referencia) {
+		err := apperr.Invalid(HeaderReferencia, "opcional: 1 a 64 caracteres [A-Za-z0-9_.:/#-]", "")
 		s.registrarError(ctx, ev, EvSolicitudIncompleta, "validacion", err)
 		return Resultado{}, err
 	}
@@ -157,10 +194,14 @@ func (s *Service) Timbrar(ctx context.Context, in Entrada) (Resultado, error) {
 	}
 	sol = Solicitud{
 		ID: id, TenantID: in.TenantID, RFC: in.RFC, Llave: in.Llave, Tipo: in.Tipo, Huella: h,
+		Referencia: in.Referencia, RefUnica: RefUnica(in.TenantID, in.RFC, in.Tipo, in.Referencia),
 		Estado: Procesando, LeaseHasta: now.Add(Lease), Serie: serie, CreatedAt: now, UpdatedAt: now,
 		Historial: []Paso{{PasoRecibida, now}, {PasoValidada, now}},
 	}
 	if err := s.Solicitudes.Crear(ctx, sol); err != nil {
+		if errors.Is(err, ErrReferenciaExiste) {
+			return Resultado{}, s.referenciaDuplicada(ctx, sol.RefUnica, in, ev)
+		}
 		if !errors.Is(err, ErrExists) {
 			return Resultado{}, unavailable(err)
 		}
@@ -172,6 +213,30 @@ func (s *Service) Timbrar(ctx context.Context, in Entrada) (Resultado, error) {
 		return s.existente(ctx, prev, h, c, in, ev)
 	}
 	return s.procesar(ctx, sol, c, ev)
+}
+
+// referenciaDuplicada rechaza un documento cuya referencia ya tiene otra solicitud activa
+// (timbrada, pendiente o en proceso) con otra llave: es el caso de un ticket que el cliente
+// reenvía con una llave nueva. Nada se timbra ni se consume folio (spec 008).
+func (s *Service) referenciaDuplicada(ctx context.Context, refUnica string, in Entrada, ev Evento) error {
+	prev, err := s.Solicitudes.PorReferencia(ctx, refUnica)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return unavailable(err)
+	}
+	msg := "La referencia " + in.Referencia + " ya se usó en otro " + string(in.Tipo) + " de este emisor"
+	detalle := "estado: " + string(prev.Estado) + "; idempotency_key: " + prev.Llave
+	if prev.UUID != "" {
+		msg += " (UUID " + prev.UUID + ")"
+		detalle += "; uuid: " + prev.UUID
+		ev.UUID = prev.UUID
+	}
+	if errors.Is(err, ErrNotFound) {
+		// La otra solicitud se rechazó entre el insert y la lectura: el cliente puede reintentar.
+		detalle = "la solicitud anterior ya no está activa; reintenta"
+	}
+	e := apperr.New(apperr.Conflict, "referencia_duplicada", msg).WithDetail(detalle)
+	s.registrarError(ctx, ev, EvConflicto, "validacion", e)
+	return e
 }
 
 // preparar carga el emisor, completa el comprobante (sin folio) y lo valida. Un rechazo aquí no
@@ -322,6 +387,7 @@ func (s *Service) procesar(ctx context.Context, sol Solicitud, c *cfdi.Comproban
 		e := info("pac", err)
 		sol.Estado, sol.Error, sol.LeaseHasta, sol.UpdatedAt = Rechazada, e, s.now(), s.now()
 		sol.Historial = append(sol.Historial, Paso{PasoRechazada, s.now()})
+		sol.RefUnica = "" // rechazada: la referencia queda libre para el comprobante corregido
 		if gerr := s.Solicitudes.Guardar(ctx, sol); gerr != nil {
 			s.Log.Error("no se guardó el rechazo del PAC", "event", "state_write_failed", "customid", sol.ID, "error", gerr.Error())
 		}
@@ -387,7 +453,8 @@ func (s *Service) finalizar(ctx context.Context, sol Solicitud, c *cfdi.Comproba
 	comp := Comprobante{
 		UUID: t.UUID, TenantID: sol.TenantID, RFC: sol.RFC, Tipo: sol.Tipo, Serie: sol.Serie, Folio: sol.Folio,
 		Fecha: c.Fecha, FechaTimbrado: t.FechaTimbrado, Moneda: c.Moneda, Total: c.Total, MetodoPago: c.MetodoPago,
-		XMLKey: xmlKey, PDFKey: pdfKey, SolicitudID: sol.ID, Llave: sol.Llave, CreatedAt: s.now(),
+		XMLKey: xmlKey, PDFKey: pdfKey, SolicitudID: sol.ID, Llave: sol.Llave, Referencia: sol.Referencia,
+		CreatedAt: s.now(),
 	}
 	if c.Receptor != nil {
 		comp.ReceptorRFC, comp.ReceptorNombre = c.Receptor.Rfc, c.Receptor.Nombre
@@ -430,7 +497,7 @@ func (s *Service) generarPDF(ctx context.Context, rfc string, tipo emisor.TipoDo
 func (s *Service) resultado(ctx context.Context, comp Comprobante, sol Solicitud) Resultado {
 	r := Resultado{Estado: Timbrada, UUID: comp.UUID, Emisor: comp.RFC, Tipo: string(comp.Tipo), Serie: comp.Serie,
 		Folio: comp.Folio, FechaTimbrado: comp.FechaTimbrado, Total: comp.Total, Moneda: comp.Moneda,
-		Llave: comp.Llave, Historial: sol.Historial}
+		Llave: comp.Llave, Referencia: comp.Referencia, Historial: sol.Historial}
 	if u, err := s.Archivos.URL(ctx, comp.XMLKey, URLTTL); err == nil {
 		r.XMLURL = u
 	} else {
@@ -441,12 +508,22 @@ func (s *Service) resultado(ctx context.Context, comp Comprobante, sol Solicitud
 			r.PDFURL = &u
 		}
 	}
+	if comp.Cancelacion != nil {
+		c := *comp.Cancelacion
+		c.AcuseURL = s.acuseURL(ctx, c.AcuseKey)
+		r.Cancelacion = &c
+	}
 	return r
 }
 
 // registrar escribe en la bitácora con 3 intentos; si fallan, el evento queda en el log con
 // event=bitacora_write_failed y la alarma avisa (FR-034, como D-016).
 func (s *Service) registrar(ctx context.Context, ev Evento) {
+	ev.DuracionMs = s.now().Sub(ev.SolicitadaAt).Milliseconds()
+	ev.Responsable = Responsable(ev.Error)
+	if s.Metricas != nil {
+		s.Metricas.Evento(ev)
+	}
 	var err error
 	for range 3 {
 		if err = s.Bitacora.Registrar(ctx, ev); err == nil {

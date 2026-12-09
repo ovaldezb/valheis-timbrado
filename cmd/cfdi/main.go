@@ -1,5 +1,5 @@
 // Lambda de la API de timbrado (/v1/emisores/{rfc}/cfdi/*, /v1/cfdi/*, /v1/bitacora, /v1/uso),
-// spec 002.
+// specs 002 y 009 (cancelación).
 package main
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/ovaldezb/valheis-timbrado/internal/catalog"
 	"github.com/ovaldezb/valheis-timbrado/internal/cfdi/validate"
 	handler "github.com/ovaldezb/valheis-timbrado/internal/handler/cfdi"
+	"github.com/ovaldezb/valheis-timbrado/internal/metricas"
 	"github.com/ovaldezb/valheis-timbrado/internal/mongodb"
 	"github.com/ovaldezb/valheis-timbrado/internal/pac/sw"
 	"github.com/ovaldezb/valheis-timbrado/internal/s3store"
@@ -38,18 +39,21 @@ func main() {
 	db := mongodb.DBFunc(func(ctx context.Context) (*mongo.Database, error) { return a.Mongo.Database(ctx) })
 	pac := sw.New(secrets.NewCached(secretsmanager.NewFromConfig(a.AWS), a.Settings.SWSecretID(), secretTTL, nil), a.Settings.SWTestMode())
 	svc := &stamping.Service{
-		Solicitudes:  mongodb.SolicitudStore{DB: db},
-		Comprobantes: mongodb.ComprobanteStore{DB: db},
-		Folios:       mongodb.FolioCounter{DB: db},
-		Emisores:     mongodb.EmisorStore{DB: db},
-		Bitacora:     mongodb.BitacoraStore{DB: db},
-		Validador:    &validate.Validator{Catalog: catalog.NewCached(mongodb.CatalogStore{DB: db}, catalogTTL, nil), Now: time.Now},
-		PAC:          pac,
-		Impresor:     pac,
-		Archivos:     s3store.New(s3.NewFromConfig(a.AWS), bucket),
-		Ambiente:     a.Settings.Stage,
-		Now:          time.Now,
-		Log:          a.Log,
+		Solicitudes:   mongodb.SolicitudStore{DB: db},
+		Comprobantes:  mongodb.ComprobanteStore{DB: db},
+		Folios:        mongodb.FolioCounter{DB: db},
+		Emisores:      mongodb.EmisorStore{DB: db},
+		Bitacora:      mongodb.BitacoraStore{DB: db},
+		Validador:     &validate.Validator{Catalog: catalog.NewCached(mongodb.CatalogStore{DB: db}, catalogTTL, nil), Now: time.Now},
+		PAC:           pac,
+		Impresor:      pac,
+		Archivos:      s3store.New(s3.NewFromConfig(a.AWS), bucket),
+		Cancelaciones: mongodb.CancelacionStore{DB: db},
+		Cancelador:    pac,
+		Metricas:      &metricas.EMF{W: os.Stdout, Stage: a.Settings.Stage, Now: time.Now},
+		Ambiente:      a.Settings.Stage,
+		Now:           time.Now,
+		Log:           a.Log,
 	}
 	lambda.Start(handler.New(svc, a.Log).Handle)
 }

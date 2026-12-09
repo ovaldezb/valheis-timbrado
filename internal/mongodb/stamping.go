@@ -40,9 +40,25 @@ func (s SolicitudStore) Crear(ctx context.Context, sol stamping.Solicitud) error
 	}
 	_, err = c.InsertOne(ctx, sol)
 	if mongo.IsDuplicateKeyError(err) {
+		if strings.Contains(err.Error(), IndiceReferencia) {
+			return stamping.ErrReferenciaExiste
+		}
 		return stamping.ErrExists
 	}
 	return err
+}
+
+// PorReferencia implementa stamping.SolicitudRepo.
+func (s SolicitudStore) PorReferencia(ctx context.Context, refUnica string) (stamping.Solicitud, error) {
+	var sol stamping.Solicitud
+	if refUnica == "" {
+		return sol, stamping.ErrNotFound
+	}
+	c, err := s.DB.coll(ctx, "solicitudes")
+	if err != nil {
+		return sol, err
+	}
+	return sol, stampingFind(c.FindOne(ctx, bson.D{{Key: "ref_unica", Value: refUnica}}).Decode(&sol))
 }
 
 // Obtener implementa stamping.SolicitudRepo.
@@ -277,10 +293,17 @@ func (s BitacoraStore) Uso(ctx context.Context, tenantID string, desde, hasta ti
 		bson.D{{Key: "$eq", Value: bson.A{"$estatus", stamping.EstatusExito}}},
 	}}}
 	rechazo := bson.D{{Key: "$eq", Value: bson.A{"$estatus", stamping.EstatusError}}}
+	cancelado := bson.D{{Key: "$eq", Value: bson.A{"$evento", stamping.EvCancelado}}}
 	pipeline := mongo.Pipeline{
 		{{Key: "$match", Value: bson.D{
 			{Key: "tenant_id", Value: tenantID},
 			{Key: "solicitada_at", Value: bson.D{{Key: "$gte", Value: desde}, {Key: "$lt", Value: hasta}}},
+			// De las cancelaciones (spec 009) solo cuentan las confirmadas; sus rechazos no son
+			// rechazos de timbrado.
+			{Key: "$or", Value: bson.A{
+				bson.D{{Key: "operacion", Value: bson.D{{Key: "$exists", Value: false}}}},
+				bson.D{{Key: "evento", Value: stamping.EvCancelado}},
+			}},
 		}}},
 		{{Key: "$group", Value: bson.D{
 			{Key: "_id", Value: bson.D{
@@ -291,10 +314,11 @@ func (s BitacoraStore) Uso(ctx context.Context, tenantID string, desde, hasta ti
 			}},
 			{Key: "timbrados", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{exito, 1, 0}}}}}},
 			{Key: "rechazos", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{rechazo, 1, 0}}}}}},
+			{Key: "cancelados", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{cancelado, 1, 0}}}}}},
 		}}},
 		{{Key: "$project", Value: bson.D{
 			{Key: "_id", Value: 0}, {Key: "periodo", Value: "$_id.periodo"}, {Key: "emisor", Value: "$_id.emisor"},
-			{Key: "tipo", Value: "$_id.tipo"}, {Key: "timbrados", Value: 1}, {Key: "rechazos", Value: 1},
+			{Key: "tipo", Value: "$_id.tipo"}, {Key: "timbrados", Value: 1}, {Key: "rechazos", Value: 1}, {Key: "cancelados", Value: 1},
 		}}},
 		{{Key: "$sort", Value: bson.D{{Key: "periodo", Value: 1}, {Key: "emisor", Value: 1}, {Key: "tipo", Value: 1}}}},
 	}
