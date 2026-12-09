@@ -1,11 +1,11 @@
 # Para Omar: qué se hizo, por qué y qué falta
 
-Omar: este documento resume en una sola lectura lo que se construyó del 5 al 8 de diciembre de 2026,
+Omar: este documento resume en una sola lectura lo que se construyó del 5 al 9 de diciembre de 2026,
 las decisiones importantes y su porqué, y lo pendiente, con quién lo tiene que hacer y por qué no se
 hizo todavía.
 
 El detalle de cada decisión, con sus alternativas, está en [`decisiones.md`](decisiones.md) (D-001 a
-D-027). Aquí cada punto lleva su número para que puedas ir al fondo cuando lo necesites. La
+D-029). Aquí cada punto lleva su número para que puedas ir al fondo cuando lo necesites. La
 operación del día a día está en [`runbooks/`](runbooks).
 
 ---
@@ -19,6 +19,7 @@ ERP del cliente ──x-api-key──▶ API Gateway ──autorizador──▶ 
 operador (CLI, firma IAM + MFA) ──┐
 consola web (Cognito + TOTP) ─────┴──▶ /v1/admin/* ──▶ Lambda admin
 EventBridge cada hora ──▶ Lambda vigia ──▶ saldo de SW (conciliación y alarma)
+EventBridge cada 15 min ──▶ Lambda seguimiento ──▶ estatus SAT (cancelaciones en proceso)
 administrador ──▶ Lambda catalogos (Python) ──▶ catálogos del SAT
 ```
 
@@ -32,6 +33,7 @@ administrador ──▶ Lambda catalogos (Python) ──▶ catálogos del SAT
 | 006 | Consola web | #8 |
 | 007 | Control de operación, fallos y facturación | #9 |
 | 008 | Referencia del cliente (ticket) contra facturas duplicadas | #10 |
+| 009 | Cancelación de CFDI y seguimiento ante el SAT | #11 |
 
 ---
 
@@ -188,7 +190,7 @@ Pedido: "un control de fallos, billing, quién, cómo, dónde y por qué, de pri
   que cobramos contra lo que SW nos descontó, y se detecta si alguien timbra con nuestra cuenta por
   fuera de la plataforma.
 
-### 3.11 Facturas duplicadas por ticket (D-028, la más reciente)
+### 3.11 Facturas duplicadas por ticket (D-028)
 Un cliente que factura tickets preguntó si teníamos algo para no timbrar dos veces lo mismo. Ya lo
 teníamos: el `Idempotency-Key` (§3.4). Pero solo protege si el cliente repite **la misma llave**. Si
 su sistema genera una llave aleatoria por intento, el ticket sale dos veces.
@@ -205,7 +207,28 @@ su sistema genera una llave aleatoria por intento, el ticket sale dos veces.
 - **Guía para integradores:** [`integradores.md`](integradores.md) es lo que hay que mandarle a cada
   cliente. Explica qué llave usar, qué hacer con cada respuesta y la convención de prefijos.
 
-### 3.12 Cómo está organizado el código (SOLID, en todo el repo)
+### 3.12 Cancelaciones (D-029, la más reciente)
+La constitución pedía cancelar y no lo hacíamos. Antes de diseñar revisé la documentación de SW
+(cancelación, relacionados, consulta de estatus y los 21 códigos del SAT).
+
+- **`POST /v1/cfdi/{uuid}/cancelacion`** con `Idempotency-Key` y `{"motivo": "01".."04"}`
+  (`folio_sustitucion` solo con 01). Por UUID, con los CSD que ya tiene SW: el backend sigue sin
+  tocar llaves.
+- **El `success` de SW no significa cancelado.** Se lee el código del SAT: 201 recibida, 202 ya
+  cancelado, 205 el SAT aún no ve el CFDI. Con 201 se consulta el estatus en el momento.
+- **Antes de cancelar se pregunta al SAT.** Si dice "No cancelable" (hay un REP o una nota de
+  crédito vigente que lo relaciona), respondemos 409 con esos UUID, sin llamar a SW y sin quemar la
+  llave.
+- **Una sola cancelación viva por CFDI**, con un índice único disperso, el mismo patrón de D-028.
+- **Función `seguimiento` cada 15 min**: lleva las `en_proceso` (esperando al receptor) hasta
+  `cancelada` o `rechazada`, y reintenta las `pendiente` (SW no respondió, o 205) consultando primero
+  al SAT para no reenviar de más. Alarma si a los 7 días el SAT no confirma.
+- **Acuse en S3** junto al XML, con el mismo Object Lock. La bitácora marca todo con
+  `operacion: "cancelacion"`; no se factura, y `/v1/uso` cuenta `cancelados` aparte.
+- **Fuera por ahora:** aceptar o rechazar cancelaciones como receptor, cancelación masiva (requiere
+  firmar con el CSD) y la conciliación diaria de todos los CFDI contra el SAT.
+
+### 3.13 Cómo está organizado el código (SOLID, en todo el repo)
 - **El dominio no conoce la infraestructura.** Paquetes como `internal/admin` o
   `internal/stamping` declaran interfaces (puertos). Mongo, SW, S3 y EMF son adaptadores.
 - **Un solo lugar arma las piezas.** Los adaptadores reales se eligen solo en `cmd/<función>/main.go`.
@@ -232,7 +255,7 @@ ni guardamos credenciales reales en él.
 | Qué | Quién | Por qué |
 |---|---|---|
 | **Volver a desplegar el stack de arranque** `infra/bootstrap/github-oidc.yml` en los dos ambientes ([bootstrap.md](runbooks/bootstrap.md)) | Administrador de AWS | El pipeline solo puede crear lo que ese stack le permite. Cada spec agregó permisos: alarmas y filtros (003, D-010 y D-018), Cognito y CloudFront (006, D-026), EventBridge y tableros (007, D-027). Sin esto, CloudFormation falla a la mitad del despliegue |
-| **Usuarios de Atlas** por función, con permisos por colección ([atlas.md](runbooks/atlas.md) §3). Si `-admin` ya existe, actualizarle los roles para la spec 007 | Administrador de Atlas | Atlas autentica por rol de IAM, sin contraseñas. Cada Lambda solo ve sus colecciones. La 007 agrega `bitacora` (lectura), `tarifas`, `cortes` y `saldos` al usuario `-admin`; sin eso, Operación, Facturación y `vigia` fallan por permisos |
+| **Usuarios de Atlas** por función, con permisos por colección ([atlas.md](runbooks/atlas.md) §3). Si `-admin` ya existe, actualizarle los roles para la spec 007 | Administrador de Atlas | Atlas autentica por rol de IAM, sin contraseñas. Cada Lambda solo ve sus colecciones. La 007 agrega `bitacora` (lectura), `tarifas`, `cortes` y `saldos` al usuario `-admin`; sin eso, Operación, Facturación y `vigia` fallan por permisos. La 009 agrega `cancelaciones` al usuario `-cfdi`; sin eso, cancelar responde 503 y `seguimiento` falla |
 | **Secreto de SW** `valheis-timbrado/<stage>/sw`, de preferencia con el token infinito ([sw.md](runbooks/sw.md), D-014) | Dueño de la cuenta de SW | Son las credenciales de la cuenta de timbrado y solo viven en Secrets Manager |
 | **Environments y variables de GitHub** (`pruebas` y `produccion`, este con revisores obligatorios), primer despliegue y token de humo ([bootstrap.md](runbooks/bootstrap.md) §6, D-025) | Administrador del repo | Requieren permisos de administración en GitHub y en AWS |
 | **Licencia de Serverless v4** (riesgo R16, T061) | Negocio | Serverless v4 pide una cuenta y es gratis solo debajo de cierto ingreso anual. Hay que confirmarlo antes de producción |
@@ -248,6 +271,7 @@ ni guardamos credenciales reales en él.
 | Validar la regla FIEL contra CSD con certificados reales del SAT (D-013) | Las pruebas usan certificados sintéticos |
 | Escenarios de despliegue, alarmas por correo y verificación de Atlas sin contraseñas (001: T026, T029, T045, T059, T064) | Requieren AWS, Atlas y el correo de alarmas |
 | Crear el primer operador de la consola y recorrer sus historias (006, T008) | Requiere Cognito desplegado |
+| Cancelar en pruebas con `EKU9003173C9`: motivo 02, motivo 01 con sustitución, un CFDI con REP vigente y uno recién timbrado (009, T009, D-029) | Confirma contra SW real la forma de la respuesta de cancelación y del SOAP emulado de estatus; la implementación sigue la documentación de SW al 2026-12-09 |
 | Fijar la tarifa de cada tenant y recorrer SC-001 a SC-003 de la spec 007 (T012) | Las tarifas son decisión de negocio; sin tarifa, los timbres salen en $0.00 con el aviso "Sin tarifa" |
 
 ### 4.3 Decisiones de negocio o contables
@@ -264,7 +288,7 @@ ni guardamos credenciales reales en él.
 | Qué | Por qué |
 |---|---|
 | Marcar como **falsos positivos** los avisos de GitGuardian en #3 y #8 | Son contraseñas de ejemplo dentro de pruebas, por ejemplo en `login.spec.ts`. No son secretos reales, pero solo un admin del repo puede descartarlos |
-| **Orden de merge: #3 → #5 → #6 → #7 → #8 → #9 → #10** | Cada PR está construido sobre el anterior. Mergear fuera de orden mete los cambios de otro PR o genera conflictos |
+| **Orden de merge: #3 → #5 → #6 → #7 → #8 → #9 → #10 → #11** | Cada PR está construido sobre el anterior. Mergear fuera de orden mete los cambios de otro PR o genera conflictos |
 
 ### 4.5 Con los clientes
 
@@ -283,7 +307,8 @@ Ninguna bloquea. Cada una tiene su motivo en la decisión indicada:
   cliente con esta misma plataforma. Va en una spec propia (D-027).
 - **Límite por cuota:** cortar a un tenant que se pasa de su cuota es una decisión de negocio. Hoy
   se mide y se alerta; si se decide limitar, va en su propia spec (D-027).
-- **Cancelaciones de CFDI:** todavía no existen.
+- **Cancelaciones como receptor, masivas y conciliación diaria contra el SAT** (spec 009, fuera de
+  alcance): cada una necesita su spec. La masiva además requiere firmar con el CSD (Principio III).
 - **Referencia obligatoria por tenant:** hoy es opcional para no romper a nadie. Si un cliente lo
   pide, se agrega como configuración del tenant (D-028).
 

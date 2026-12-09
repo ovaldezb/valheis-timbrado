@@ -85,6 +85,8 @@ ESPERADO: dict[str, set[tuple[tuple[str, ...], str]]] = {
     },
     "cfdi": {
         (LOG_WRITE, LOGS.replace("{f}", "cfdi")),
+        # Spec 009: la función seguimiento comparte el rol (base, secreto de SW y prefijo cfdi/)
+        (LOG_WRITE, LOGS.replace("{f}", "seguimiento")),
         (("ssm:GetParameter",), URI),
         (("secretsmanager:GetSecretValue",), SW),
         (("s3:GetObject", "s3:PutObject"), "arn:aws:s3:::valheis-timbrado-{s}-cfdi-{a}/cfdi/*"),

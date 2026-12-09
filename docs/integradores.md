@@ -85,6 +85,40 @@ para la API es otro documento. Dos ventas legítimas pueden ser idénticas (mism
 producto, mismo monto), así que no se rechazan por contenido. Mandar siempre el número de ticket
 real en `X-Referencia` es lo que cierra ese hueco.
 
+## Cancelar un CFDI
+
+```http
+POST /v1/cfdi/{uuid}/cancelacion
+Idempotency-Key: canc-<uuid>
+Content-Type: application/json
+
+{"motivo": "02"}
+```
+
+| Motivo | Cuándo | `folio_sustitucion` |
+|---|---|---|
+| `01` | Con errores, y ya timbraste la factura que la sustituye | Obligatorio: el UUID nuevo. Esa factura debe relacionar a la original con `TipoRelacion 04` |
+| `02` | Con errores, sin sustituirla | No se envía |
+| `03` | La operación no se llevó a cabo | No se envía |
+| `04` | Operación nominativa incluida en una factura global | No se envía |
+
+La llave funciona igual que al timbrar: una por cancelación, estable entre reintentos. Lo más
+simple es `canc-<uuid>`.
+
+| Respuesta | Qué significa | Qué hacer |
+|---|---|---|
+| `200` (`cancelada`) | El SAT ya lo reporta cancelado | Guarda el acuse (`acuse_url`, válida 15 min) |
+| `202` (`en_proceso`) | El SAT recibió la solicitud y espera la respuesta del receptor (hasta 72 h) | Nada: la plataforma la sigue sola. Consulta `GET /v1/cfdi/{uuid}` para ver cómo va |
+| `202` (`pendiente`) | SW no confirmó, o el SAT aún no registra el CFDI (recién timbrado) | Nada: se reintenta sola. Puedes reintentar con la misma llave |
+| `409 no_cancelable` | Hay CFDI vigentes que lo relacionan (pagos, notas de crédito); vienen en `detail` | Cancela primero esos y reintenta con **la misma llave** |
+| `409 cancelacion_en_curso` / `ya_cancelado` | Ese CFDI ya tiene otra cancelación viva, o ya está cancelado | No reenvíes; consulta el CFDI |
+| `409 rechazada_por_receptor` | El receptor no aceptó la cancelación | El CFDI sigue vigente. Si procede, acuerda con el receptor y vuelve a pedirla con **una llave nueva** |
+| `422` | Motivo o folio inválidos | Corrige; la misma llave sirve |
+| `502` | El SAT rechazó la solicitud (código en `detail`) | Corrige y usa **una llave nueva** |
+
+`GET /v1/cfdi/{uuid}/estatus-sat` te dice lo que el SAT reporta en ese momento: `Vigente` o
+`Cancelado`, y si se puede cancelar con o sin aceptación.
+
 ## Soporte
 
 Cada respuesta trae `X-Correlation-Id`. Compártelo con soporte junto con tu `X-Referencia`: con

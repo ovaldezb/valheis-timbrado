@@ -53,6 +53,44 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Comprobante" }
         "404": { description: No existe o el emisor no está autorizado para el tenant }
+  /v1/cfdi/{uuid}/cancelacion:
+    post:
+      operationId: cancelar
+      description: >-
+        Spec 009. Solicita la cancelación de un CFDI timbrado por la plataforma. Antes de enviarla
+        consulta su estatus ante el SAT; si es "No cancelable" responde 409 no_cancelable con los
+        CFDI relacionados en detail, sin ligar la llave. Una sola cancelación viva por CFDI.
+      parameters:
+        - { in: path, name: uuid, required: true, schema: { type: string } }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,64}$" }
+          description: Una por cancelación y estable entre reintentos (p. ej. canc-<uuid>).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SolicitudCancelacion" }
+      responses:
+        "200": { $ref: "#/components/responses/Cancelacion" }
+        "202": { description: "en_proceso (espera la respuesta del receptor o el plazo; el seguimiento la confirma) o pendiente (se reintenta sola); mismo cuerpo", content: { application/json: { schema: { $ref: "#/components/schemas/ResultadoCancelacion" } } } }
+        "404": { description: No existe o el emisor no está autorizado para el tenant }
+        "409": { description: "idempotency_conflict, in_progress (con Retry-After), no_cancelable, cancelacion_en_curso (otra llave; detail trae su estado y llave), ya_cancelado, o rechazada_por_receptor (reintento de una rechazada)" }
+        "422": { description: "Motivo, folio de sustitución o llave inválidos, con campos" }
+        "502": { description: "Rechazo del PAC o del SAT (cancelacion_rechazada o csd_cancelacion), con el código del SAT en detail" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/cfdi/{uuid}/estatus-sat:
+    get:
+      operationId: estatusSAT
+      description: Spec 009. Consulta en línea el estatus del CFDI en el servicio de consulta del SAT.
+      parameters: [{ in: path, name: uuid, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: Respuesta del SAT
+          content: { application/json: { schema: { $ref: "#/components/schemas/EstatusSAT" } } }
+        "404": { description: No existe o el emisor no está autorizado para el tenant }
+        "503": { description: sat_unavailable (el servicio del SAT no respondió) }
   /v1/emisores/{rfc}/cfdi:
     get:
       operationId: consultarPorLlaveOFolio
@@ -88,7 +126,7 @@ paths:
         - { in: query, name: from, required: true, schema: { type: string, format: date-time } }
         - { in: query, name: to, required: true, schema: { type: string, format: date-time } }
       responses:
-        "200": { description: "{items: [{periodo, emisor, tipo, timbrados, rechazos}]}" }
+        "200": { description: "{items: [{periodo, emisor, tipo, timbrados, rechazos, cancelados}]}; cancelados (spec 009) son los confirmados por el SAT en el periodo" }
 components:
   securitySchemes:
     ApiKey: { type: apiKey, in: header, name: x-api-key }
@@ -115,6 +153,54 @@ components:
         referencia: { type: string, description: "X-Referencia, si se envió (spec 008)" }
         xml_url: { type: string, description: "URL prefirmada, 15 minutos" }
         pdf_url: { type: string, nullable: true, description: null si el PDF sigue pendiente }
+        error: { $ref: "#/components/schemas/Error/properties/error" }
+        cancelacion:
+          type: object
+          description: Spec 009. Última solicitud de cancelación del CFDI; ausente si nunca se pidió.
+          properties:
+            estado: { type: string, enum: [procesando, pendiente, en_proceso, cancelada, rechazada] }
+            motivo: { type: string }
+            folio_sustitucion: { type: string }
+            idempotency_key: { type: string }
+            solicitada_at: { type: string, format: date-time }
+            cancelada_at: { type: string, format: date-time }
+            acuse_url: { type: string, description: "URL prefirmada del acuse del SAT, 15 minutos" }
+    SolicitudCancelacion:
+      type: object
+      required: [motivo]
+      additionalProperties: false
+      properties:
+        motivo:
+          type: string
+          enum: ["01", "02", "03", "04"]
+          description: "01 con errores con relación (lleva folio_sustitucion); 02 con errores sin relación; 03 no se llevó a cabo la operación; 04 nominativa relacionada en factura global"
+        folio_sustitucion: { type: string, description: "Solo con 01: UUID del CFDI que sustituye, que debe relacionar al original con TipoRelacion 04" }
+    EstatusSAT:
+      type: object
+      properties:
+        codigo_estatus: { type: string }
+        estado: { type: string, enum: [Vigente, Cancelado, No Encontrado] }
+        es_cancelable: { type: string, description: "Cancelable sin aceptación, Cancelable con aceptación o No cancelable" }
+        estatus_cancelacion: { type: string, description: "En proceso, Plazo vencido, Solicitud rechazada, Cancelado sin aceptación o Cancelado con aceptación" }
+        validacion_efos: { type: string }
+        consultado_at: { type: string, format: date-time }
+    ResultadoCancelacion:
+      type: object
+      properties:
+        estado: { type: string, enum: [pendiente, en_proceso, cancelada] }
+        uuid: { type: string }
+        emisor: { type: string }
+        tipo: { type: string }
+        motivo: { type: string }
+        folio_sustitucion: { type: string }
+        idempotency_key: { type: string }
+        codigo_sat: { type: string, description: "Código de folio del SAT: 201 recibida, 202 ya cancelado, 205 aún no registrado…" }
+        mensaje_sat: { type: string }
+        estatus_sat: { $ref: "#/components/schemas/EstatusSAT" }
+        acuse_url: { type: string, nullable: true }
+        solicitada_at: { type: string, format: date-time }
+        cancelada_at: { type: string, format: date-time }
+        historial: { type: array, items: { type: object, properties: { estado: { type: string }, at: { type: string, format: date-time } } } }
         error: { $ref: "#/components/schemas/Error/properties/error" }
     Error:
       type: object
@@ -144,6 +230,9 @@ components:
     Comprobante:
       description: Estado y archivos
       content: { application/json: { schema: { $ref: "#/components/schemas/Resultado" } } }
+    Cancelacion:
+      description: Cancelada (el SAT la confirma); también en el reintento con la misma llave
+      content: { application/json: { schema: { $ref: "#/components/schemas/ResultadoCancelacion" } } }
     Error:
       description: Error
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }

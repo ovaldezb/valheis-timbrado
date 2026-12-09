@@ -42,10 +42,13 @@ type Service struct {
 	PAC          Stamper
 	Impresor     Impresor
 	Archivos     Archivos
-	Metricas     Metricas // opcional: métricas por evento (spec 007)
-	Ambiente     string
-	Now          func() time.Time
-	Log          *slog.Logger
+	// Spec 009: cancelación y estatus ante el SAT.
+	Cancelaciones CancelacionRepo
+	Cancelador    Cancelador
+	Metricas      Metricas // opcional: métricas por evento (spec 007)
+	Ambiente      string
+	Now           func() time.Time
+	Log           *slog.Logger
 }
 
 // Metricas publica una métrica por evento registrado (EMF en producción).
@@ -84,6 +87,8 @@ type Resultado struct {
 	PDFURL        *string    `json:"pdf_url"`
 	Historial     []Paso     `json:"historial,omitempty"`
 	Error         *ErrorInfo `json:"error,omitempty"`
+	// Cancelacion es la última solicitud de cancelación del CFDI (spec 009).
+	Cancelacion *ResumenCancelacion `json:"cancelacion,omitempty"`
 	// Reintento indica que se devolvió un resultado guardado (HTTP 200 en vez de 201).
 	Reintento bool `json:"-"`
 }
@@ -502,6 +507,11 @@ func (s *Service) resultado(ctx context.Context, comp Comprobante, sol Solicitud
 		if u, err := s.Archivos.URL(ctx, comp.PDFKey, URLTTL); err == nil {
 			r.PDFURL = &u
 		}
+	}
+	if comp.Cancelacion != nil {
+		c := *comp.Cancelacion
+		c.AcuseURL = s.acuseURL(ctx, c.AcuseKey)
+		r.Cancelacion = &c
 	}
 	return r
 }

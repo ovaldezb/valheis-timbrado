@@ -703,3 +703,71 @@ con coma sin comillas partían el mapa YAML en dos llaves. Se corrigieron.
 **Pendiente de un administrador**: desplegar (`migrate` crea `solicitudes_referencia`,
 `bitacora_llave` y `bitacora_referencia`; no requiere cambios en el bootstrap ni en los usuarios de
 Atlas) y compartir la guía con los integradores.
+
+## D-029 — Cancelación de CFDI y seguimiento ante el SAT (spec 009)
+
+**Contexto**: la constitución exige cancelar con `Idempotency-Key` por el adaptador del PAC, y la
+plataforma no cancelaba. Revisamos la documentación de SW (developers.sw.com.mx, consultada el
+2026-12-09): cancelación por UUID (V1 y V2), consulta de CFDI relacionados, el servicio SOAP de
+consulta de estatus (en pruebas lo emula SW; en producción es del SAT) y los 21 códigos de folio.
+
+**Decisión**: `POST /v1/cfdi/{uuid}/cancelacion` con la misma disciplina de idempotencia que el
+timbrado, una sola cancelación viva por CFDI, consulta previa al SAT y una función `seguimiento`
+que cada 15 minutos lleva cada cancelación hasta su estado final. `GET /v1/cfdi/{uuid}/estatus-sat`
+consulta al SAT en línea.
+
+**Por qué así**:
+- **Cancelación por UUID con los CSD que ya tiene SW.** Las otras formas (CSD, PFX o XML firmado)
+  obligarían al backend a manejar la llave privada, y la constitución lo prohíbe (Principio III).
+- **V1 y no V2.** La V2 solo agrega el mensaje de cada código, que ya tenemos en una tabla propia
+  (`MensajeCodigo`). Su ruta sin folio de sustitución no está documentada sin ambigüedad (`…/02/v2`
+  podría leerse como folio `v2`). El adaptador entiende las dos formas de respuesta por si cambiamos.
+- **El `success` de SW no es "cancelado".** Se lee el código de folio del SAT (201, 202, 205…) y,
+  con 201, se consulta el estatus en el momento: las cancelaciones sin aceptación suelen reflejarse
+  ahí mismo. Las que necesitan al receptor quedan `en_proceso` y las cierra el seguimiento.
+- **La consulta previa no liga la llave.** Si el SAT dice "No cancelable" (hay pagos o notas de
+  crédito vigentes que lo relacionan), se responde 409 con los UUID que lo bloquean y no se guarda
+  nada. El cliente cancela esos primero y reintenta con la misma llave. Es el mismo criterio de D-022
+  para los rechazos previos al PAC.
+- **Pendiente y no error ante la ambigüedad.** Si SW no responde, no sabemos si la solicitud llegó al
+  SAT. El seguimiento consulta primero el estatus y solo reenvía si el SAT no la tiene; reenviar es
+  seguro porque el SAT responde 202 a un CFDI ya cancelado. El 205 (el SAT aún no registra el CFDI,
+  hasta 72 h) también queda pendiente y se reintenta cada 6 h, en vez de pedirle al cliente que
+  vuelva después.
+- **Un índice único disperso (`activa`) y no una lectura previa**, como en D-028: dos llaves
+  distintas para el mismo CFDI al mismo tiempo no pueden mandar dos cancelaciones. El campo
+  desaparece si la cancelación se rechaza, para que el cliente pueda volver a intentarlo.
+- **Llaves de cancelación separadas de las de timbrado** (`sha256("cancelacion|tenant|rfc|llave")`):
+  un cliente que reutiliza por error la llave de la factura para cancelarla no choca con el timbrado.
+- **Autorización por emisor, como la consulta (FR-024).** Cualquier tenant con el emisor autorizado
+  puede cancelar sus CFDI, aunque los haya timbrado otro tenant del mismo emisor: el emisor es el
+  dueño fiscal. Si se quiere restringir al tenant que timbró, es un cambio de una línea.
+- **Sustitución validada solo si el sustituto es nuestro.** Si lo emitimos, revisamos mismo emisor,
+  `TipoRelacion 04` y que no esté cancelado. Si no lo conocemos (otro PAC), lo valida el SAT (208).
+- **El acuse va a S3 junto al XML** (`cfdi/…/<uuid>-cancelacion-<id>.xml`), con el mismo Object Lock
+  y sin cambiar la política del rol. Si S3 falla, el acuse se guarda en la base para no perderlo y se
+  alerta (`acuse_write_failed`).
+- **El seguimiento comparte el rol `cfdi`**, como `vigia` comparte el de admin (D-027): necesita la
+  misma base, el mismo secreto y el mismo prefijo del bucket. Así no hace falta otro usuario de Atlas
+  ni cambiar el stack de arranque (los patrones `valheis-timbrado-<stage>-*` ya cubren la función,
+  la regla y las alarmas); al usuario `-cfdi` solo se le agrega la colección `cancelaciones`. Su timeout es de 300 s y se detiene 10 s antes, y el lease de cada
+  cancelación evita que el cliente y el seguimiento la procesen a la vez.
+- **Las cancelaciones no se facturan.** La bitácora las marca con `operacion: "cancelacion"`; el
+  timbre facturable sigue siendo el de D-027. `/v1/uso` cuenta `cancelados` aparte, y los rechazos de
+  cancelación ya no inflan los rechazos de timbrado.
+
+**Alternativas descartadas**:
+- **Cancelación con estatus en una sola llamada** (`/cfdi33/cancel/{rfc}/{uuid}/{rfcReceptor}/{total}/…`):
+  SW la desaconseja para volumen, y la consulta SOAP aparte nos da lo mismo y sirve también para el
+  seguimiento.
+- **Pedirle al cliente que consulte y reintente**, sin seguimiento: con la aceptación del receptor,
+  la cancelación termina horas o días después, y nadie se enteraría.
+- **Cancelación masiva por XML firmado**: requiere firmar con el CSD (Principio III).
+
+**Pendiente de un administrador**: agregar `cancelaciones` al usuario de Atlas `-cfdi`
+([atlas.md](runbooks/atlas.md) §3) y desplegar (`migrate` crea los índices `cancelaciones_*`).
+
+**Pendiente**: validar contra SW real en pruebas (spec 009, T009), sobre todo la forma exacta de la
+respuesta de cancelación y del SOAP emulado. Confirmar con SW si la cancelación o la consulta de
+relacionados consumen timbres; si los consumen, la conciliación de la spec 007 los verá como
+diferencia.

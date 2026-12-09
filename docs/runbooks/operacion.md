@@ -29,6 +29,7 @@ Con la CLI, las mismas rutas en `/v1/admin/operacion/*` y `/v1/admin/facturacion
 | `fallos-pac` | 5 o más en 5 min | Estado de SW; si hay muchos `pac_pending`, avisar a los clientes que reintenten con la misma llave |
 | `latencia-pac` | p95 > 8 s durante 15 min | SW está lento. API Gateway corta a los 29 s: si sigue subiendo, habrá pendientes |
 | `saldo-bajo` | Menos de `saldoMinimo` timbres (100 en pruebas, 1 000 en producción) | Comprar timbres en SW. El umbral se cambia en `serverless.yml` (`params`) |
+| `seguimiento-errors` / `cancelacion-incidents` | Spec 009 | Ver [timbrado.md](./timbrado.md#cancelaciones-spec-009) |
 | `vigia-errors` | El vigía falló 3 horas seguidas | El saldo no se está leyendo: revisar el log de `valheis-timbrado-<stage>-vigia` (SW o Atlas). La conciliación de esas horas queda sin lecturas |
 
 El tablero de CloudWatch `valheis-timbrado-<stage>-operacion` (output `OperacionDashboardUrl`)

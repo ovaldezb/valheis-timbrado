@@ -44,6 +44,8 @@ func New(svc *stamping.Service, log *slog.Logger) *Handler {
 	routes := map[string]func(http.ResponseWriter, *http.Request, stamping.Acceso) error{
 		"POST /v1/emisores/{rfc}/cfdi/{tipo}": h.timbrar,
 		"GET /v1/cfdi/{uuid}":                 h.porUUID,
+		"POST /v1/cfdi/{uuid}/cancelacion":    h.cancelar,
+		"GET /v1/cfdi/{uuid}/estatus-sat":     h.estatusSAT,
 		"GET /v1/emisores/{rfc}/cfdi":         h.consultar,
 		"GET /v1/bitacora":                    h.bitacora,
 		"GET /v1/uso":                         h.uso,
@@ -154,6 +156,41 @@ func (h *Handler) timbrar(w http.ResponseWriter, r *http.Request, a stamping.Acc
 		status = http.StatusOK
 	}
 	httpapi.WriteJSON(w, status, res)
+	return nil
+}
+
+// cancelar atiende POST /v1/cfdi/{uuid}/cancelacion (spec 009): 200 si el SAT ya lo confirma
+// cancelado; 202 si queda en proceso (aceptación del receptor) o pendiente (reintento automático).
+func (h *Handler) cancelar(w http.ResponseWriter, r *http.Request, a stamping.Acceso) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxCuerpoCancelacion+1))
+	if err != nil || len(body) > maxCuerpoCancelacion {
+		return apperr.New(apperr.Validation, "invalid_body", "El cuerpo de la cancelación excede 4 KiB o no se pudo leer")
+	}
+	ev := httpapi.Event(r.Context())
+	res, err := h.Svc.Cancelar(r.Context(), stamping.EntradaCancelacion{
+		TenantID: a.TenantID, Emisores: a.Emisores, UUID: r.PathValue("uuid"), Llave: r.Header.Get("Idempotency-Key"),
+		Body: body, CorrelationID: httpapi.CorrelationID(r.Context()), TokenLast4: tokenLast4(ev), Origen: origen(ev),
+	})
+	if err != nil {
+		return err
+	}
+	status := http.StatusAccepted
+	if res.Estado == stamping.CancCancelada {
+		status = http.StatusOK
+	}
+	httpapi.WriteJSON(w, status, res)
+	return nil
+}
+
+// maxCuerpoCancelacion acota el JSON de la cancelación (motivo y folio de sustitución).
+const maxCuerpoCancelacion = 4 << 10
+
+func (h *Handler) estatusSAT(w http.ResponseWriter, r *http.Request, a stamping.Acceso) error {
+	st, err := h.Svc.EstatusSATDe(r.Context(), a, r.PathValue("uuid"))
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, st)
 	return nil
 }
 

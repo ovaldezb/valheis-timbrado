@@ -15,6 +15,7 @@ var codigosConfiguracion = map[string]bool{
 	"emisor_incompleto":     true,
 	"emisor_not_authorized": true,
 	"pac_credentials":       true,
+	"csd_cancelacion":       true, // spec 009: usuario o certificado rechazado por el SAT al cancelar
 }
 
 // Responsable clasifica un error registrado. nil (éxito) no tiene responsable.

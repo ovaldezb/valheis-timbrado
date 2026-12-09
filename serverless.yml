@@ -167,6 +167,23 @@ functions:
           name: valheis-timbrado-${sls:stage}-vigia
           rate: rate(1 hour)
 
+  # Seguimiento de cancelaciones (spec 009): cada 15 minutos consulta al SAT las cancelaciones en
+  # proceso y reintenta las pendientes. Comparte el rol de la API de timbrado (misma base, mismo
+  # secreto de SW y el prefijo cfdi/ del bucket para los acuses); el rol solo agrega su grupo de
+  # logs. Se detiene antes de su timeout, y el lease de cada cancelación evita procesarla dos veces.
+  seguimiento:
+    handler: bootstrap
+    role: CfdiRole
+    timeout: 300
+    package:
+      artifact: bin/seguimiento.zip
+    environment:
+      CFDI_BUCKET: !Ref CfdiBucket
+    events:
+      - schedule:
+          name: valheis-timbrado-${sls:stage}-seguimiento
+          rate: rate(15 minutes)
+
   # API de timbrado (spec 002): API key + autorizador de tenants. 29 s: el límite de API Gateway;
   # cada llamada a SW tiene 10 s y se reintenta una vez (research R3).
   cfdi:
@@ -192,6 +209,17 @@ functions:
       - http:
           method: get
           path: /v1/cfdi/{uuid}
+          private: true
+          authorizer: *tenantAuthorizer
+      # Spec 009: cancelación y estatus ante el SAT
+      - http:
+          method: post
+          path: /v1/cfdi/{uuid}/cancelacion
+          private: true
+          authorizer: *tenantAuthorizer
+      - http:
+          method: get
+          path: /v1/cfdi/{uuid}/estatus-sat
           private: true
           authorizer: *tenantAuthorizer
       - http:
@@ -425,7 +453,10 @@ resources:
                   Action:
                     - logs:CreateLogStream
                     - logs:PutLogEvents
-                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-cfdi:*
+                  Resource:
+                    - arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-cfdi:*
+                    # Spec 009: la función seguimiento comparte el rol
+                    - arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-seguimiento:*
                 - Effect: Allow
                   Action: ssm:GetParameter
                   Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
@@ -897,7 +928,7 @@ resources:
       DependsOn: CfdiLogGroup
       Properties:
         LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-cfdi
-        FilterPattern: '{ ($.event = "bitacora_write_failed") || ($.event = "state_write_failed") }'
+        FilterPattern: '{ ($.event = "bitacora_write_failed") || ($.event = "state_write_failed") || ($.event = "acuse_write_failed") }'
         MetricTransformations:
           - MetricNamespace: valheis-timbrado/${sls:stage}
             MetricName: CfdiIncidents
@@ -918,14 +949,14 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
 
-    # Timbrados que SW no confirmó: unos cuantos son normales (el cliente reintenta); muchos en
-    # 5 minutos indican una falla de SW.
+    # Timbrados (y, spec 009, cancelaciones) que SW no confirmó: unos cuantos son normales (se
+    # reintentan); muchos en 5 minutos indican una falla de SW.
     CfdiPendingFilter:
       Type: AWS::Logs::MetricFilter
       DependsOn: CfdiLogGroup
       Properties:
         LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-cfdi
-        FilterPattern: '{ $.event = "pac_pending" }'
+        FilterPattern: '{ ($.event = "pac_pending") || ($.event = "cancel_pending") }'
         MetricTransformations:
           - MetricNamespace: valheis-timbrado/${sls:stage}
             MetricName: CfdiPending
@@ -1020,6 +1051,53 @@ resources:
         TreatMissingData: missing
         AlarmActions: [!Ref AlarmsTopic]
         OKActions: [!Ref AlarmsTopic]
+
+    # --- Spec 009: cancelaciones ---
+    # El seguimiento falla si la base no responde: 3 ejecuciones seguidas (45 min) es una alarma.
+    SeguimientoErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-seguimiento-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-seguimiento
+        Statistic: Sum
+        Period: 900
+        EvaluationPeriods: 3
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
+    # Cancelaciones que el SAT no confirma después de 7 días, y estados o acuses que no se pudieron
+    # escribir: requieren revisión manual (docs/runbooks/timbrado.md).
+    SeguimientoIncidentsFilter:
+      Type: AWS::Logs::MetricFilter
+      DependsOn: SeguimientoLogGroup
+      Properties:
+        LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-seguimiento
+        FilterPattern: '{ ($.event = "cancelacion_sin_confirmar") || ($.event = "state_write_failed") || ($.event = "acuse_write_failed") || ($.event = "bitacora_write_failed") }'
+        MetricTransformations:
+          - MetricNamespace: valheis-timbrado/${sls:stage}
+            MetricName: CancelacionIncidents
+            MetricValue: "1"
+            DefaultValue: 0
+
+    CancelacionIncidentsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-cancelacion-incidents
+        Namespace: valheis-timbrado/${sls:stage}
+        MetricName: CancelacionIncidents
+        Statistic: Sum
+        Period: 900
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
 
     # El vigía falla si el PAC o la base no responden: 3 horas seguidas sin lectura es una alarma.
     VigiaErrorsAlarm:

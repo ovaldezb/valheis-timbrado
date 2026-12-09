@@ -60,6 +60,10 @@ var Indexes = []Index{
 	{Name: "bitacora_uuid", Collection: "bitacora", Keys: []Key{{"uuid", 1}}},
 	{Name: "tarifas_tenant", Collection: "tarifas", Keys: []Key{{"tenant_id", 1}, {"vigente_desde", -1}}, Unique: true},
 	{Name: "saldos_at", Collection: "saldos", Keys: []Key{{"at", 1}}},
+	// spec 009: una cancelación viva por CFDI (activa solo existe si no se rechazó) y el seguimiento
+	{Name: IndiceCancelacionActiva, Collection: "cancelaciones", Keys: []Key{{"activa", 1}}, Unique: true, Sparse: true},
+	{Name: "cancelaciones_seguimiento", Collection: "cancelaciones", Keys: []Key{{"estado", 1}, {"proxima_consulta", 1}}},
+	{Name: "cancelaciones_uuid", Collection: "cancelaciones", Keys: []Key{{"uuid", 1}, {"created_at", -1}}},
 	// spec 005: catálogos del SAT
 	{Name: "catalogos_catalogo", Collection: "catalogos", Keys: []Key{{"catalogo", 1}}},
 }

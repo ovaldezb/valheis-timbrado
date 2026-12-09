@@ -127,7 +127,9 @@ type Comprobante struct {
 	SolicitudID    string         `bson:"solicitud_id"`
 	Llave          string         `bson:"llave"`
 	Referencia     string         `bson:"referencia,omitempty"`
-	CreatedAt      time.Time      `bson:"created_at"`
+	// Cancelacion resume la última solicitud de cancelación (spec 009); nil si nunca se pidió.
+	Cancelacion *ResumenCancelacion `bson:"cancelacion,omitempty"`
+	CreatedAt   time.Time           `bson:"created_at"`
 }
 
 // ComprobanteRepo guarda los comprobantes timbrados.
@@ -138,6 +140,8 @@ type ComprobanteRepo interface {
 	PorSerieFolio(ctx context.Context, rfc, serie string, folio int64) (Comprobante, error)
 	// ActualizarPDF registra el PDF generado después.
 	ActualizarPDF(ctx context.Context, uuid, key string) error
+	// ActualizarCancelacion guarda el resumen de la última cancelación (spec 009).
+	ActualizarCancelacion(ctx context.Context, uuid string, r ResumenCancelacion) error
 }
 
 // FolioRepo asigna folios consecutivos.
@@ -214,6 +218,8 @@ type Evento struct {
 	Origen      *Origen `bson:"origen,omitempty" json:"origen,omitempty"`
 	DuracionMs  int64   `bson:"duracion_ms" json:"duracion_ms"`
 	Responsable string  `bson:"responsable,omitempty" json:"responsable,omitempty"`
+	// Operacion distingue las cancelaciones (spec 009); vacía en el timbrado.
+	Operacion string `bson:"operacion,omitempty" json:"operacion,omitempty"`
 }
 
 // Origen es de dónde llegó la solicitud.
@@ -234,9 +240,14 @@ const (
 	EvPendienteResuelto   = "pendiente_resuelto"
 	EvFallaPlataforma     = "falla_plataforma"
 	EvEnProceso           = "en_proceso"
-	EstatusExito          = "exito"
-	EstatusError          = "error"
-	EstatusPendiente      = "pendiente"
+	// Spec 009: cancelación.
+	EvCancelacionSolicitada = "cancelacion_solicitada"
+	EvCancelado             = "cancelado"
+	EvCancelacionRechazada  = "cancelacion_rechazada"
+	EvCancelacionPendiente  = "cancelacion_pendiente"
+	EstatusExito            = "exito"
+	EstatusError            = "error"
+	EstatusPendiente        = "pendiente"
 )
 
 // FiltroBitacora para consultar la bitácora de un tenant.
@@ -258,6 +269,8 @@ type Uso struct {
 	Tipo      string `bson:"tipo" json:"tipo"`
 	Timbrados int64  `bson:"timbrados" json:"timbrados"`
 	Rechazos  int64  `bson:"rechazos" json:"rechazos"`
+	// Cancelados cuenta los CFDI que el SAT confirmó como cancelados en el periodo (spec 009).
+	Cancelados int64 `bson:"cancelados" json:"cancelados"`
 }
 
 // BitacoraRepo escribe y consulta la bitácora.
