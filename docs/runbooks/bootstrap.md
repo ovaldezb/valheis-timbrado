@@ -61,10 +61,12 @@ Todo cambio pasa por PR. Después del merge, un administrador repite los pasos 1
   reemplazarla, y los roles en uso lo impiden.
 - Cambiar `ExistingOidcProviderArn` no borra el proveedor (`DeletionPolicy: Retain`).
 
-## 5. Tenants y tokens
+## 5. Administración: emisores, tenants y tokens
 
-Requiere el ambiente desplegado y [Atlas](./atlas.md) configurado. Se usa el rol
-`valheis-timbrado-<stage>-operator`, que exige MFA. Define un perfil por ambiente en `~/.aws/config`:
+Requiere el ambiente desplegado y [Atlas](./atlas.md) configurado. Todo se hace con la API de
+administración (spec 003, contrato en `specs/003-admin-api/contracts/admin.openapi.yaml`), firmada
+con el rol `valheis-timbrado-<stage>-operator`, que exige MFA. Define un perfil por ambiente en
+`~/.aws/config`:
 
 ```ini
 [profile timbrado-pruebas]
@@ -74,30 +76,57 @@ mfa_serial = arn:aws:iam::<cuenta>:mfa/<dispositivo>
 region = us-east-1
 ```
 
-En producción cambian `pruebas` por `produccion` y la región por `us-west-1`. Para iniciar la sesión y no
-teclear el código MFA en cada conexión:
+En producción cambian `pruebas` por `produccion` y la región por `us-west-1`. Inicia la sesión (el código
+MFA se pide una vez) y define una función que firma con SigV4 usando `curl --aws-sigv4`:
 
 ```bash
 eval "$(aws configure export-credentials --profile timbrado-pruebas --format env)"
+STAGE=pruebas REGION=us-east-1
+API=$(aws cloudformation describe-stacks --stack-name "valheis-timbrado-$STAGE" --region "$REGION" \
+  --query "Stacks[0].Outputs[?OutputKey=='ServiceEndpoint'].OutputValue" --output text)
+
+vt() {  # vt MÉTODO RUTA [CUERPO]   p. ej.: vt GET /v1/admin/emisores
+  curl -sS --fail-with-body --aws-sigv4 "aws:amz:$REGION:execute-api" \
+    --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" -H "x-amz-security-token: $AWS_SESSION_TOKEN" \
+    -H "Content-Type: application/json" -X "$1" "$API$2" ${3:+--data "$3"}; echo
+}
 ```
 
-| Operación | Comando (`uv run python -m valheis_timbrado.tools.tokens …`) |
+| Operación | Llamada |
 |---|---|
-| Alta de tenant y primer token | `issue --stage pruebas --tenant cliente-erp --name "Cliente ERP" --emisores EKU9003173C9` |
-| Token adicional | `issue --stage pruebas --tenant cliente-erp` |
-| Cambiar emisores o nombre | `update --stage pruebas --tenant cliente-erp --emisores EKU9003173C9,IIA040805DZ4` |
-| Desactivar un tenant | `update --stage pruebas --tenant cliente-erp --active false` |
-| Listar | `list --stage pruebas` |
-| Revocar un token | `revoke --stage pruebas --tenant cliente-erp --last4 x9Qa` |
-| Revocar todos | `revoke --stage pruebas --tenant cliente-erp` |
+| Alta de emisor | `vt POST /v1/admin/emisores '{"rfc":"EKU9003173C9","nombre":"ESCUELA KEMPER URGATE","regimen_fiscal":"601","codigo_postal":"42501","series":{"ingreso":"FA","pago":"RP"}}'` |
+| Ver emisor y qué le falta por tipo | `vt GET /v1/admin/emisores/EKU9003173C9` (campo `completitud`) |
+| Cambiar emisor | `vt PATCH /v1/admin/emisores/EKU9003173C9 '{"version":1,"series":{"egreso":"NC"}}'` |
+| Cargar CSD | ver abajo |
+| Plantilla de concepto | `vt POST /v1/admin/emisores/EKU9003173C9/plantillas '{…}'` (ejemplo en el contrato) |
+| Folio inicial de una serie | `vt PUT /v1/admin/emisores/EKU9003173C9/series/FA/folio-inicial '{"folio":1500}'` |
+| Alta de tenant | `vt POST /v1/admin/tenants '{"id":"cliente-erp","name":"Cliente ERP","emisores":["EKU9003173C9"]}'` |
+| Emitir token | `vt POST /v1/admin/tenants/cliente-erp/tokens` |
+| Listar tokens (sin valor) | `vt GET /v1/admin/tenants/cliente-erp/tokens` |
+| Revocar un token | `vt DELETE /v1/admin/tenants/cliente-erp/tokens/x9Qa` |
+| Desactivar un tenant | `vt PATCH /v1/admin/tenants/cliente-erp '{"version":2,"active":false}'` |
+| Auditoría de un recurso | `vt GET "/v1/admin/auditoria?resource=tenant/cliente-erp"` |
+| Saldo de timbres | `vt GET /v1/admin/pac/saldo` |
 
-- **Entrega**: el token se muestra una sola vez. Se entrega por un canal seguro (gestor de contraseñas
+**CSD**: la llave y la contraseña viajan a SW y no se guardan ni se registran. Para que la contraseña no
+quede en el historial del shell:
+
+```bash
+read -rs PASS
+jq -n --rawfile cer <(base64 -i ruta/al.cer) --rawfile key <(base64 -i ruta/al.key) --arg p "$PASS" \
+  '{cer_base64: ($cer|gsub("\\s";"")), key_base64: ($key|gsub("\\s";"")), password: $p}' > /tmp/csd.json
+vt POST /v1/admin/emisores/EKU9003173C9/csd "@/tmp/csd.json"; rm -P /tmp/csd.json; unset PASS
+```
+
+- **Control de cambios**: los `PATCH` piden la `version` actual (la devuelve cada `GET`). Si otro operador
+  cambió el recurso, la respuesta es 409 `version_conflict`: vuelve a consultar y reintenta.
+- **Entrega del token**: se muestra una sola vez. Se entrega por un canal seguro (gestor de contraseñas
   compartido o enlace de un solo uso), nunca por correo, chat ni tickets. Si se pierde, se emite otro y se
   revoca el anterior.
 - **Rotación sin interrupción**: emitir un segundo token, esperar a que el cliente lo use y revocar el
   anterior por `last4`.
 - **Efecto**: una revocación o desactivación tarda hasta unos 6 minutos, por las cachés.
-- **Edición manual**: `tenants` y `api_keys` no se editan a mano, salvo una emergencia. En ese caso se
-  registra quién, cuándo, qué cambió y por qué, y se corrige después con el CLI.
+- **Edición manual**: las colecciones no se editan a mano, salvo una emergencia (usuario `-operator` de
+  Atlas). En ese caso se registra quién, cuándo, qué cambió y por qué.
 - Al terminar, cierra la sesión:
   `unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION`.

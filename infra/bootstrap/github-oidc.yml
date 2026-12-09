@@ -398,6 +398,11 @@ Resources:
             Condition:
               StringEquals:
                 aws:RequestedRegion: us-east-1
+          # Rol de operador: API de administración (spec 003, constitución 2.0.0)
+          - Sid: OperatorAdminApi
+            Effect: Allow
+            Action: execute-api:Invoke
+            Resource: !Sub "arn:aws:execute-api:us-east-1:${AWS::AccountId}:*/pruebas/*/v1/admin/*"
 
   # pruebas: rol con el que CloudFormation crea los recursos
   CfnExecPruebasRole:
@@ -471,6 +476,8 @@ Resources:
                   - logs:DeleteLogGroup
                   - logs:PutRetentionPolicy
                   - logs:DeleteRetentionPolicy
+                  - logs:PutMetricFilter
+                  - logs:DeleteMetricFilter
                   - logs:TagResource
                   - logs:UntagResource
                   - logs:ListTagsForResource
@@ -480,7 +487,9 @@ Resources:
                     aws:RequestedRegion: us-east-1
               - Sid: DescribeLogGroups
                 Effect: Allow
-                Action: logs:DescribeLogGroups
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:DescribeMetricFilters
                 Resource: !Sub "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:*"
                 Condition:
                   StringEquals:
@@ -888,6 +897,11 @@ Resources:
             Condition:
               StringEquals:
                 aws:RequestedRegion: us-west-1
+          # Rol de operador: API de administración (spec 003, constitución 2.0.0)
+          - Sid: OperatorAdminApi
+            Effect: Allow
+            Action: execute-api:Invoke
+            Resource: !Sub "arn:aws:execute-api:us-west-1:${AWS::AccountId}:*/produccion/*/v1/admin/*"
 
   # produccion: rol con el que CloudFormation crea los recursos
   CfnExecProduccionRole:
@@ -961,6 +975,8 @@ Resources:
                   - logs:DeleteLogGroup
                   - logs:PutRetentionPolicy
                   - logs:DeleteRetentionPolicy
+                  - logs:PutMetricFilter
+                  - logs:DeleteMetricFilter
                   - logs:TagResource
                   - logs:UntagResource
                   - logs:ListTagsForResource
@@ -970,7 +986,9 @@ Resources:
                     aws:RequestedRegion: us-west-1
               - Sid: DescribeLogGroups
                 Effect: Allow
-                Action: logs:DescribeLogGroups
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:DescribeMetricFilters
                 Resource: !Sub "arn:aws:logs:us-west-1:${AWS::AccountId}:log-group:*"
                 Condition:
                   StringEquals:

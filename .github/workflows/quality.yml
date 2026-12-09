@@ -36,6 +36,21 @@ jobs:
       - run: uv run pytest --cov --cov-fail-under=80
         env:
           MONGODB_TEST_URI: mongodb://localhost:27017
+      # Go (constitución 2.0.0, Principio X)
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: gofmt
+        run: test -z "$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
+      - run: go vet ./...
+      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: go test (unitarias + integración contra mongo:8)
+        env:
+          MONGODB_TEST_URI: mongodb://localhost:27017
+        run: |
+          go test -race -coverprofile=coverage.out ./...
+          go run ./tools/covergate -profile coverage.out -min 80
       - name: gitleaks
         run: >-
           docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro"

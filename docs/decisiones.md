@@ -1,0 +1,365 @@
+# Registro de decisiones
+
+Para Omar y quien llegue después: qué se decidió, por qué y qué alternativas se descartaron. Cada
+decisión tiene un número estable; si una se revierte, no se borra: se agrega otra que la reemplaza.
+
+Formato: **Contexto** (qué problema había) · **Decisión** · **Por qué** · **Alternativas
+descartadas** · **Consecuencias** (qué cambia, qué hay que vigilar).
+
+---
+
+## D-001 · Lambdas híbridas: Go por defecto, Python solo con una librería que lo pague
+
+**Contexto**: la constitución 1.5.0 fijaba Python para todo porque `satcfdi` armaba el XML, lo
+sellaba y hacía el PDF. Revisando la API de SW (Software Sapien) encontramos que el servicio
+**Emisión Timbrado JSON** (`POST /v4/cfdi33/issue/json/v4`) recibe el comprobante en JSON, lo sella
+con el CSD que el emisor tiene cargado en SW y devuelve el XML timbrado, el UUID, la cadena original
+y el QR. El PDF también lo genera SW (`POST /pdf/v1/api/GeneratePdf`).
+
+**Decisión**: constitución 2.0.0, Principio X. Toda Lambda, herramienta o módulo va en **Go**; Python
+solo si una librería ahorra trabajo real y se anota en el plan. Dependencias de Go permitidas sin
+justificación: `aws-lambda-go`, `aws-sdk-go-v2` y el driver oficial de MongoDB.
+
+**Por qué**:
+- Sin XML ni sellado propios, `satcfdi` ya no aporta nada: lo que queda es validar, recalcular,
+  asignar folio, cuidar la idempotencia y llamar a SW. Nada de eso necesita librerías.
+- Go arranca más rápido en frío (importa en el autorizador, que corre en cada solicitud no cacheada)
+  y no arrastra dependencias.
+- El único lugar donde Python sí se paga hoy es la **carga de catálogos SAT**: el SAT los publica en
+  `.xls` (formato BIFF antiguo) y leerlos en Go exigiría una librería externa; en Python, `xlrd`.
+
+**Alternativas descartadas**:
+- Seguir con Python y `satcfdi`: obliga a sellar localmente, es decir, a tener la llave privada del
+  CSD, que la constitución prohíbe guardar.
+- Todo en Go, incluidos los catálogos: habría que escribir o importar un lector de BIFF.
+
+**Consecuencias**:
+- El `health` en Python (spec 001, T012) se porta a Go. `config.py` y `observability.py` se quedan
+  para la Lambda de catálogos en Python.
+- Los contratos que comparten ambos lenguajes (HMAC del token, formato de logs) se fijan con
+  vectores de prueba compartidos en `testdata/`.
+
+## D-002 · Montos con un decimal propio sobre `math/big`
+
+**Contexto**: el Principio IV prohíbe flotantes. Go no trae un tipo decimal en la biblioteca
+estándar.
+
+**Decisión**: paquete `internal/money` con un tipo `Decimal` inmutable (entero `*big.Int` + escala),
+suma, resta, multiplicación, redondeo `ROUND_HALF_UP` y comparación. El JSON se lee como cadena o
+`json.Number`, nunca como `float64`.
+
+**Por qué**: cumple la regla sin una dependencia externa (`shopspring/decimal` habría sido la
+alternativa); el conjunto de operaciones que necesita el CFDI es pequeño y se prueba completo.
+
+## D-003 · Idempotencia en dos barreras: índice único propio + `customid` de SW
+
+**Contexto**: el peor error posible es timbrar dos veces. Si SW no responde (timeout), no sabemos el
+UUID, y el servicio "Recuperar XML por UUID" solo sirve si ya lo tienes.
+
+**Decisión**: (1) índice único `tenant + emisor + Idempotency-Key` en MongoDB, como ya decía la
+constitución; (2) cada envío a SW usa el endpoint **Timbrado V4** con el header `customid` =
+`hex(SHA-256(tenant|rfc|llave))`. SW rechaza un segundo timbrado con el mismo `customid`.
+
+**Por qué**: si la Lambda muere después de llamar a SW y antes de guardar el resultado, el
+reintento vuelve a llamar con el mismo `customid` y SW no timbra otra vez. El hash evita mandar a
+SW la llave del cliente tal cual y la hace de longitud fija.
+
+## D-004 · Administración por API con autenticación IAM, sin frontend por ahora
+
+**Contexto**: había que dar de alta emisores, tenants, tokens y CSD. La spec 001 lo resolvía con
+un CLI de Python ejecutado por el operador.
+
+**Decisión**: spec 003, API `/v1/admin/...` con `authorizer: aws_iam` (firma SigV4), más una
+política de recurso en API Gateway que niega `/v1/admin/*` a cualquier principal que no sea el rol
+de operador del ambiente (que se asume con MFA). Reemplaza al CLI de tokens.
+
+**Por qué**:
+- No crea credenciales nuevas: se reutiliza el rol de operador con MFA que ya existía.
+- La web de administración, cuando llegue, llama a la misma API; solo agrega su propio acceso
+  (Cognito u otro) en otra spec.
+- Un token de tenant no puede, por construcción, llegar a la administración.
+
+**Alternativas descartadas**: token de administración en el mismo autorizador (otra credencial
+estática que rotar y proteger); seguir con el CLI (no sirve a la web futura).
+
+## D-005 · Datos de clientes fuera del repositorio
+
+**Contexto**: recibimos los JSON de tres emisores reales (RFC, razón social, series, plantillas). El
+repositorio es **público** en GitHub.
+
+**Decisión**: ningún dato de cliente entra al repo (Principio IX). Se cargan con la API de
+administración como datos de cada ambiente. Las pruebas usan RFC de prueba del SAT (por ejemplo
+`EKU9003173C9`) y tenants ficticios. `.gitignore` excluye `/clientes/` por si alguien los guarda
+localmente.
+
+## D-006 · Retención de IVA del 4 % en fletes: se configura, no se codifica
+
+**Contexto**: los JSON de los clientes dicen que la retención del 4 % "solo aplica cuando el emisor
+es persona física". Nuestra lectura de la LIVA (art. 1-A, fr. II, inciso c) es que la retiene la
+**persona moral que recibe** el servicio de autotransporte, sin importar el tipo de persona del
+transportista.
+
+**Decisión**: el sistema no decide la regla. Las plantillas de concepto de cada emisor declaran sus
+traslados y retenciones; el timbrado valida que sean aritméticamente correctos (spec 002, FR-015).
+**Pendiente**: confirmación del área contable antes de producción.
+
+## D-007 · Serverless Framework v4 y no SAM
+
+**Contexto**: en otros proyectos usamos SAM. Este repo ya tiene Serverless v4, OIDC y CI.
+
+**Decisión**: se mantiene Serverless v4 (lo fija la constitución). Las funciones Go se compilan con
+`make` (`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 -tags lambda.norpc`) a `bin/<función>.zip` y se
+declaran con `runtime: provided.al2023`, `architecture: arm64` y `package.artifact`, con
+`package.individually: true` (documentado así en la guía de funciones de Serverless v4).
+
+**Por qué**: cambiar de herramienta a mitad de proyecto no aporta y rompe el pipeline que ya está
+validado (T022). ARM64 es más barato y Go compila igual para esa arquitectura.
+
+## D-008 · Spec 001 terminada en Go; el health de Python se retira
+
+**Contexto**: la spec 001 tenía pendientes el autorizador, `migrate`, el cliente de MongoDB y el CLI
+de tokens, planeados en Python.
+
+**Decisión**: se implementaron en Go con los mismos contratos (`specs/001-infra-cicd/contracts/`)
+y las mismas pruebas traducidas. El `health` en Python se borró: dos implementaciones del mismo
+endpoint solo invitan a que diverjan. `config.py` y `observability.py` se quedan para la Lambda de
+catálogos (D-001). La tabla de equivalencias está al inicio de `specs/001-infra-cicd/tasks.md`.
+
+**Detalles que importan**:
+- Formato del token y HMAC fijados con `testdata/token_vectors.json`, calculados con `openssl` y
+  Python (no con el código que prueban).
+- El autorizador nunca responde `Deny` ante una falla de la base o del pepper: devuelve error y
+  API Gateway responde 503 (`AUTHORIZER_FAILURE`), que no se cachea.
+- `migrate` nunca borra ni modifica índices: si uno existe con otra definición, responde
+  `status: error` (`index_conflict`).
+
+## D-009 · Puertas de Go en CI y `tools/covergate`
+
+**Decisión**: `quality.yml` corre `gofmt`, `go vet`, `staticcheck` (versión fija con `go run`, sin
+instalar nada global), `go test -race` contra el `mongo:8` del job y `tools/covergate`, un programa
+de 100 líneas que exige ≥ 80 % global y ≥ 90 % en los paquetes fiscales (`internal/money`,
+`internal/sat`, `internal/cfdi`). `ci.yml` compila las Lambdas (`make build`) antes de
+`serverless package`.
+
+**Por qué no golangci-lint**: `go vet` + `staticcheck` cubren lo que necesitamos y no agregan otra
+herramienta con su propia configuración.
+
+## D-010 · Cambios en la plantilla de arranque (`infra/bootstrap/github-oidc.yml`)
+
+**Contexto**: todo rol que crea el pipeline tiene una *permissions boundary*. El rol de operador
+necesita `execute-api:Invoke` sobre `/v1/admin/*` (D-004) y la boundary no lo permitía.
+
+**Decisión**: se agregó `OperatorAdminApi` a las boundaries de ambos ambientes. **Un administrador
+debe volver a desplegar el stack de arranque** (`docs/runbooks/bootstrap.md`) antes del primer
+despliegue con la spec 003; si no, el operador recibe 403 en la administración aunque su rol diga
+lo contrario.
+
+**Por qué el id del usage plan se lee de los Outputs del stack**: la Lambda de administración
+necesita el usage plan para asociar cada token nuevo. Pasarlo como variable de entorno crea una
+dependencia circular en CloudFormation (función → usage plan → stage → métodos → función). La
+boundary ya permite `cloudformation:DescribeStacks` sobre el propio stack, así que se lee el output
+`UsagePlanId` en tiempo de ejecución.
+
+## D-011 — Integración del PR #2 (Fase 4 en Python) con la rama en Go
+
+**Contexto**: el PR #2 se mergeó a `main` con la Fase 4 de la spec 001 en Python (`db/client.py`,
+`db/indexes.py`, `handlers/migrate.py`, `handlers/health.py`). La rama `003-admin-api` ya tenía esas
+mismas tareas en Go (D-008).
+
+**Decisión**: al integrar `main` se conserva la versión en Go de `health`, `migrate` e índices, y se
+retiran los equivalentes en Python con sus pruebas. Se conservan `db/client.py` y su prueba (los usará
+la Lambda de catálogos en Python, spec 005) y `docs/runbooks/atlas.md`.
+
+**Por qué**: tener los índices definidos en dos lenguajes es la forma más fácil de que un día
+diverjan y `migrate` falle con `IndexConflictError`. Los nombres, llaves y respuestas (`skipped`,
+`ok`, `error` con `index_conflict`/`database_unavailable`) del PR #2 coinciden con los de Go, así que
+el runbook y el contrato `contracts/migrate.md` siguen valiendo sin cambios.
+
+**Para Omar**: si agregas un índice, va en `internal/mongodb/indexes.go` (con su prueba en
+`indexes_test.go` e `integration_test.go`).
+
+## D-012 — Forma de la API de administración
+
+**Decisión**: una sola Lambda en Go (`cmd/admin`) con `net/http.ServeMux` sobre el evento de API
+Gateway (`internal/httpapi`). Los casos de uso viven en `internal/admin.Service`, que solo conoce
+interfaces (`ports.go`); `cmd/admin` es el único lugar que arma los adaptadores reales.
+
+**Por qué**: una Lambda por ruta serían ~20 funciones y roles casi iguales. Con `ServeMux` las rutas se
+prueban con `httptest` sin AWS, y el `Service` se prueba con dobles en memoria.
+
+**Detalles que conviene saber**:
+- Los dobles en memoria están en `internal/admin/memory.go` (código normal, no `_test.go`) para que
+  los usen también las pruebas del handler. El linker los descarta del binario porque producción no
+  los referencia. Mismo patrón que `catalog.Memory`.
+- Errores: `internal/apperr` define `type` → código HTTP (`validation` 422, `conflict` 409,
+  `pac` 502, `unavailable` 503…). Un error que no sea `apperr` sale como 500 genérico y su detalle
+  solo va al log. La spec 002 usará el mismo formato.
+- `PATCH` usa `admin.Opt[T]` para distinguir "no enviado" de `null` (p. ej. quitar una serie).
+- Control optimista con `version` en emisores, tenants y plantillas; sin transacciones (el Mongo de CI
+  es standalone).
+
+## D-013 — Validación del CSD sin abrir la llave
+
+**Decisión**: del `.cer` leemos con `crypto/x509` el RFC (OID 2.5.4.45), el número (el serial son los
+dígitos ASCII), la vigencia y si es FIEL (KeyUsage con `keyAgreement`/`dataEncipherment`). La llave y la
+contraseña no se abren: se reenvían a SW, que valida que correspondan al certificado.
+
+**Por qué**: abrir el PKCS#8 cifrado del SAT exige algoritmos (PBES2/DES3) que la biblioteca estándar
+de Go no trae, y no aporta nada: SW lo valida de todas formas. Así la llave nunca se descifra en
+nuestra infraestructura. `UploadCSDInput` implementa `String()` para que un `%v` accidental no imprima
+la contraseña.
+
+**Pendiente de validar en pruebas**: la regla FIEL/CSD por KeyUsage con certificados reales del SAT
+(las pruebas usan certificados sintéticos).
+
+## D-014 — Credenciales de SW: token infinito recomendado
+
+**Decisión**: el secreto `valheis-timbrado/<stage>/sw` acepta `{"token"}` (token infinito del portal
+de SW) o `{"user","password"}`. Con usuario y contraseña, el cliente pide un token de sesión, lo cachea
+hasta 5 min antes de `expires_in` y lo renueva una vez ante un 401. Las fechas sin zona que devuelve SW
+se interpretan en hora del centro de México (UTC−6, sin horario de verano desde 2022).
+
+**Por qué**: el token infinito evita guardar la contraseña de la cuenta y una llamada de autenticación.
+
+## D-015 — Contrato con la carga de catálogos (spec 005)
+
+**Decisión**: la Lambda de catálogos (Python) escribe cada renglón en `catalogos` con
+`_id = "<catálogo>:<clave>"` y campos `catalogo`, `clave`, `descripcion`, `attrs` (cadenas),
+`vigencia_desde` y `vigencia_hasta`; y **al terminar** un catálogo completo escribe
+`catalogos_meta {_id: "<catálogo>"}`. Para Go, un catálogo sin ese documento no está cargado y la
+validación falla cerrada (503 `catalog_unavailable`): nunca se acepta un dato sin validar.
+
+`attrs` usa estos nombres: en `c_RegimenFiscal`, `fisica` y `moral` ("Sí"/"No"); en `c_TasaOCuota`,
+`rango_o_fijo`, `valor_minimo`, `valor_maximo`, `impuesto` (ISR/IVA/IEPS), `factor`, `traslado`
+y `retencion`.
+
+## D-016 — Auditoría
+
+**Decisión**: un registro por operación en `admin_audit`, con `before`/`after` guardados en su forma
+JSON (la del contrato), así las tasas quedan como texto y nunca como float. Si la escritura falla
+3 veces, la operación **no** se revierte: se emite un log `event=audit_write_failed` con el registro
+completo y la alarma `admin-incidents` avisa. Lo mismo para una API key que no se pudo borrar tras una
+emisión fallida (`event=orphan_api_key`).
+
+**Por qué**: revertir un cambio ya aplicado (p. ej. un CSD ya cargado en SW) es más riesgoso que
+completar la auditoría desde el log. Los rechazos que hace API Gateway antes de invocar la Lambda
+(firma inválida u otro rol) no llegan a `admin_audit`; quedan en la métrica 4XX y su alarma.
+
+## D-017 — Reglas de `objeto_imp` en plantillas
+
+**Decisión**: `02` exige al menos un impuesto; `01`, `03` y `04` no llevan impuestos; los demás
+valores del catálogo no tienen regla adicional por ahora. Una retención no puede ser `Exento`; un
+traslado `Exento` no lleva tasa. Las tasas se normalizan a 6 decimales y se validan contra
+`c_TasaOCuota` (fija o rango, por impuesto, factor y traslado/retención).
+
+**Para contabilidad**: confirmar si `05`–`08` requieren reglas específicas antes de usarlos.
+
+## D-018 — Cambios al bootstrap que requieren redespliegue manual
+
+Además de D-010, esta rama agrega al rol de ejecución de CloudFormation `logs:PutMetricFilter`,
+`logs:DeleteMetricFilter` y `logs:DescribeMetricFilters` (filtro de la alarma de D-016). Un
+administrador debe redesplegar `infra/bootstrap/github-oidc.yml` **antes** del primer despliegue de
+esta rama, o CloudFormation fallará al crear `AdminIncidentsFilter`.
+
+## D-019 — Formato de entrada del timbrado (spec 002)
+
+**Decisión**: el cuerpo es `{"cfdi_Comprobante": {...}}` en la convención XML→JSON de las plantillas
+de los clientes: atributos con `@`, elementos como objetos, elementos repetidos como arreglos (o un
+objeto si es uno solo). Los nombres de elemento pueden llevar prefijo (`cfdi:`, `cfdi_`, `pago20:`,
+`cartaporte31:`/`_`) o no; se normalizan antes de leer. Todos los valores **deben ser cadenas**: un
+número JSON se rechaza. Cualquier llave desconocida se rechaza con su ruta
+(`Conceptos.Concepto[1].@Foo`) y se informan todos los errores, no solo el primero.
+
+**Por qué**: es el formato que ya generan los clientes, corresponde 1:1 con el XML del Anexo 20 y
+evita que un importe pase por float (`116.5` vs `"116.50"`). Un solo juego de structs
+(`internal/cfdi`) sirve para leer el JSON y escribir el XML: la llave JSON se deriva del tag `xml`,
+así no hay dos modelos que se desincronicen.
+
+**No soportado (error explícito)**: Addenda, ComplementoConcepto, Parte y transporte marítimo, aéreo
+o ferroviario en Carta Porte.
+
+**Para los clientes**: sus plantillas no traen impuestos por concepto (`Concepto.Impuestos`). El
+Anexo 20 los exige con `ObjetoImp = 02`, y el servicio los valida (FR-013). Hay que pedirles que los
+envíen. `Serie`, `Folio`, `Emisor` y `LugarExpedicion` pueden omitirse: el servicio los asigna.
+
+## D-020 — El servicio genera el XML; SW sella y timbra
+
+**Decisión**: el servicio genera el XML sin sellar (`Sello`, `NoCertificado` y `Certificado` vacíos)
+y lo manda a la emisión de SW con `customid`. El `IdCCP` de la Carta Porte, si el cliente no lo
+envía, se genera de forma determinista a partir del `customid` (`CCC` + 5-4-4-4-12 hex), para que un
+reintento produzca exactamente el mismo XML.
+
+**Por qué**: el XML lo definen los XSD del SAT. La emisión JSON de SW no documenta cómo representar
+los complementos. Los XML de referencia (`testdata/cfdi/*.xml`) se revisan a mano en cada cambio
+(`go test ./internal/cfdi -run TestXMLReferencia -update` y revisar el diff).
+
+**Pendiente de validar en pruebas** (T014): que SW acepte los atributos de sello vacíos en la
+emisión por XML.
+
+## D-021 — Validación previa al timbrado: reglas, tolerancias y catálogos
+
+**Dónde**: `internal/cfdi/validate`. Se corre sobre el comprobante ya completado (serie, folio,
+emisor) y devuelve **todos** los errores con su ruta, el motivo y el valor esperado.
+
+**Aritmética** (Anexo 20, sin tolerancias propias):
+- Importe del concepto entre `(Cantidad ∓ ½·10^-dc)·(ValorUnitario ∓ ½·10^-dv)`, truncado abajo y
+  redondeado arriba a los decimales del Importe. Igual para el Importe de cada impuesto con
+  `(Base ∓ ½·10^-db)·TasaOCuota`.
+- Base de cada impuesto = Importe − Descuento del concepto, salvo el IVA de un concepto que traslada
+  IEPS (su base incluye el IEPS).
+- SubTotal, Descuento, impuestos agrupados y Total: suma de los conceptos redondeada a los
+  decimales de la moneda (`c_Moneda.decimales`), comparación exacta.
+
+**REP**: `ImpuestosP` y `Totales` se comparan contra la suma de los documentos convertida con
+`EquivalenciaDR` / `TipoCambioP`, con tolerancia de **una unidad del último decimal por documento**
+(por pago, en `Totales`). Es el margen que generan los redondeos por documento; el SAT hace la
+validación definitiva.
+
+**Fecha de emisión**: entre 72 h antes y 65 min después de la hora del centro de México (el margen
+cubre Quintana Roo). El SAT valida con la zona del código postal.
+
+**No se valida (y por qué)**: el tipo de cambio contra Banxico (no hay fuente confiable en línea;
+el SAT lo valida), saldos y parcialidades contra pagos previos (FR-026), el corredor
+interoceánico, transporte marítimo/aéreo/ferroviario.
+
+**Contrato de catálogos (amplía D-015, para la spec 005)**:
+| Catálogo | Clave | `attrs` |
+|---|---|---|
+| `c_Moneda` | código | `decimales`, `porcentaje_variacion` |
+| `c_UsoCFDI` | código | `fisica`, `moral` ("Sí"/"No"), `regimen_receptor` (regímenes separados por coma) |
+| `c_ClaveProdServCP` | código | `material_peligroso` ("0", "1" o "0,1") |
+| `c_ConfigAutotransporte` | código | `remolque` ("0", "1" o "0,1") |
+| `c_Estado` | `<pais>:<estado>` | — |
+| `c_Municipio` | `<estado>:<municipio>` | — |
+| `c_Localidad` | `<estado>:<localidad>` | — |
+| `c_Colonia` | `<cp>:<colonia>` | — |
+
+Si `c_Moneda` no trae `decimales`, la validación falla cerrada (503), igual que con un catálogo no
+cargado.
+
+## D-022 — Qué queda ligado a la llave de idempotencia y cómo se resuelven los pendientes
+
+**Decisión**:
+- Los rechazos **previos al PAC** (JSON inválido, emisor no autorizado o incompleto, validación
+  fiscal) **no** crean la llave ni consumen folio. El cliente corrige y reintenta con la misma llave.
+  Es el criterio de Stripe: solo se guarda el resultado si la operación empezó a ejecutarse.
+- A partir de que la validación pasa, la llave queda ligada a la **huella** del comprobante (el
+  JSON ya normalizado: los prefijos o una lista enviada como objeto no la cambian). Otra huella con
+  la misma llave es `409 idempotency_conflict`. Un rechazo del PAC sí queda guardado y el reintento
+  devuelve el mismo error sin volver a llamar al PAC (FR-007).
+- El folio se asigna **una vez** y el XML enviado se guarda en la solicitud: todo reintento envía
+  exactamente el mismo XML con el mismo `customid`.
+- Ante una respuesta ambigua del PAC se reintenta una vez en la misma invocación. Si sigue ambigua,
+  la respuesta es `202` con `estado: pendiente` y la llave queda libre. El siguiente reintento
+  vuelve a enviar el mismo XML: si SW ya lo había timbrado, responde `CFDI3307` con el UUID y el
+  servicio recupera el XML (`pendiente_resuelto`). **No hay proceso en segundo plano**: el
+  reintento del cliente (o la consulta por llave, que muestra el estado) resuelve el pendiente.
+- Una llave en proceso por otra invocación responde `409 in_progress` con `Retry-After: 5`. El
+  lease (60 s) es mayor que el timeout de la Lambda, así que nunca hay dos procesos sobre la misma
+  llave.
+- Si el PDF falla, el timbrado es exitoso (`pdf_url: null`) y la consulta lo vuelve a intentar.
+- Los UUID se guardan y buscan en mayúsculas (SW los devuelve en minúsculas en algunos servicios).
+
+**FR-026**: para REP y notas de crédito, los UUID relacionados que este servicio emitió se
+verifican (mismo emisor y receptor; REP sobre PPD; la nota no excede el total original si es de la
+misma moneda). Los UUID que no conoce (emitidos con otro PAC) no se validan.

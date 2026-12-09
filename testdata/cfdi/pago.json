@@ -1,0 +1,63 @@
+{
+  "cfdi:Comprobante": {
+    "@Version": "4.0",
+    "@Fecha": "2026-12-07T10:00:00",
+    "@Moneda": "XXX",
+    "@SubTotal": "0",
+    "@Total": "0",
+    "@TipoDeComprobante": "P",
+    "@Exportacion": "01",
+    "cfdi:Receptor": {
+      "@Rfc": "URE180429TM6",
+      "@Nombre": "UNIVERSIDAD ROBOTICA ESPAÑOLA",
+      "@DomicilioFiscalReceptor": "86991",
+      "@RegimenFiscalReceptor": "601",
+      "@UsoCFDI": "CP01"
+    },
+    "cfdi:Conceptos": {
+      "cfdi:Concepto": [
+        {"@ClaveProdServ": "84111506", "@Cantidad": "1", "@ClaveUnidad": "ACT", "@Descripcion": "Pago", "@ValorUnitario": "0", "@Importe": "0", "@ObjetoImp": "01"}
+      ]
+    },
+    "cfdi:Complemento": {
+      "pago20:Pagos": {
+        "@Version": "2.0",
+        "pago20:Totales": {
+          "@TotalRetencionesIVA": "400.00",
+          "@TotalTrasladosBaseIVA16": "10000.00",
+          "@TotalTrasladosImpuestoIVA16": "1600.00",
+          "@MontoTotalPagos": "11200.00"
+        },
+        "pago20:Pago": [
+          {
+            "@FechaPago": "2026-12-06T12:00:00",
+            "@FormaDePagoP": "03",
+            "@MonedaP": "MXN",
+            "@TipoCambioP": "1",
+            "@Monto": "11200.00",
+            "pago20:DoctoRelacionado": [
+              {
+                "@IdDocumento": "6F1C2B0E-3A4D-4E5F-8A9B-0C1D2E3F4A5B",
+                "@MonedaDR": "MXN",
+                "@EquivalenciaDR": "1",
+                "@NumParcialidad": "1",
+                "@ImpSaldoAnt": "11200.00",
+                "@ImpPagado": "11200.00",
+                "@ImpSaldoInsoluto": "0.00",
+                "@ObjetoImpDR": "02",
+                "pago20:ImpuestosDR": {
+                  "pago20:RetencionesDR": {"pago20:RetencionDR": [{"@BaseDR": "10000.00", "@ImpuestoDR": "002", "@TipoFactorDR": "Tasa", "@TasaOCuotaDR": "0.040000", "@ImporteDR": "400.00"}]},
+                  "pago20:TrasladosDR": {"pago20:TrasladoDR": [{"@BaseDR": "10000.00", "@ImpuestoDR": "002", "@TipoFactorDR": "Tasa", "@TasaOCuotaDR": "0.160000", "@ImporteDR": "1600.00"}]}
+                }
+              }
+            ],
+            "pago20:ImpuestosP": {
+              "pago20:RetencionesP": {"pago20:RetencionP": [{"@ImpuestoP": "002", "@ImporteP": "400.00"}]},
+              "pago20:TrasladosP": {"pago20:TrasladoP": [{"@BaseP": "10000.00", "@ImpuestoP": "002", "@TipoFactorP": "Tasa", "@TasaOCuotaP": "0.160000", "@ImporteP": "1600.00"}]}
+            }
+          }
+        ]
+      }
+    }
+  }
+}

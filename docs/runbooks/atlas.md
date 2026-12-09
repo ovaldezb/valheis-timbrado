@@ -50,7 +50,7 @@ atlas accessLists create 0.0.0.0/0 --type cidrBlock --projectId "$PROJECT" --com
 
 ## 3. Usuarios de base de datos
 
-Son tres, todos de tipo *AWS IAM Role*:
+Son cuatro, todos de tipo *AWS IAM Role*:
 
 ```bash
 R="arn:aws:iam::$ACCOUNT:role/valheis-timbrado-$STAGE"
@@ -61,7 +61,13 @@ atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-aut
   --role "read@$DB.tenants,read@$DB.api_keys"
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-operator" \
   --role "readWrite@$DB.tenants,readWrite@$DB.api_keys"
+# API de administración (spec 003): solo sus colecciones; catálogos de solo lectura
+atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-admin" \
+  --role "readWrite@$DB.tenants,readWrite@$DB.api_keys,readWrite@$DB.emisores,readWrite@$DB.plantillas,readWrite@$DB.folios,readWrite@$DB.admin_audit,read@$DB.catalogos,read@$DB.catalogos_meta"
 ```
+
+El usuario `-operator` queda solo para emergencias documentadas: la operación diaria va por la API de
+administración ([bootstrap.md](./bootstrap.md), paso 5).
 
 ## 4. Verificar que no hay contraseñas
 
@@ -74,10 +80,10 @@ for u in users:
     print(u["username"], u.get("awsIAMType"), u.get("x509Type"),
           [(r["roleName"], r["databaseName"], r.get("collectionName")) for r in u["roles"]])
 bad = [u["username"] for u in users if u.get("awsIAMType") != "ROLE"]
-sys.exit(f"PROHIBIDO: usuarios que no son de rol IAM: {bad}" if bad or len(users) != 3 else 0)'
+sys.exit(f"PROHIBIDO: usuarios que no son de rol IAM: {bad}" if bad or len(users) != 4 else 0)'
 ```
 
-Esperado: exactamente tres usuarios, con `ROLE` y los permisos del paso 3 (el autorizador solo `read`). Si
+Esperado: exactamente cuatro usuarios, con `ROLE` y los permisos del paso 3 (el autorizador solo `read`). Si
 aparece cualquier otro, bórralo antes de continuar. **Repite este paso en cada revisión de seguridad** y
 cada vez que se cambie un usuario: sin restricción de red, un usuario con contraseña quedaría expuesto a
 internet. El permiso del autorizador se comprueba aquí porque es un rol de servicio que una persona no
@@ -103,7 +109,8 @@ La aplicación rechaza una URI con usuario, sin `MONGODB-AWS` o que cambie TLS. 
 
 Vuelve a ejecutar el workflow de despliegue del ambiente, que invoca `migrate` y prueba el health.
 
-Esperado: `migrate` responde `status: ok` con `api_keys_api_key_id_unique` y `api_keys_tenant`, y el health
+Esperado: `migrate` responde `status: ok` con la lista de `internal/mongodb/indexes.go` en `indexes_applied`
+(`api_keys_api_key_id_unique`, `api_keys_tenant` y los de las colecciones de administración), y el health
 `database: connected` (requiere el token de humo; ver [bootstrap.md](./bootstrap.md)).
 
 | Síntoma | Causa habitual |
