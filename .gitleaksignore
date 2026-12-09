@@ -1,0 +1,6 @@
+# Falsos positivos revisados de gitleaks (huella: commit:archivo:regla:línea).
+# El CI escanea el historial de todas las ramas, así que la huella debe estar aquí aunque el
+# commit viva en otra rama. No se reescribe historia: se ignora el hallazgo exacto.
+
+# Prefijo de llave S3 de un acuse de prueba (RFC genérico del SAT), no es un secreto (spec 009).
+05723b7a13cb956d13b89f83214a1479ab432f9a:internal/stamping/cancelacion_test.go:generic-api-key:68
