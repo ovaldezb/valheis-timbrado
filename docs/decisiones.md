@@ -464,7 +464,7 @@ y lectura de `emisores` y catálogos.
 ## D-025 — Despliegue continuo: un flujo reutilizable, token de humo descubierto, IAM con lista blanca (spec 001)
 
 **Qué**: `deploy.yml` (reutilizable) hace build, drift, `serverless deploy`, `migrate` y
-`tests/smoke` para un stage. `deploy-pruebas.yml` (merge a `main`) y `deploy-produccion.yml` (tag
+`smoke` para un stage. `deploy-pruebas.yml` (merge a `main`) y `deploy-produccion.yml` (tag
 `vX.Y.Z`, con `verify` y aprobación del environment) solo lo llaman.
 
 **Por qué así**:
@@ -477,7 +477,20 @@ y lectura de `emisores` y catálogos.
 - **Token de humo descubierto en API Gateway**: el plan original usaba la CLI de tokens, que se
   reemplazó por la API de administración (D-004). El tenant `smoke-<stage>` se da de alta por la
   API; sus API keys se llaman `smoke-<stage>-<últimos 4>` y el job toma la habilitada más reciente y
-  la enmascara. No hay que copiar el token a un secreto de GitHub ni rotarlo en dos lugares.
+  la enmascara. No hay que copiar el token a un secreto de GitHub ni rotarlo en dos lugares. Como
+  `--name-query` busca por prefijo, el job filtra el nombre exacto `smoke-<stage>-XXXX`.
+- **Las pruebas de humo viven en `smoke/`, fuera de `tests/`**: `tests/conftest.py` pone
+  credenciales falsas de AWS (moto) al importarse y antes de cada prueba, y reemplazaba las
+  credenciales OIDC del job. En CI corren con `SMOKE_REQUIRED=1`: si falta una variable (un output
+  renombrado) fallan en vez de saltarse y dejar el commit habilitado para producción sin probar.
+- **Límite de tasa sin romper las demás pruebas**: la prueba calienta la caché del autorizador (el
+  throttling se aplica después) y manda ráfagas de 20 hasta tres veces; al terminar espera a que el
+  cupo de la llave de humo se recargue, y `get_health` reintenta una vez ante un 429.
+- **Aislamiento antes de que exista producción**: la prueba del bucket ajeno acepta `NoSuchBucket`.
+  Sin eso, pruebas nunca quedaría en verde mientras producción no existe, y el `verify` de
+  producción no dejaría crearla.
+- **Serverless con versión exacta** (`frameworkVersion` igual al lanzador de `package.json`): sin
+  ella v4 descarga la última 4.x y los dos ambientes podrían desplegarse con versiones distintas.
 - **`verify` de producción** acepta un commit cuyo deployment en pruebas tuvo `success` aunque hoy
   esté `inactive`: así se puede liberar un commit anterior o hacer rollback.
 - **Drift solo advierte**: un cambio manual en la consola no debe bloquear un arreglo urgente; la
@@ -486,7 +499,9 @@ y lectura de `emisores` y catálogos.
   ARN con el stage y la región del stage). Sin plantilla empaquetada arma los roles desde
   `serverless.yml`, así corre en `quality` y en local, no solo en `package`. Se verificó con
   mutaciones (comodín, otra región, permiso extra): las tres fallan. Agregar un permiso obliga a
-  tocar la lista a propósito, y eso se ve en el PR.
+  tocar la lista a propósito, y eso se ve en el PR. Los roles no pueden llevar
+  `ManagedPolicyArns`, y las políticas sueltas (`AWS::IAM::Policy` / `ManagedPolicy`) asociadas a
+  un rol entran a su lista blanca.
 
 **Pendiente de un administrador** (requiere AWS, Atlas y GitHub): environments y variables (runbook
 de bootstrap §6), primer despliegue, token de humo y las validaciones T026, T029, T045 y T059.

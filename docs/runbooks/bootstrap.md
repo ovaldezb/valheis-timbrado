@@ -135,7 +135,7 @@ vt POST /v1/admin/emisores/EKU9003173C9/csd "@/tmp/csd.json"; rm -P /tmp/csd.jso
 
 Los despliegues los hacen `deploy-pruebas.yml` (cada merge a `main`) y `deploy-produccion.yml` (tag
 `vX.Y.Z`, con aprobación), con el flujo común `deploy.yml`: `serverless deploy`, `migrate` y pruebas
-de humo (`tests/smoke`).
+de humo (`smoke`).
 
 1. En GitHub → *Settings → Environments*, crea `pruebas` y `produccion` (este con *Required
    reviewers*). En cada uno:
@@ -153,4 +153,4 @@ de humo (`tests/smoke`).
 
    En producción, igual con `smoke-produccion`.
 3. Vuelve a ejecutar el workflow (*Re-run failed jobs*). El job busca la API key habilitada más
-   reciente cuyo nombre empieza con `smoke-<stage>` y la enmascara en los logs.
+   reciente que se llame exactamente `smoke-<stage>-XXXX` y la enmascara en los logs.
