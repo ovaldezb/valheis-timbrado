@@ -4,7 +4,7 @@ import json
 
 import boto3
 
-from tests.smoke.conftest import Ambiente
+from smoke.conftest import Ambiente
 
 ALARMAS = ("fallos-plataforma", "fallos-pac", "latencia-pac", "saldo-bajo", "vigia-errors")
 

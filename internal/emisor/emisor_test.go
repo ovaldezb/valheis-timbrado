@@ -50,7 +50,9 @@ func TestEvaluarMotivos(t *testing.T) {
 	if !slices.Contains(c[Pago].Motivos, MotivoSinSerie) || !slices.Contains(c[Egreso].Motivos, MotivoSinSerie) {
 		t.Errorf("series: %+v %+v", c[Pago], c[Egreso])
 	}
-	if !slices.Contains(c[Nomina].Motivos, MotivoSinRegistroPatronal) {
+	// Sin registro patronal la nómina sigue habilitada: los asimilados (TipoContrato 09, 10, 99) no
+	// lo usan y el validador lo exige solo con TipoContrato 01 a 08 (D-023).
+	if !slices.Equal(c[Nomina].Motivos, []string{MotivoInactivo, MotivoSinRegimen}) {
 		t.Errorf("nomina: %+v", c[Nomina])
 	}
 }

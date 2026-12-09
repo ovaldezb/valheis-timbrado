@@ -1,6 +1,6 @@
 """Lambda de carga de catálogos. Se invoca a mano (docs/runbooks/catalogos.md), no por API.
 
-Evento: {"url": "https://omawww.sat.gob.mx/.../catCFDI_V_4_20250115.xls"} o
+Evento: {"url": "http://omawww.sat.gob.mx/.../catCFDI_V_4_20250115.xls"} o
 {"s3_key": "catalogos/catNomina.xls"}; opcionales "grupo", "catalogos" (lista) y "forzar".
 """
 
@@ -16,7 +16,6 @@ import boto3
 
 from valheis_timbrado.catalogos.definiciones import Grupo
 from valheis_timbrado.catalogos.fuente import (
-    PREFIJO,
     FuenteInvalidaError,
     descargar,
     guardar_copia,
@@ -91,14 +90,15 @@ def procesar(
         contenido, archivo = descargar(sol.url)
     else:
         contenido, archivo = leer_s3(s3, nombre_bucket, sol.s3_key)
+    # La evidencia se guarda antes de tocar los catálogos: si la carga o la copia fallan a la
+    # mitad, ningún catalogos_meta apunta a un sha256 sin su archivo (D-024). La llave lleva el
+    # SHA-256, así otro archivo subido con el mismo nombre no la reemplaza.
+    copia = guardar_copia(
+        s3, nombre_bucket, contenido, archivo, hashlib.sha256(contenido).hexdigest()
+    )
     resumen = cargador.cargar(
         contenido, archivo, grupo=sol.grupo, solo=sol.catalogos, forzar=sol.forzar
     )
-    copia = sol.s3_key
-    if sol.url or not sol.s3_key.startswith(PREFIJO):
-        copia = guardar_copia(
-            s3, nombre_bucket, contenido, archivo, hashlib.sha256(contenido).hexdigest()
-        )
     for r in resumen.resultados:
         nivel = logger.error if r.estado == "error" else logger.info
         nivel(

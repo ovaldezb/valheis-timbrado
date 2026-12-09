@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import requests
 
-from tests.smoke.conftest import Ambiente
+from smoke.conftest import Ambiente
 
 LLAVES = {"status", "environment", "region", "version", "commit", "database", "checked_at"}
 
@@ -18,7 +18,8 @@ def test_health(ambiente: Ambiente, get_health: Callable[[str | None], requests.
     assert cuerpo["region"] == ambiente.region
     assert cuerpo["version"] == ambiente.version
     assert cuerpo["commit"] == ambiente.commit
-    assert cuerpo["status"] in {"ok", "degraded"}
+    # El handler responde 503 con "degraded"; con el 200 de arriba solo puede ser "ok".
+    assert cuerpo["status"] == "ok"
     texto = r.text.lower()
     for prohibido in ("arn:aws", "mongodb", "traceback", "panic", "goroutine"):
         assert prohibido not in texto, prohibido

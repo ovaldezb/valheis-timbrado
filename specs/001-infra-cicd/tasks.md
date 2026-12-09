@@ -64,7 +64,7 @@ en este archivo.
 
 - [X] T001 Inicializar el repositorio git con rama por defecto `main` y crear `.gitignore` en la raíz (Python, `.venv/`, `.serverless/`, `node_modules/`, `requirements.txt` generado, `.coverage`, `.mypy_cache/`, `.ruff_cache/`, `.pytest_cache/`). No hacer commit sin autorización del usuario.
 - [X] T002 Crear `pyproject.toml` y `.python-version` (`3.13`): proyecto `valheis-timbrado`, `requires-python = ">=3.13,<3.14"`; dependencias `pymongo[aws]>=4.10`, `aws-lambda-powertools>=3`; grupo dev `boto3`, `boto3-stubs[ssm,s3,apigateway,cloudformation,secretsmanager,lambda]`, `ruff`, `mypy`, `pytest`, `pytest-cov`, `moto[ssm,s3,secretsmanager,apigateway,cloudformation]>=5`, `requests`, `types-requests`. Configurar ruff (`line-length = 100`, `target-version = "py313"`, reglas `E,F,I,B,UP,S,N,SIM`, permitir `S101` en `tests/`), mypy (`strict = true`, `packages = ["valheis_timbrado"]`, `mypy_path = "src"`), pytest (`testpaths = ["tests"]`, marcadores `integration` y `smoke`, `addopts = "-m 'not smoke'"`) y coverage (`source = ["src/valheis_timbrado"]`, `fail_under = 80`). Generar `uv.lock` con `uv lock`.
-- [X] T003 [P] Crear el esqueleto de paquetes: `src/valheis_timbrado/__init__.py` (expone `__version__`), `src/valheis_timbrado/db/__init__.py`, `src/valheis_timbrado/handlers/__init__.py`, `src/valheis_timbrado/py.typed`, `tests/__init__.py`, `tests/unit/__init__.py`, `tests/integration/__init__.py`, `tests/smoke/__init__.py`.
+- [X] T003 [P] Crear el esqueleto de paquetes: `src/valheis_timbrado/__init__.py` (expone `__version__`), `src/valheis_timbrado/db/__init__.py`, `src/valheis_timbrado/handlers/__init__.py`, `src/valheis_timbrado/py.typed`, `tests/__init__.py`, `tests/unit/__init__.py`, `tests/integration/__init__.py`, `smoke/__init__.py`.
 - [X] T004 [P] Crear `package.json` (privado, `engines.node >= 20`) con `devDependencies` fija `serverless@^4`; generar `package-lock.json` con `npm install`.
 - [X] T005 [P] Crear `.gitleaks.toml` que extienda la configuración por defecto (`[extend] useDefault = true`) y agregue dos reglas: URIs de MongoDB con credenciales (`mongodb(\+srv)?://[^/\s:@]+:[^/\s@]+@`) y tokens de tenant (`vht_[0-9A-Za-z]{43}`); allowlist solo para `uv.lock` y `package-lock.json`.
 
@@ -311,9 +311,9 @@ integrada.
 
 ### Pruebas (escribir primero)
 
-- [X] T023 [P] [US2] Crear `tests/smoke/conftest.py`: marca todas las pruebas con `pytest.mark.smoke`. Lee `SMOKE_BASE_URL`, `SMOKE_API_KEY`, `SMOKE_STAGE`, `SMOKE_REGION`, `EXPECTED_VERSION` y `EXPECTED_COMMIT`, y hace `skip` si faltan. Fixture `http` (sesión `requests` con timeout de 10 s) y helper `get_health(api_key: str | None)`.
-- [X] T024 [P] [US2] Escribir `tests/smoke/test_health.py`: con la API key de humo responde 200; las llaves coinciden exactamente con el esquema `Health`; `environment == SMOKE_STAGE`, `region == SMOKE_REGION`, `version == EXPECTED_VERSION`, `commit == EXPECTED_COMMIT`; `status ∈ {ok, degraded}`; la respuesta no contiene trazas, ARNs ni la URI de la base de datos.
-- [X] T057 [P] [US5] Escribir `tests/smoke/test_database.py`: el health reporta `database: connected`.
+- [X] T023 [P] [US2] Crear `smoke/conftest.py`: marca todas las pruebas con `pytest.mark.smoke`. Lee `SMOKE_BASE_URL`, `SMOKE_API_KEY`, `SMOKE_STAGE`, `SMOKE_REGION`, `EXPECTED_VERSION` y `EXPECTED_COMMIT`, y hace `skip` si faltan. Fixture `http` (sesión `requests` con timeout de 10 s) y helper `get_health(api_key: str | None)`.
+- [X] T024 [P] [US2] Escribir `smoke/test_health.py`: con la API key de humo responde 200; las llaves coinciden exactamente con el esquema `Health`; `environment == SMOKE_STAGE`, `region == SMOKE_REGION`, `version == EXPECTED_VERSION`, `commit == EXPECTED_COMMIT`; `status ∈ {ok, degraded}`; la respuesta no contiene trazas, ARNs ni la URI de la base de datos.
+- [X] T057 [P] [US5] Escribir `smoke/test_database.py`: el health reporta `database: connected`.
 
 ### Implementación
 
@@ -327,7 +327,7 @@ integrada.
     4. `npx serverless deploy --stage pruebas` con `APP_VERSION=main-${GITHUB_SHA::7}`, `APP_COMMIT=$GITHUB_SHA`, `ALARM_EMAIL=${{ secrets.ALARM_EMAIL }}` y `SERVERLESS_ACCESS_KEY`.
     5. Leer `ServiceEndpoint` con `aws cloudformation describe-stacks --stack-name valheis-timbrado-pruebas`.
     6. Obtener el token de humo con `aws apigateway get-api-keys --name-query smoke-pruebas --include-values` (si hay varios, el habilitado más reciente) y enmascararlo con `::add-mask::`. Si no existe, fallar con "emite el token de humo con `valheis_timbrado.tools.tokens issue --tenant smoke-pruebas`".
-    7. Ejecutar `uv run pytest tests/smoke -m smoke` con las variables `SMOKE_*` y `EXPECTED_*`.
+    7. Ejecutar `uv run pytest smoke -m smoke` con las variables `SMOKE_*` y `EXPECTED_*`.
 - [X] T055 [US5] En `.github/workflows/deploy-pruebas.yml`, después del deploy y antes de las pruebas de humo:
   - Invocar `npx serverless invoke --stage pruebas --function migrate` y analizar la respuesta con `jq`.
   - Si `status == "error"` o la invocación falla, fallar el job; si es `skipped`, emitir `::warning::`.
@@ -388,15 +388,15 @@ solicitudes en 1 s → al menos una 429; Object Lock según el ambiente; alarma 
 
 ### Pruebas y validación
 
-- [X] T040 [P] [US4] Escribir `tests/smoke/test_api_protection.py`:
+- [X] T040 [P] [US4] Escribir `smoke/test_api_protection.py`:
   - Health sin header → 401.
   - Health con un token aleatorio con formato válido (`vht_` + 43 base62) que no está registrado en el stage → 403. Equivale al token de otro ambiente, que no está en este usage plan ni en esta base (y cada ambiente tiene su propio pepper).
   - 7 solicitudes concurrentes en 1 s con la llave de humo → al menos una 429.
-- [X] T041 [P] [US4] Escribir `tests/smoke/test_storage.py` (boto3 con las credenciales OIDC del job):
+- [X] T041 [P] [US4] Escribir `smoke/test_storage.py` (boto3 con las credenciales OIDC del job):
   - En ambos stages, `get_object_lock_configuration` del bucket `CfdiBucketName` devuelve `Mode` GOVERNANCE (pruebas) o COMPLIANCE (producción) y `Years=5`.
   - Solo en pruebas, reutilizar un único objeto `smoke/lock-test.txt`: crearlo solo si no existe y después intentar `delete_object` con su `VersionId`, que debe dar `AccessDenied`.
   - En producción no se escribe ningún objeto.
-- [X] T042 [P] [US4] Escribir `tests/smoke/test_isolation.py`, con las credenciales del rol de despliegue del job:
+- [X] T042 [P] [US4] Escribir `smoke/test_isolation.py`, con las credenciales del rol de despliegue del job:
   - `cloudformation.describe_stacks(StackName="valheis-timbrado-<otro>")` en la región del otro ambiente → `AccessDenied`.
   - `s3.get_bucket_object_lock_configuration` del bucket del otro ambiente → `AccessDenied`.
   - `secretsmanager.describe_secret("valheis-timbrado/<otro>/sw")` en la otra región → `AccessDenied`.
@@ -407,7 +407,7 @@ solicitudes en 1 s → al menos una 429; Object Lock según el ambiente; alarma 
   - Ningún statement menciona el nombre ni la región del otro stage.
   - No hay `Resource: "*"`. Única excepción al nombre del stage: los ARN `arn:aws:apigateway:<región>::/apikeys*` y `/usageplans/*/keys` del rol `-operator`, que no admiten prefijo; se exige su región.
   - El rol `-authorizer` solo tiene `ssm:GetParameter` sobre `/valheis-timbrado/<stage>/mongodb/uri` y `secretsmanager:GetSecretValue` sobre `valheis-timbrado/<stage>/token-pepper-*` (además de logs); el rol `-lambda` solo tiene `ssm:GetParameter` sobre `/valheis-timbrado/<stage>/mongodb/uri` (además de logs) y ningún `secretsmanager:GetSecretValue`; el rol `-operator` exige MFA y solo tiene los permisos de T036; ningún rol puede leer `valheis-timbrado/<stage>/sw`.
-- [ ] T045 [US4] Validar quickstart §7 y §8 en ambos ambientes: todas las pruebas de `tests/smoke` y `tests/unit/test_iam_policies.py` en verde (SC-005, SC-006). Forzar un error en pruebas, por ejemplo invocando el autorizador con un evento inválido, y confirmar que el correo de alarma llega en 10 min o menos.
+- [ ] T045 [US4] Validar quickstart §7 y §8 en ambos ambientes: todas las pruebas de `smoke` y `tests/unit/test_iam_policies.py` en verde (SC-005, SC-006). Forzar un error en pruebas, por ejemplo invocando el autorizador con un evento inválido, y confirmar que el correo de alarma llega en 10 min o menos.
 
 **Checkpoint**: US4 funciona (FR-013 a FR-018, FR-023, FR-024, SC-005, SC-006).
 
@@ -477,9 +477,9 @@ Task: "T031 tests/unit/test_authorizer.py"
 Task: "T032 tests/unit/test_tokens_cli.py"
 
 # Pruebas en paralelo de la parte B (Fase 8):
-Task: "T040 tests/smoke/test_api_protection.py"
-Task: "T041 tests/smoke/test_storage.py"
-Task: "T042 tests/smoke/test_isolation.py"
+Task: "T040 smoke/test_api_protection.py"
+Task: "T041 smoke/test_storage.py"
+Task: "T042 smoke/test_isolation.py"
 Task: "T043 tests/unit/test_iam_policies.py"
 ```
 

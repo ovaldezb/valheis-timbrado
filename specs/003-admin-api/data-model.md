@@ -27,10 +27,9 @@ Base `valheis_timbrado_<stage>`. Fechas en UTC. Todos los documentos editables l
 | `ingreso` | `series.ingreso` |
 | `pago` | `series.pago` |
 | `egreso` | `series.egreso` |
-| `nomina` | `series.nomina` y `registro_patronal` |
+| `nomina` | `series.nomina` (el `registro_patronal` no se exige aquí: los asimilados no lo usan; el validador lo pide con `TipoContrato` 01–08, D-023) |
 
-Motivos posibles: `inactivo`, `sin_regimen_fiscal`, `sin_serie`, `sin_registro_patronal`,
-`sin_csd`, `csd_vencido`. Advertencia: `csd_por_vencer` (< 30 días).
+Motivos posibles: `inactivo`, `sin_regimen_fiscal`, `sin_serie`, `sin_csd`, `csd_vencido`. Advertencia: `csd_por_vencer` (< 30 días).
 
 ## `plantillas`
 

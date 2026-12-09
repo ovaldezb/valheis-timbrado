@@ -53,4 +53,4 @@ CloudWatch: 5 alarmas nuevas ─▶ SNS (correo) · tablero valheis-timbrado-<st
 - **Consola** (Vitest): cliente del API, tablero, filtros y rastreo, estado de cuenta, cierre con
   confirmación, CSV, tarifas con validación.
 - **IAM**: la lista blanca de `tests/unit/test_iam_policies.py` incluye el grupo de logs del vigía.
-- **Humo**: `tests/smoke/test_control.py` (alarmas, regla del vigía, tablero).
+- **Humo**: `smoke/test_control.py` (alarmas, regla del vigía, tablero).

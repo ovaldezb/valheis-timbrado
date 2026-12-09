@@ -81,7 +81,7 @@ Un token de `produccion` usado en `pruebas`:
 - no existe en el usage plan de pruebas;
 - su HMAC no está en la base de pruebas, y además cada ambiente tiene su propio pepper.
 
-El resultado es 403. La prueba está en `tests/smoke/test_api_protection.py`.
+El resultado es 403. La prueba está en `smoke/test_api_protection.py`.
 
 ## Logs
 

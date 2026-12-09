@@ -6,7 +6,7 @@ import boto3
 import pytest
 from botocore.exceptions import ClientError
 
-from tests.smoke.conftest import Ambiente
+from smoke.conftest import Ambiente
 
 MODO = {"pruebas": "GOVERNANCE", "produccion": "COMPLIANCE"}
 LLAVE = "smoke/lock-test.txt"
@@ -14,8 +14,6 @@ LLAVE = "smoke/lock-test.txt"
 
 @pytest.fixture
 def s3(ambiente: Ambiente) -> Any:
-    if not ambiente.bucket:
-        pytest.skip("falta SMOKE_BUCKET")
     return boto3.client("s3", region_name=ambiente.region)
 
 
