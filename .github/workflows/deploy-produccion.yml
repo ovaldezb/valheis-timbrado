@@ -46,7 +46,7 @@ jobs:
         run: |
           # Cuenta un status success en el historial aunque el último sea inactive (hubo despliegues
           # más nuevos): así se pueden liberar commits anteriores y hacer rollback.
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=pruebas&sha=$GITHUB_SHA" --jq '.[].id'); do
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=pruebas&sha=$GITHUB_SHA" --paginate --jq '.[].id'); do
             estados=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" --paginate --jq '.[].state')
             if grep -qx success <<<"$estados"; then
               echo "desplegado en pruebas (deployment $id)"; exit 0

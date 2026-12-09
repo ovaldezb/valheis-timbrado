@@ -28,13 +28,12 @@ const AvisoVencimiento = 30 * 24 * time.Hour
 
 // Motivos de configuración incompleta.
 const (
-	MotivoInactivo            = "inactivo"
-	MotivoSinRegimen          = "sin_regimen_fiscal"
-	MotivoSinSerie            = "sin_serie"
-	MotivoSinRegistroPatronal = "sin_registro_patronal"
-	MotivoSinCSD              = "sin_csd"
-	MotivoCSDVencido          = "csd_vencido"
-	AdvertenciaCSDPorVencer   = "csd_por_vencer"
+	MotivoInactivo          = "inactivo"
+	MotivoSinRegimen        = "sin_regimen_fiscal"
+	MotivoSinSerie          = "sin_serie"
+	MotivoSinCSD            = "sin_csd"
+	MotivoCSDVencido        = "csd_vencido"
+	AdvertenciaCSDPorVencer = "csd_por_vencer"
 )
 
 // Series por tipo de documento; nil = sin serie.
@@ -131,9 +130,6 @@ func (e Emisor) Evaluar(now time.Time) (map[TipoDoc]Completitud, []string) {
 		motivos := append([]string{}, comunes...)
 		if s := e.Series.Get(t); s == nil || *s == "" {
 			motivos = append(motivos, MotivoSinSerie)
-		}
-		if t == Nomina && (e.RegistroPatronal == nil || *e.RegistroPatronal == "") {
-			motivos = append(motivos, MotivoSinRegistroPatronal)
 		}
 		out[t] = Completitud{Completo: len(motivos) == 0, Motivos: motivos}
 	}

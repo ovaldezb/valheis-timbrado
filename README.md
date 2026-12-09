@@ -33,7 +33,7 @@ administrador ──aws lambda invoke──▶ Lambda catalogos (Python + xlrd) 
   de permisos están en `infra/bootstrap/github-oidc.yml`.
 - **Despliegue**: merge a `main` → pruebas (`deploy-pruebas.yml`); tag `vX.Y.Z` de un commit ya
   probado → producción con aprobación (`deploy-produccion.yml`). Ambos aplican índices (`migrate`) y
-  corren `tests/smoke`.
+  corren `smoke`.
 - Las reglas del proyecto están en la constitución (`.specify/memory/constitution.md`) y **el porqué
   de cada decisión** en [`docs/decisiones.md`](docs/decisiones.md).
 

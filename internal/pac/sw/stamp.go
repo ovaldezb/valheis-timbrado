@@ -24,13 +24,14 @@ import (
 // reintentar una vez).
 const TimeoutTimbrado = 10 * time.Second
 
-// Plantillas de PDF de SW por tipo de documento (ver research R6; se confirman en T014).
+// Plantillas genéricas de PDF de SW por tipo de documento, con los templateId de
+// https://developers.sw.com.mx/knowledge-base/plantillas-pdf/ (consultada el 2026-12-08).
 var PlantillasPDF = map[emisor.TipoDoc]string{
-	emisor.IngresoCartaPorte: "cartaporte31",
+	emisor.IngresoCartaPorte: "billoflading40cp31",
 	emisor.Ingreso:           "cfdi40",
 	emisor.Egreso:            "cfdi40",
 	emisor.Pago:              "payment20",
-	emisor.Nomina:            "nomina12",
+	emisor.Nomina:            "payroll40",
 }
 
 var (

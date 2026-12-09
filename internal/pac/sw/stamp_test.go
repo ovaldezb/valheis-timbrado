@@ -169,7 +169,7 @@ func TestPDF(t *testing.T) {
 	pdf := base64.StdEncoding.EncodeToString([]byte("%PDF-1.4"))
 	s.responde("POST", "/pdf/v1/api/GeneratePdf", 200, `{"data":{"contentB64":"`+pdf+`","contentSizeBytes":8,"uuid":"`+uuidPrueba+`"},"status":"success","responseCode":200}`)
 	b, err := c.PDF(ctx, []byte("<x/>"), emisor.IngresoCartaPorte)
-	if err != nil || string(b) != "%PDF-1.4" || s.lastBody["templateId"] != "cartaporte31" || s.lastBody["xmlContent"] != "<x/>" {
+	if err != nil || string(b) != "%PDF-1.4" || s.lastBody["templateId"] != "billoflading40cp31" || s.lastBody["xmlContent"] != "<x/>" {
 		t.Fatalf("%q %v %v", b, err, s.lastBody)
 	}
 	if _, err := c.PDF(ctx, nil, "otro"); apperr.As(err).Code != "pdf_template" {

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -181,9 +182,28 @@ def _patron(plantilla_arn: str, stage: str) -> re.Pattern[str]:
     return re.compile(re.escape(texto).replace(re.escape("{a}"), r"\d{12}"))
 
 
+POLITICAS_SUELTAS = ("AWS::IAM::Policy", "AWS::IAM::ManagedPolicy")
+
+
 def roles(stage: str) -> dict[str, dict[str, Any]]:
+    """Propiedades de cada rol, con los documentos de las políticas sueltas que se le asocian
+    (`AWS::IAM::Policy` / `AWS::IAM::ManagedPolicy` con el rol en `Roles`) agregados a `Policies`:
+    así la lista blanca también los revisa."""
     recursos = plantilla(stage)["Resources"]
-    return {k: r["Properties"] for k, r in recursos.items() if r["Type"] == "AWS::IAM::Role"}
+    salida = {
+        k: {**r["Properties"], "Policies": list(r["Properties"].get("Policies", []))}
+        for k, r in recursos.items()
+        if r["Type"] == "AWS::IAM::Role"
+    }
+    for k, r in recursos.items():
+        if r["Type"] not in POLITICAS_SUELTAS:
+            continue
+        asociados = r["Properties"].get("Roles", [])
+        assert asociados, f"{k}: política suelta sin rol (¿usuario o grupo?)"
+        for ref in asociados:
+            assert isinstance(ref, dict) and set(ref) == {"Ref"} and ref["Ref"] in salida, (k, ref)
+            salida[ref["Ref"]]["Policies"].append(r["Properties"])
+    return salida
 
 
 def permisos(
@@ -231,6 +251,41 @@ def test_lista_blanca_exacta(stage: str) -> None:
             assert any(a == ac and _patron(p, stage).fullmatch(r) for ac, r, _ in reales), (
                 f"{rol}: falta {a} → {p}"
             )
+
+
+@pytest.mark.parametrize("stage", ["pruebas", "produccion"])
+def test_sin_politicas_administradas(stage: str) -> None:
+    # Una política administrada (p. ej. AmazonS3FullAccess) saltaría la lista blanca: solo se
+    # permiten políticas en línea o sueltas, que sí se revisan.
+    for logico, props in roles(stage).items():
+        assert not props.get("ManagedPolicyArns"), (logico, props.get("ManagedPolicyArns"))
+
+
+def test_politicas_sueltas_entran_a_la_lista_blanca(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = plantilla("pruebas")
+    rol = next(k for k, r in base["Resources"].items() if r["Type"] == "AWS::IAM::Role")
+    extra = {
+        "Type": "AWS::IAM::ManagedPolicy",
+        "Properties": {
+            "Roles": [{"Ref": rol}],
+            "PolicyDocument": {
+                "Statement": [{"Effect": "Allow", "Action": "s3:*", "Resource": "*"}]
+            },
+        },
+    }
+    falsa = {**base, "Resources": {**base["Resources"], "Extra": extra}}
+    monkeypatch.setattr(sys.modules[__name__], "plantilla", lambda stage: falsa)
+    with pytest.raises(AssertionError):
+        test_lista_blanca_exacta("pruebas")
+    falsa["Resources"][rol] = {
+        **base["Resources"][rol],
+        "Properties": {
+            **base["Resources"][rol]["Properties"],
+            "ManagedPolicyArns": ["arn:aws:iam::aws:policy/AmazonS3FullAccess"],
+        },
+    }
+    with pytest.raises(AssertionError):
+        test_sin_politicas_administradas("pruebas")
 
 
 @pytest.mark.parametrize("stage", ["pruebas", "produccion"])

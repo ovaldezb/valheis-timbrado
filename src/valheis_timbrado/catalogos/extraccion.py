@@ -53,15 +53,21 @@ def hojas_de(definicion: Definicion, hojas: Sequence[Hoja]) -> list[Hoja]:
 def _encabezados(renglones: Sequence[Sequence[Celda]], i: int) -> tuple[list[frozenset[str]], int]:
     """Palabras de cada columna del encabezado en el renglón i y dónde empiezan los datos.
 
-    Si el renglón siguiente tiene la primera celda vacía y algo más, es un subencabezado (celdas
-    combinadas del SAT: "Aplica para tipo persona" sobre "Física" y "Moral"): cada columna une su
-    encabezado (o el de la izquierda, si está combinado) con su subencabezado.
+    El renglón siguiente es un subencabezado solo si viene de celdas combinadas del SAT
+    ("Aplica para tipo persona" sobre "Física" y "Moral"): primera celda vacía y algún texto
+    debajo de una celda vacía del encabezado. Cada columna une su encabezado (o el de la
+    izquierda, si está combinado) con su subencabezado. Un renglón de datos con la primera celda
+    vacía no cumple la segunda condición, porque todas sus celdas con valor están bajo una
+    columna con encabezado, y se carga como dato.
     """
     arriba = [normaliza_encabezado(c) for c in renglones[i]]
     abajo: list[str] = []
     if i + 1 < len(renglones):
         sig = [normaliza_encabezado(c) for c in renglones[i + 1]]
-        if sig and sig[0] == "" and any(sig):
+        bajo_combinada = any(
+            texto and (j >= len(arriba) or arriba[j] == "") for j, texto in enumerate(sig)
+        )
+        if sig and sig[0] == "" and bajo_combinada:
             abajo = sig
     columnas = []
     anterior = ""

@@ -39,7 +39,7 @@ un tag `v*`, no obtiene credenciales.
      3. `serverless deploy --stage pruebas`, con
         `APP_VERSION=main-${GITHUB_SHA::7}` y `APP_COMMIT=$GITHUB_SHA`.
      4. Invoca `migrate`.
-     5. `pytest tests/smoke`. La URL sale de la salida del stack. El token de humo (API key
+     5. `pytest smoke`. La URL sale de la salida del stack. El token de humo (API key
         `smoke-pruebas`, emitida con el CLI de tokens) se obtiene con
         `aws apigateway get-api-keys --name-query smoke-pruebas --include-values` y se enmascara.
         Si no existe, el job falla con el mensaje "emite el token de humo con
@@ -68,7 +68,7 @@ un tag `v*`, no obtiene credenciales.
      2. Detección de drift del stack (solo advertencia; nunca falla el job).
      3. `serverless deploy --stage produccion`, con `APP_VERSION=<tag>`.
      4. Invoca `migrate`.
-     5. `pytest tests/smoke`, con el token `smoke-produccion` obtenido igual que en pruebas.
+     5. `pytest smoke`, con el token `smoke-produccion` obtenido igual que en pruebas.
 - **Rollback**: ejecutar `workflow_dispatch` sobre el tag anterior. Pasa por la misma
   verificación y aprobación.
 

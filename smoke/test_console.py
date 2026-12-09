@@ -5,13 +5,15 @@ import os
 import pytest
 import requests
 
-from tests.smoke.conftest import TIMEOUT_S, Ambiente
+from smoke.conftest import TIMEOUT_S, Ambiente
 
 
 @pytest.fixture
 def consola() -> str:
     url = os.environ.get("SMOKE_CONSOLE_URL", "")
     if not url:
+        if os.environ.get("SMOKE_REQUIRED") == "1":
+            pytest.fail("falta SMOKE_CONSOLE_URL")
         pytest.skip("falta SMOKE_CONSOLE_URL")
     return url.rstrip("/")
 
