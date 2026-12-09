@@ -235,7 +235,7 @@ func (s *Service) existente(ctx context.Context, sol Solicitud, h string, c *cfd
 		r.Reintento = true
 		return r, nil
 	case Rechazada:
-		ev.Evento, ev.Estatus, ev.Error = EvReintento, EstatusError, sol.Error
+		ev.Evento, ev.Estatus, ev.Error = EvReintento, EstatusError, paraBitacora(ev.Tipo, sol.Error)
 		s.registrar(ctx, ev)
 		return Resultado{}, sol.Error.Err()
 	}
