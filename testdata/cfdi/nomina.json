@@ -1,0 +1,90 @@
+{
+  "cfdi_Comprobante": {
+    "@Version": "4.0",
+    "@Fecha": "2026-12-07T10:00:00",
+    "@MetodoPago": "PUE",
+    "@Moneda": "MXN",
+    "@SubTotal": "7650.00",
+    "@Descuento": "900.00",
+    "@Total": "6750.00",
+    "@TipoDeComprobante": "N",
+    "@Exportacion": "01",
+    "cfdi_Receptor": {
+      "@Rfc": "XIQB891116QE4",
+      "@Nombre": "BERENICE XIMO QUEZADA",
+      "@DomicilioFiscalReceptor": "01000",
+      "@RegimenFiscalReceptor": "605",
+      "@UsoCFDI": "CN01"
+    },
+    "cfdi_Conceptos": {
+      "cfdi_Concepto": {
+        "@ClaveProdServ": "84111505",
+        "@Cantidad": "1",
+        "@ClaveUnidad": "ACT",
+        "@Descripcion": "Pago de nómina",
+        "@ValorUnitario": "7650.00",
+        "@Importe": "7650.00",
+        "@Descuento": "900.00",
+        "@ObjetoImp": "01"
+      }
+    },
+    "cfdi_Complemento": {
+      "nomina12_Nomina": {
+        "@Version": "1.2",
+        "@TipoNomina": "O",
+        "@FechaPago": "2026-11-30",
+        "@FechaInicialPago": "2026-11-16",
+        "@FechaFinalPago": "2026-11-30",
+        "@NumDiasPagados": "15.000",
+        "@TotalPercepciones": "7600.00",
+        "@TotalDeducciones": "900.00",
+        "@TotalOtrosPagos": "50.00",
+        "nomina12_Receptor": {
+          "@Curp": "XIQB891116MDFMZR02",
+          "@NumSeguridadSocial": "12345678901",
+          "@FechaInicioRelLaboral": "2020-01-01",
+          "@Antigüedad": "P360W",
+          "@TipoContrato": "01",
+          "@Sindicalizado": "No",
+          "@TipoJornada": "01",
+          "@TipoRegimen": "02",
+          "@NumEmpleado": "120",
+          "@Departamento": "Operaciones",
+          "@Puesto": "Operador",
+          "@RiesgoPuesto": "1",
+          "@PeriodicidadPago": "04",
+          "@CuentaBancaria": "002215911558451274",
+          "@SalarioBaseCotApor": "490.22",
+          "@SalarioDiarioIntegrado": "506.85",
+          "@ClaveEntFed": "HID"
+        },
+        "nomina12_Percepciones": {
+          "@TotalSueldos": "7600.00",
+          "@TotalGravado": "7300.00",
+          "@TotalExento": "300.00",
+          "nomina12_Percepcion": [
+            {"@TipoPercepcion": "001", "@Clave": "001", "@Concepto": "Sueldo", "@ImporteGravado": "7000.00", "@ImporteExento": "0.00"},
+            {
+              "@TipoPercepcion": "019", "@Clave": "019", "@Concepto": "Horas extra", "@ImporteGravado": "300.00", "@ImporteExento": "300.00",
+              "nomina12_HorasExtra": {"@Dias": "1", "@TipoHoras": "01", "@HorasExtra": "2", "@ImportePagado": "600.00"}
+            }
+          ]
+        },
+        "nomina12_Deducciones": {
+          "@TotalOtrasDeducciones": "200.00",
+          "@TotalImpuestosRetenidos": "700.00",
+          "nomina12_Deduccion": [
+            {"@TipoDeduccion": "001", "@Clave": "001", "@Concepto": "Seguridad social", "@Importe": "200.00"},
+            {"@TipoDeduccion": "002", "@Clave": "002", "@Concepto": "ISR", "@Importe": "700.00"}
+          ]
+        },
+        "nomina12_OtrosPagos": {
+          "nomina12_OtroPago": {
+            "@TipoOtroPago": "002", "@Clave": "002", "@Concepto": "Subsidio para el empleo", "@Importe": "50.00",
+            "nomina12_SubsidioAlEmpleo": {"@SubsidioCausado": "50.00"}
+          }
+        }
+      }
+    }
+  }
+}

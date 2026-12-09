@@ -1,4 +1,4 @@
-// Package cfdi modela el CFDI 4.0 y sus complementos (Carta Porte 3.1 y Pagos 2.0).
+// Package cfdi modela el CFDI 4.0 y sus complementos (Carta Porte 3.1, Pagos 2.0 y Nómina 1.2).
 //
 // Un solo juego de structs sirve para las dos representaciones:
 //   - XML del Anexo 20: el tag `xml` da el nombre con prefijo y el orden de los campos sigue la
@@ -20,6 +20,8 @@ const (
 	XSDCartaPorte = "http://www.sat.gob.mx/sitio_internet/cfd/CartaPorte/CartaPorte31.xsd"
 	NSPagos       = "http://www.sat.gob.mx/Pagos20"
 	XSDPagos      = "http://www.sat.gob.mx/sitio_internet/cfd/Pagos/Pagos20.xsd"
+	NSNomina      = "http://www.sat.gob.mx/nomina12"
+	XSDNomina     = "http://www.sat.gob.mx/sitio_internet/cfd/nomina/nomina12.xsd"
 	NSXsi         = "http://www.w3.org/2001/XMLSchema-instance"
 )
 
@@ -191,4 +193,5 @@ type Traslado struct {
 type Complemento struct {
 	CartaPorte *CartaPorte `xml:"cartaporte31:CartaPorte"`
 	Pagos      *Pagos      `xml:"pago20:Pagos"`
+	Nomina     *Nomina     `xml:"nomina12:Nomina"`
 }

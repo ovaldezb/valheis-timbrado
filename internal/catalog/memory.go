@@ -130,3 +130,31 @@ func Timbrado() *Memory {
 	m.Add(DocumentoAduanero, Entry{Clave: "01"})
 	return m
 }
+
+// Nomina extiende Timbrado con los catálogos del recibo de nómina (spec 004).
+func Nomina() *Memory {
+	m := Timbrado()
+	claves := func(cat string, cs ...string) {
+		for _, c := range cs {
+			m.Add(cat, Entry{Clave: c})
+		}
+	}
+	m.Add(RegimenFiscal, Entry{Clave: "605", Descripcion: "Sueldos y Salarios e Ingresos Asimilados a Salarios",
+		Attrs: map[string]string{"fisica": "Sí", "moral": "No"}})
+	m.Add(UsoCFDI, Entry{Clave: "CN01", Attrs: map[string]string{"fisica": "Sí", "moral": "No", "regimen_receptor": "605"}})
+	claves(ClaveProdServ, "84111505")
+	claves(TipoNomina, "O", "E")
+	claves(TipoContrato, "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "99")
+	claves(TipoJornada, "01", "02", "03", "99")
+	claves(TipoRegimen, "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "99")
+	claves(RiesgoPuesto, "1", "2", "3", "4", "5", "99")
+	claves(PeriodicidadPago, "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "99")
+	claves(Banco, "002", "012", "014", "072")
+	claves(TipoPercepcion, "001", "002", "014", "019", "022", "023", "025", "039", "044", "045")
+	claves(TipoDeduccion, "001", "002", "004", "006")
+	claves(TipoOtroPago, "001", "002", "003", "004", "999")
+	claves(TipoIncapacidad, "01", "02", "03", "04")
+	claves(TipoHoras, "01", "02", "03")
+	claves(OrigenRecurso, "IP", "IF", "IM")
+	return m
+}

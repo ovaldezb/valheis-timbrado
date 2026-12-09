@@ -17,7 +17,7 @@ paths:
         - in: path
           name: tipo
           required: true
-          schema: { type: string, enum: [ingreso-carta-porte, ingreso, pago, egreso] }
+          schema: { type: string, enum: [ingreso-carta-porte, ingreso, pago, egreso, nomina] }
         - in: header
           name: Idempotency-Key
           required: true
@@ -83,7 +83,8 @@ components:
       type: object
       description: >
         cfdi:Comprobante del Anexo 20 (CFDI 4.0). Complemento: CartaPorte (3.1, autotransporte) para
-        ingreso-carta-porte; Pagos (2.0) para pago. Ejemplos en testdata/cfdi/.
+        ingreso-carta-porte; Pagos (2.0) para pago; Nomina (1.2) para nomina (spec 004). Ejemplos
+        en testdata/cfdi/.
       additionalProperties: true
     Resultado:
       type: object

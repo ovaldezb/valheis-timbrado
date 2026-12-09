@@ -137,7 +137,10 @@ func (s *Service) Timbrar(ctx context.Context, in Entrada) (Resultado, error) {
 	if c.Receptor != nil {
 		ev.RFCReceptor = c.Receptor.Rfc
 	}
-	ev.Total, ev.Moneda = c.Total, c.Moneda
+	ev.Moneda = c.Moneda
+	if in.Tipo != emisor.Nomina { // la bitácora de nómina no lleva importes del empleado
+		ev.Total = c.Total
+	}
 	id := CustomID(in.TenantID, in.RFC, in.Llave)
 
 	sol, err := s.Solicitudes.Obtener(ctx, id)
@@ -196,7 +199,7 @@ func (s *Service) preparar(ctx context.Context, c *cfdi.Comprobante, in Entrada,
 	}
 	serie := *em.Series.Get(in.Tipo)
 	c.Completar(cfdi.Datos{Serie: serie, Rfc: em.RFC, Nombre: em.Nombre, RegimenFiscal: *em.RegimenFiscal,
-		LugarExpedicion: em.CodigoPostal, Semilla: CustomID(in.TenantID, in.RFC, in.Llave)})
+		LugarExpedicion: em.CodigoPostal, Semilla: CustomID(in.TenantID, in.RFC, in.Llave), RegistroPatronal: registro(em)})
 	err = s.Validador.Validate(ctx, in.Tipo, c)
 	if err == nil {
 		err = s.relacionadosPropios(ctx, in.Tipo, c)
@@ -232,7 +235,7 @@ func (s *Service) existente(ctx context.Context, sol Solicitud, h string, c *cfd
 		r.Reintento = true
 		return r, nil
 	case Rechazada:
-		ev.Evento, ev.Estatus, ev.Error = EvReintento, EstatusError, sol.Error
+		ev.Evento, ev.Estatus, ev.Error = EvReintento, EstatusError, paraBitacora(ev.Tipo, sol.Error)
 		s.registrar(ctx, ev)
 		return Resultado{}, sol.Error.Err()
 	}
@@ -322,7 +325,7 @@ func (s *Service) procesar(ctx context.Context, sol Solicitud, c *cfdi.Comproban
 		if gerr := s.Solicitudes.Guardar(ctx, sol); gerr != nil {
 			s.Log.Error("no se guardó el rechazo del PAC", "event", "state_write_failed", "customid", sol.ID, "error", gerr.Error())
 		}
-		ev.Evento, ev.Estatus, ev.Error = EvErrorPAC, EstatusError, e
+		ev.Evento, ev.Estatus, ev.Error = EvErrorPAC, EstatusError, paraBitacora(ev.Tipo, e)
 		s.registrar(ctx, ev)
 		return Resultado{}, err
 	default:
@@ -455,6 +458,33 @@ func (s *Service) registrar(ctx context.Context, ev Evento) {
 }
 
 func (s *Service) registrarError(ctx context.Context, ev Evento, evento, origen string, err error) {
-	ev.Evento, ev.Estatus, ev.Error = evento, EstatusError, info(origen, err)
+	ev.Evento, ev.Estatus, ev.Error = evento, EstatusError, paraBitacora(ev.Tipo, info(origen, err))
 	s.registrar(ctx, ev)
+}
+
+// paraBitacora quita de un error de nómina lo que puede traer datos del empleado (constitución:
+// la bitácora de nómina no lleva CURP, NSS, cuenta ni importes). El validador pone importes
+// calculados en Expected y el PAC puede citar valores del XML en el detalle. La respuesta al
+// cliente y la solicitud conservan el error completo.
+func paraBitacora(tipo string, e *ErrorInfo) *ErrorInfo {
+	if e == nil || tipo != string(emisor.Nomina) {
+		return e
+	}
+	c := *e
+	c.Detalle = ""
+	if len(e.Campos) > 0 {
+		c.Campos = make([]apperr.Field, len(e.Campos))
+		for i, f := range e.Campos {
+			c.Campos[i] = apperr.Field{Path: f.Path, Reason: f.Reason}
+		}
+	}
+	return &c
+}
+
+// registro es el registro patronal configurado del emisor (vacío si no tiene).
+func registro(em emisor.Emisor) string {
+	if em.RegistroPatronal == nil {
+		return ""
+	}
+	return *em.RegistroPatronal
 }

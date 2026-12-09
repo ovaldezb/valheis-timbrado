@@ -29,6 +29,12 @@ func (c *Comprobante) XML() ([]byte, error) {
 			comp.Pagos = &p
 			loc = append(loc, NSPagos, XSDPagos)
 		}
+		if comp.Nomina != nil {
+			n := *comp.Nomina
+			n.Xmlns = NSNomina
+			comp.Nomina = &n
+			loc = append(loc, NSNomina, XSDNomina)
+		}
 		out.Complemento = &comp
 	}
 	out.SchemaLocation = strings.Join(loc, " ")

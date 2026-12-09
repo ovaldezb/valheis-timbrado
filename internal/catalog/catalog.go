@@ -52,6 +52,21 @@ const (
 	RegimenAduanero   = "c_RegimenAduanero"
 	ParteTransporte   = "c_ParteTransporte"
 	DocumentoAduanero = "c_DocumentoAduanero"
+
+	// Nómina 1.2 (spec 004). ClaveEntFed usa c_Estado con la clave compuesta "MEX:<estado>".
+	TipoNomina       = "c_TipoNomina"
+	TipoContrato     = "c_TipoContrato"
+	TipoJornada      = "c_TipoJornada"
+	TipoRegimen      = "c_TipoRegimen"
+	RiesgoPuesto     = "c_RiesgoPuesto"
+	PeriodicidadPago = "c_PeriodicidadPago"
+	Banco            = "c_Banco"
+	TipoPercepcion   = "c_TipoPercepcion"
+	TipoDeduccion    = "c_TipoDeduccion"
+	TipoOtroPago     = "c_TipoOtroPago"
+	TipoIncapacidad  = "c_TipoIncapacidad"
+	TipoHoras        = "c_TipoHoras"
+	OrigenRecurso    = "c_OrigenRecurso"
 )
 
 // Entry es un renglón de un catálogo.
