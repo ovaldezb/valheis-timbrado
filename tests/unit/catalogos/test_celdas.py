@@ -43,6 +43,9 @@ def test_decimal_de() -> None:
     assert decimal_de(None, 6) == ""
     with pytest.raises(ValueError, match="no es un número"):
         decimal_de("abc", 6)
+    for valor in ("NaN", "-Infinity", "1e30"):
+        with pytest.raises(ValueError, match="no es un número"):
+            decimal_de(valor, 6)
 
 
 def test_fecha_de() -> None:
