@@ -703,3 +703,26 @@ func TestBitacoraDeNominaSinImportes(t *testing.T) {
 		t.Fatal("nil")
 	}
 }
+
+func TestReintentoDeNominaRechazadaSinDetalleEnBitacora(t *testing.T) {
+	e := nuevoNomina(t, ptr("B5510768108"))
+	e.mem.PAC.Errores = []error{apperr.New(apperr.Pac, "pac_error", "Rechazado por el PAC").WithDetail("NOM123 - CURP X")}
+	in := e.entrada(t, emisor.Nomina, "nomina.json", "k-1")
+	for range 2 { // rechazo y reintento con la misma llave
+		_, err := e.svc.Timbrar(context.Background(), in)
+		if f := tipoErr(t, err, apperr.Pac, "pac_error"); f.Detail != "NOM123 - CURP X" {
+			t.Fatalf("el cliente recibe el detalle completo: %+v", f)
+		}
+	}
+	if got := e.mem.Bitacora.Ev(); !slices.Equal(got, []string{"error_pac/error", "reintento_idempotente/error"}) {
+		t.Fatalf("bitácora = %v", got)
+	}
+	for _, ev := range e.mem.Bitacora.Eventos {
+		if ev.Error == nil || ev.Error.Detalle != "" || ev.Error.Codigo != "pac_error" {
+			t.Fatalf("bitácora con detalle: %+v", ev.Error)
+		}
+	}
+	if e.mem.Solicitudes.Unica().Error.Detalle != "NOM123 - CURP X" {
+		t.Fatal("la solicitud conserva el detalle")
+	}
+}
