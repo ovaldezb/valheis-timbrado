@@ -49,6 +49,9 @@ func (s *Service) BuscarEventos(ctx context.Context, f FiltroEventos) ([]stampin
 	if f.Desde != nil && f.Hasta != nil && !f.Hasta.After(*f.Desde) {
 		fs.Add("to", "debe ser posterior a from", "")
 	}
+	if o := f.Operacion; o != "" && o != OperacionTimbrado && o != stamping.OperacionCancelacion {
+		fs.Add("operacion", "valor desconocido", "timbrado o cancelacion")
+	}
 	if err := fs.Err(); err != nil {
 		return nil, "", err
 	}

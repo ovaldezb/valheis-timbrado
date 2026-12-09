@@ -36,6 +36,12 @@ func TestEventosStore(t *testing.T) {
 		evTimbre("acme", "EKU9003173C9", "ingreso", base.Add(time.Minute), 600),
 		evTimbre("beta", "IIA040805DZ4", "nomina", base.Add(2*time.Minute), 9000),
 		caida, caida, viejo, pendiente, borde, diciembre, reintento,
+		// Spec 009: no son solicitudes de timbrado
+		{TenantID: "acme", Operacion: stamping.OperacionCancelacion, Evento: stamping.EvCancelado, Estatus: stamping.EstatusExito,
+			SolicitadaAt: base.Add(5 * time.Minute), RFCEmisor: "EKU9003173C9", UUID: "U-C1"},
+		{TenantID: "acme", Operacion: stamping.OperacionCancelacion, Evento: stamping.EvCancelacionRechazada, Estatus: stamping.EstatusError,
+			SolicitadaAt: base.Add(6 * time.Minute), Responsable: stamping.RespCliente, LatenciaPACms: 99999,
+			Error: &stamping.ErrorInfo{Codigo: "cancelacion_rechazada"}},
 	} {
 		if err := b.Registrar(ictx, e); err != nil {
 			t.Fatal(err)
@@ -58,6 +64,15 @@ func TestEventosStore(t *testing.T) {
 	}
 	if r.PorTenant[0].TenantID != "acme" || r.PorTenant[0].Timbrados != 3 || r.LatenciaPAC.P50 != 600 || r.LatenciaPAC.P95 != 9000 {
 		t.Fatalf("tenants = %+v latencia = %+v", r.PorTenant, r.LatenciaPAC)
+	}
+	if r.Cancelaciones != (admin.ResumenCancelaciones{Canceladas: 1, Rechazadas: 1}) || r.PorResponsable["cliente"] != 0 || len(r.Errores) != 3 {
+		t.Fatalf("cancelaciones = %+v responsables = %v errores = %+v", r.Cancelaciones, r.PorResponsable, r.Errores)
+	}
+	for op, n := range map[string]int{admin.OperacionTimbrado: 9, stamping.OperacionCancelacion: 2} {
+		evs, _, err := s.Buscar(ictx, admin.FiltroEventos{Operacion: op, Desde: &desde, Hasta: &hasta, Page: admin.Page{Limit: 50}})
+		if err != nil || len(evs) != n {
+			t.Fatalf("%q: %d %v", op, len(evs), err)
+		}
 	}
 	vacio, err := s.Resumen(ictx, desde.AddDate(-1, 0, 0), desde.AddDate(0, -11, 0))
 	if err != nil || vacio.Solicitudes != 0 || vacio.Errores == nil {

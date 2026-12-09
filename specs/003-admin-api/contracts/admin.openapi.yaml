@@ -373,7 +373,10 @@ paths:
   /v1/admin/operacion/resumen:
     get:
       operationId: getResumenOperacion
-      description: Totales del periodo [from, to) (máximo 92 días) de todos los tenants.
+      description: >-
+        Totales del periodo [from, to) (máximo 92 días) de todos los tenants. Solicitudes, fallos,
+        responsables, latencia, errores y tenants son solo de timbrado; las cancelaciones (spec 009)
+        van en cancelaciones.
       parameters:
         - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
         - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
@@ -398,6 +401,7 @@ paths:
         - { name: correlation_id, in: query, schema: { type: string } }
         - { name: llave, in: query, schema: { type: string }, description: "Idempotency-Key del cliente (spec 008)" }
         - { name: referencia, in: query, schema: { type: string }, description: "X-Referencia del cliente: ticket o pedido (spec 008)" }
+        - { name: operacion, in: query, schema: { type: string, enum: [timbrado, cancelacion] }, description: "Spec 009; sin él, todas" }
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: to, in: query, schema: { type: string, format: date-time } }
         - $ref: "#/components/parameters/Limit"
@@ -758,6 +762,14 @@ components:
               solicitudes: { type: integer }
               timbrados: { type: integer }
               fallos: { type: integer }
+        cancelaciones:
+          type: object
+          description: Spec 009. Eventos de cancelación del periodo.
+          properties:
+            solicitadas: { type: integer }
+            canceladas: { type: integer }
+            rechazadas: { type: integer }
+            pendientes: { type: integer }
     Tarifa:
       type: object
       properties:

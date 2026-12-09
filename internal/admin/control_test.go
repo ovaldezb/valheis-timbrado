@@ -301,16 +301,35 @@ func TestOperacion(t *testing.T) {
 	caida := stamping.Evento{TenantID: "acme", Evento: stamping.EvFallaPlataforma, Estatus: stamping.EstatusError,
 		Responsable: stamping.RespPlataforma, SolicitadaAt: base.Add(2 * time.Minute),
 		Error: &stamping.ErrorInfo{Codigo: "storage_unavailable", Mensaje: "El almacenamiento no está disponible"}}
-	m.Eventos.E = []stamping.Evento{ok, lento, caida, caida}
+	// Spec 009: las cancelaciones se cuentan aparte y no son solicitudes ni fallos de timbrado.
+	canc := func(ev, est string) stamping.Evento {
+		return stamping.Evento{TenantID: "acme", Operacion: stamping.OperacionCancelacion, Evento: ev, Estatus: est,
+			Responsable: stamping.RespCliente, SolicitadaAt: base.Add(3 * time.Minute), Error: &stamping.ErrorInfo{Codigo: "cancelacion_rechazada"}}
+	}
+	m.Eventos.E = []stamping.Evento{ok, lento, caida, caida,
+		canc(stamping.EvCancelacionSolicitada, stamping.EstatusPendiente), canc(stamping.EvCancelado, stamping.EstatusExito),
+		canc(stamping.EvCancelacionRechazada, stamping.EstatusError), canc(stamping.EvCancelacionPendiente, stamping.EstatusPendiente),
+		canc(stamping.EvConflicto, stamping.EstatusError)}
 
 	r, err := f.ResumenOperacion(ctx, base.Add(-time.Hour), base.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Solicitudes != 4 || r.Timbrados != 2 || r.Fallos != 2 || r.PorResponsable["plataforma"] != 2 ||
+	if r.Solicitudes != 4 || r.Timbrados != 2 || r.Fallos != 2 || r.PorResponsable["plataforma"] != 2 || r.PorResponsable["cliente"] != 0 ||
 		len(r.Errores) != 1 || r.Errores[0].Cantidad != 2 || r.PorTenant[0].TenantID != "acme" || r.LatenciaPAC.P95 != 800 {
 		t.Fatalf("%+v", r)
 	}
+	if r.Cancelaciones != (ResumenCancelaciones{Solicitadas: 1, Canceladas: 1, Rechazadas: 1, Pendientes: 1}) {
+		t.Fatalf("cancelaciones = %+v", r.Cancelaciones)
+	}
+	for op, n := range map[string]int{OperacionTimbrado: 4, stamping.OperacionCancelacion: 5, "": 9} {
+		evs, _, err := f.BuscarEventos(ctx, FiltroEventos{Operacion: op})
+		if err != nil || len(evs) != n {
+			t.Fatalf("%q: %d %v", op, len(evs), err)
+		}
+	}
+	_, _, err = f.BuscarEventos(ctx, FiltroEventos{Operacion: "marte"})
+	mustErr(t, err, apperr.Validation, "")
 	_, err = f.ResumenOperacion(ctx, base, base)
 	mustErr(t, err, apperr.Validation, "")
 	_, err = f.ResumenOperacion(ctx, base, base.Add(100*24*time.Hour))

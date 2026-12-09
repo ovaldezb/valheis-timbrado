@@ -45,6 +45,8 @@ func (r *MemEventos) Buscar(_ context.Context, f FiltroEventos) ([]stamping.Even
 			f.CorrelationID != "" && e.CorrelationID != f.CorrelationID,
 			f.Llave != "" && e.Llave != f.Llave,
 			f.Referencia != "" && e.Referencia != f.Referencia,
+			f.Operacion == OperacionTimbrado && e.Operacion != "",
+			f.Operacion != "" && f.Operacion != OperacionTimbrado && e.Operacion != f.Operacion,
 			f.Desde != nil && e.SolicitadaAt.Before(*f.Desde),
 			f.Hasta != nil && !e.SolicitadaAt.Before(*f.Hasta):
 			continue
@@ -68,6 +70,10 @@ func (r *MemEventos) Resumen(_ context.Context, desde, hasta time.Time) (Resumen
 	var lat []int64
 	for _, e := range r.E {
 		if !enRango(e.SolicitadaAt, desde, hasta) {
+			continue
+		}
+		if e.Operacion != "" {
+			res.Cancelaciones.Sumar(e.Evento, 1)
 			continue
 		}
 		u := tenants[e.TenantID]

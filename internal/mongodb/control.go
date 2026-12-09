@@ -51,6 +51,13 @@ func (s EventosStore) Buscar(ctx context.Context, f admin.FiltroEventos) ([]stam
 			filter = append(filter, bson.E{Key: k, Value: v})
 		}
 	}
+	switch f.Operacion {
+	case "":
+	case admin.OperacionTimbrado:
+		filter = append(filter, bson.E{Key: "operacion", Value: bson.D{{Key: "$exists", Value: false}}})
+	default:
+		filter = append(filter, bson.E{Key: "operacion", Value: f.Operacion})
+	}
 	rango := bson.D{}
 	if f.Desde != nil {
 		rango = append(rango, bson.E{Key: "$gte", Value: *f.Desde})
@@ -95,6 +102,10 @@ func (s EventosStore) Buscar(ctx context.Context, f admin.FiltroEventos) ([]stam
 }
 
 type resumenDoc struct {
+	Cancelaciones []struct {
+		ID string `bson:"_id"`
+		N  int64  `bson:"n"`
+	} `bson:"cancelaciones"`
 	Totales []struct {
 		Solicitudes int64 `bson:"solicitudes"`
 		Timbrados   int64 `bson:"timbrados"`
@@ -127,14 +138,21 @@ type resumenDoc struct {
 // Resumen implementa admin.EventosRepo con una sola agregación ($facet).
 func (s EventosStore) Resumen(ctx context.Context, desde, hasta time.Time) (admin.ResumenOperacion, error) {
 	exito, fallo := exitoExpr(), falloExpr()
+	// Las cancelaciones (spec 009) no son solicitudes de timbrado: se cuentan aparte.
+	soloTimbrado := bson.D{{Key: "$match", Value: bson.D{{Key: "operacion", Value: bson.D{{Key: "$exists", Value: false}}}}}}
 	pipeline := mongo.Pipeline{
 		{{Key: "$match", Value: bson.D{{Key: "solicitada_at", Value: bson.D{{Key: "$gte", Value: desde}, {Key: "$lt", Value: hasta}}}}}},
 		{{Key: "$facet", Value: bson.D{
-			{Key: "totales", Value: bson.A{bson.D{{Key: "$group", Value: bson.D{
+			{Key: "cancelaciones", Value: bson.A{
+				bson.D{{Key: "$match", Value: bson.D{{Key: "operacion", Value: stamping.OperacionCancelacion}}}},
+				bson.D{{Key: "$group", Value: bson.D{{Key: "_id", Value: "$evento"}, {Key: "n", Value: bson.D{{Key: "$sum", Value: 1}}}}}},
+			}},
+			{Key: "totales", Value: bson.A{soloTimbrado, bson.D{{Key: "$group", Value: bson.D{
 				{Key: "_id", Value: nil}, {Key: "solicitudes", Value: bson.D{{Key: "$sum", Value: 1}}},
 				{Key: "timbrados", Value: sumaSi(exito)}, {Key: "fallos", Value: sumaSi(fallo)},
 			}}}}},
 			{Key: "responsables", Value: bson.A{
+				soloTimbrado,
 				bson.D{{Key: "$match", Value: bson.D{{Key: "estatus", Value: bson.D{{Key: "$in", Value: bson.A{stamping.EstatusError, stamping.EstatusPendiente}}}}}}},
 				bson.D{{Key: "$group", Value: bson.D{
 					{Key: "_id", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$responsable", "sin_clasificar"}}}},
@@ -142,12 +160,14 @@ func (s EventosStore) Resumen(ctx context.Context, desde, hasta time.Time) (admi
 				}}},
 			}},
 			{Key: "latencia", Value: bson.A{
+				soloTimbrado,
 				bson.D{{Key: "$match", Value: bson.D{{Key: "latencia_pac_ms", Value: bson.D{{Key: "$gt", Value: 0}}}}}},
 				bson.D{{Key: "$group", Value: bson.D{{Key: "_id", Value: nil}, {Key: "p", Value: bson.D{{Key: "$percentile", Value: bson.D{
 					{Key: "input", Value: "$latencia_pac_ms"}, {Key: "p", Value: bson.A{0.5, 0.95}}, {Key: "method", Value: "approximate"},
 				}}}}}}},
 			}},
 			{Key: "errores", Value: bson.A{
+				soloTimbrado,
 				bson.D{{Key: "$match", Value: bson.D{{Key: "error", Value: bson.D{{Key: "$exists", Value: true}}}}}},
 				bson.D{{Key: "$sort", Value: bson.D{{Key: "solicitada_at", Value: 1}}}},
 				bson.D{{Key: "$group", Value: bson.D{
@@ -160,6 +180,7 @@ func (s EventosStore) Resumen(ctx context.Context, desde, hasta time.Time) (admi
 				bson.D{{Key: "$limit", Value: 10}},
 			}},
 			{Key: "tenants", Value: bson.A{
+				soloTimbrado,
 				bson.D{{Key: "$group", Value: bson.D{
 					{Key: "_id", Value: "$tenant_id"}, {Key: "solicitudes", Value: bson.D{{Key: "$sum", Value: 1}}},
 					{Key: "timbrados", Value: sumaSi(exito)}, {Key: "fallos", Value: sumaSi(fallo)},
@@ -192,6 +213,9 @@ func (s EventosStore) Resumen(ctx context.Context, desde, hasta time.Time) (admi
 	for _, x := range d.Errores {
 		r.Errores = append(r.Errores, admin.ErrorFrecuente{Codigo: x.ID.Codigo, Responsable: x.ID.Responsable,
 			Mensaje: x.Mensaje, Cantidad: x.Cantidad, UltimoAt: x.UltimoAt.UTC()})
+	}
+	for _, x := range d.Cancelaciones {
+		r.Cancelaciones.Sumar(x.ID, x.N)
 	}
 	for _, x := range d.Tenants {
 		r.PorTenant = append(r.PorTenant, admin.UsoTenant{TenantID: x.ID, Solicitudes: x.Solicitudes, Timbrados: x.Timbrados, Fallos: x.Fallos})

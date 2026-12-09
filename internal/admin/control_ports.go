@@ -21,6 +21,7 @@ type FiltroEventos struct {
 	CorrelationID string
 	Llave         string // Idempotency-Key del cliente (spec 008)
 	Referencia    string // X-Referencia del cliente: ticket o pedido (spec 008)
+	Operacion     string // "timbrado" o "cancelacion" (spec 009); vacío = todas
 	Desde, Hasta  *time.Time
 	Page
 }
@@ -59,6 +60,34 @@ type ResumenOperacion struct {
 	LatenciaPAC    Latencia         `json:"latencia_pac"`
 	Errores        []ErrorFrecuente `json:"errores"`
 	PorTenant      []UsoTenant      `json:"por_tenant"`
+	// Cancelaciones (spec 009) van aparte: no son solicitudes de timbrado ni sus fallos.
+	Cancelaciones ResumenCancelaciones `json:"cancelaciones"`
+}
+
+// OperacionTimbrado filtra los eventos de timbrado (los que no traen operacion) en FiltroEventos.
+const OperacionTimbrado = "timbrado"
+
+// ResumenCancelaciones cuenta los eventos de cancelación del periodo (spec 009).
+type ResumenCancelaciones struct {
+	Solicitadas int64 `json:"solicitadas"`
+	Canceladas  int64 `json:"canceladas"`
+	Rechazadas  int64 `json:"rechazadas"`
+	Pendientes  int64 `json:"pendientes"`
+}
+
+// Sumar agrega n eventos de cancelación a su contador; los demás (conflictos, reintentos) no
+// cuentan.
+func (c *ResumenCancelaciones) Sumar(evento string, n int64) {
+	switch evento {
+	case stamping.EvCancelacionSolicitada:
+		c.Solicitadas += n
+	case stamping.EvCancelado:
+		c.Canceladas += n
+	case stamping.EvCancelacionRechazada:
+		c.Rechazadas += n
+	case stamping.EvCancelacionPendiente:
+		c.Pendientes += n
+	}
 }
 
 // ConteoFacturable son los timbres facturables de un tenant por emisor y tipo.

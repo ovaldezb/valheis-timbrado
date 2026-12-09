@@ -754,7 +754,8 @@ consulta al SAT en línea.
   cancelación evita que el cliente y el seguimiento la procesen a la vez.
 - **Las cancelaciones no se facturan.** La bitácora las marca con `operacion: "cancelacion"`; el
   timbre facturable sigue siendo el de D-027. `/v1/uso` cuenta `cancelados` aparte, y los rechazos de
-  cancelación ya no inflan los rechazos de timbrado.
+  cancelación ya no inflan los rechazos de timbrado. Lo mismo en Operación (D-027): el resumen de
+  timbrado las excluye y trae un bloque `cancelaciones`; los eventos se filtran con `operacion`.
 
 **Alternativas descartadas**:
 - **Cancelación con estatus en una sola llamada** (`/cfdi33/cancel/{rfc}/{uuid}/{rfcReceptor}/{total}/…`):
