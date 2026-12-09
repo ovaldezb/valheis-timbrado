@@ -93,6 +93,19 @@ func TestNominaValidaVariantes(t *testing.T) {
 		c.Descuento, c.Conceptos.Concepto[0].Descuento, c.Total = "1000.00", "1000.00", "6650.00"
 		n.Emisor.EntidadSNCF = &cfdi.EntidadSNCF{OrigenRecurso: "IM", MontoRecursoPropio: "1000.00"}
 	})
+	ok("varias deducciones 006 contra la suma de incapacidades", func(c *cfdi.Comprobante) {
+		n := nom12(c)
+		d := n.Deducciones
+		d.Deduccion = append(d.Deduccion,
+			cfdi.Deduccion{TipoDeduccion: "006", Clave: "006", Concepto: "Incapacidad", Importe: "100.00"},
+			cfdi.Deduccion{TipoDeduccion: "006", Clave: "006B", Concepto: "Incapacidad", Importe: "50.00"})
+		d.TotalOtrasDeducciones = "350.00"
+		n.TotalDeducciones = "1050.00"
+		n.Incapacidades = &cfdi.Incapacidades{Incapacidad: []cfdi.Incapacidad{
+			{DiasIncapacidad: "2", TipoIncapacidad: "02", ImporteMonetario: "120.00"},
+			{DiasIncapacidad: "1", TipoIncapacidad: "02", ImporteMonetario: "30.00"}}}
+		c.Descuento, c.Conceptos.Concepto[0].Descuento, c.Total = "1050.00", "1050.00", "6600.00"
+	})
 	ok("compensación de saldo a favor", func(c *cfdi.Comprobante) {
 		n := nom12(c)
 		n.OtrosPagos.OtroPago = append(n.OtrosPagos.OtroPago, cfdi.OtroPago{TipoOtroPago: "004", Clave: "004", Concepto: "Saldo a favor",
@@ -196,6 +209,7 @@ func TestNominaRechazos(t *testing.T) {
 		{"clabe", nom, func(c *cfdi.Comprobante) { nom12(c).Receptor.CuentaBancaria = "002215911558451272" }, R + ".@CuentaBancaria", "dígito"},
 		{"clabe con banco", nom, func(c *cfdi.Comprobante) { nom12(c).Receptor.Banco = "002" }, R + ".@Banco", "CLABE"},
 		{"cuenta sin banco", nom, func(c *cfdi.Comprobante) { nom12(c).Receptor.CuentaBancaria = "12345678901" }, R + ".@Banco", "obligatorio"},
+		{"cuenta de 17 dígitos", nom, func(c *cfdi.Comprobante) { nom12(c).Receptor.CuentaBancaria = "00221591155845127" }, R + ".@CuentaBancaria", "formato"},
 		{"cuenta mal", nom, func(c *cfdi.Comprobante) { nom12(c).Receptor.CuentaBancaria = "123-45" }, R + ".@CuentaBancaria", "formato"},
 		{"subcontratación ≠ 100", nom, func(c *cfdi.Comprobante) {
 			nom12(c).Receptor.SubContratacion = []cfdi.SubContratacion{{RfcLabora: "URE180429TM6", PorcentajeTiempo: "90"}}
@@ -223,7 +237,21 @@ func TestNominaRechazos(t *testing.T) {
 		{"014 no cuadra", nom, func(c *cfdi.Comprobante) {
 			nom12(c).Percepciones.Percepcion[0].TipoPercepcion = "014"
 			nom12(c).Incapacidades = &cfdi.Incapacidades{Incapacidad: []cfdi.Incapacidad{{DiasIncapacidad: "1", TipoIncapacidad: "01", ImporteMonetario: "1.00"}}}
-		}, P + ".Percepcion[0]", "ImporteMonetario"},
+		}, P, "ImporteMonetario"},
+		{"014 con incapacidad sin importe", nom, func(c *cfdi.Comprobante) {
+			nom12(c).Percepciones.Percepcion[0].TipoPercepcion = "014"
+			nom12(c).Incapacidades = &cfdi.Incapacidades{Incapacidad: []cfdi.Incapacidad{{DiasIncapacidad: "2", TipoIncapacidad: "01"}}}
+		}, "Complemento.Nomina.Incapacidades.Incapacidad[0].@ImporteMonetario", "obligatorio"},
+		{"006 no cuadra", nom, func(c *cfdi.Comprobante) {
+			nom12(c).Deducciones.Deduccion[0].TipoDeduccion = "006"
+			nom12(c).Incapacidades = &cfdi.Incapacidades{Incapacidad: []cfdi.Incapacidad{{DiasIncapacidad: "1", TipoIncapacidad: "01", ImporteMonetario: "1.00"}}}
+		}, D, "ImporteMonetario"},
+		{"039 y 044 juntas", nom, func(c *cfdi.Comprobante) {
+			p := nom12(c).Percepciones
+			p.Percepcion[0].TipoPercepcion = "039"
+			p.Percepcion[1].TipoPercepcion = "044"
+			p.JubilacionPensionRetiro = &cfdi.JubilacionPensionRetiro{TotalUnaExhibicion: "1.00", IngresoAcumulable: "0", IngresoNoAcumulable: "0"}
+		}, P + ".Percepcion", "no se pueden combinar"},
 		{"separación sin nodo", nom, func(c *cfdi.Comprobante) {
 			p := nom12(c).Percepciones
 			p.Percepcion[0].TipoPercepcion = "025"
@@ -263,6 +291,7 @@ func TestNominaRechazos(t *testing.T) {
 		// Otros pagos
 		{"subsidio faltante", nom, func(c *cfdi.Comprobante) { nom12(c).OtrosPagos.OtroPago[0].SubsidioAlEmpleo = nil }, O + ".SubsidioAlEmpleo", "002"},
 		{"subsidio menor", nom, func(c *cfdi.Comprobante) { nom12(c).OtrosPagos.OtroPago[0].SubsidioAlEmpleo.SubsidioCausado = "10.00" }, O + ".SubsidioAlEmpleo.@SubsidioCausado", "mayor o igual"},
+		{"subsidio sin régimen de sueldos", nom, func(c *cfdi.Comprobante) { nom12(c).Receptor.TipoRegimen = "03" }, R + ".@TipoRegimen", "subsidio"},
 		{"subsidio en otro tipo", nom, func(c *cfdi.Comprobante) { nom12(c).OtrosPagos.OtroPago[0].TipoOtroPago = "003" }, O + ".SubsidioAlEmpleo", "solo aplica"},
 		{"otro pago en cero", nom, func(c *cfdi.Comprobante) { nom12(c).OtrosPagos.OtroPago[0].Importe = "0.00" }, O + ".@Importe", "mayor que cero"},
 		{"004 sin compensación", nom, func(c *cfdi.Comprobante) {
@@ -290,5 +319,42 @@ func TestNominaRechazos(t *testing.T) {
 		{"incapacidades vacías", nom, func(c *cfdi.Comprobante) { nom12(c).Incapacidades = &cfdi.Incapacidades{} }, "Complemento.Nomina.Incapacidades.Incapacidad", "obligatorio"},
 		// Complementos cruzados
 		{"nómina en ingreso", ing, func(c *cfdi.Comprobante) { c.Complemento = &cfdi.Complemento{Nomina: &cfdi.Nomina{}} }, "Complemento.Nomina", "no corresponde"},
+	})
+}
+
+// Un solo error por campo: sin duplicados ni reglas contradictorias.
+func TestNominaSinErroresRepetidos(t *testing.T) {
+	contar := func(t *testing.T, c *cfdi.Comprobante, path string) (n int, todos []apperr.Field) {
+		t.Helper()
+		err := validador().Validate(context.Background(), emisor.Nomina, c)
+		if err == nil {
+			t.Fatal("se esperaba error")
+		}
+		for _, f := range apperr.As(err).Fields {
+			if f.Path == path {
+				n++
+			}
+		}
+		return n, apperr.As(err).Fields
+	}
+	t.Run("sin FechaInicioRelLaboral", func(t *testing.T) {
+		c := vector(t, nom)
+		nom12(c).Receptor.FechaInicioRelLaboral = ""
+		if n, fs := contar(t, c, "Complemento.Nomina.Receptor.@FechaInicioRelLaboral"); n != 1 {
+			t.Fatalf("%d errores: %+v", n, fs)
+		}
+	})
+	t.Run("039 y 044 sin errores contradictorios", func(t *testing.T) {
+		c := vector(t, nom)
+		p := nom12(c).Percepciones
+		p.Percepcion[0].TipoPercepcion = "039"
+		p.Percepcion[1].TipoPercepcion = "044"
+		p.JubilacionPensionRetiro = &cfdi.JubilacionPensionRetiro{TotalUnaExhibicion: "1.00", IngresoAcumulable: "0", IngresoNoAcumulable: "0"}
+		const j = "Complemento.Nomina.Percepciones.JubilacionPensionRetiro"
+		for _, campo := range []string{".@TotalUnaExhibicion", ".@TotalParcialidad", ".@MontoDiario"} {
+			if n, fs := contar(t, c, j+campo); n != 0 {
+				t.Fatalf("%s: %+v", campo, fs)
+			}
+		}
 	})
 }

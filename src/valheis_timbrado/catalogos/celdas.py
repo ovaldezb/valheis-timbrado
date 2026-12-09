@@ -53,9 +53,12 @@ def decimal_de(valor: Celda, decimales: int) -> str:
         return ""
     try:
         numero = Decimal(texto)
+        if not numero.is_finite():
+            raise ValueError(f"no es un número finito: {texto!r}")
+        # quantize lanza InvalidOperation (ArithmeticError) si no cabe en la precisión.
+        return str(numero.quantize(Decimal(1).scaleb(-decimales)))
     except ArithmeticError as e:
-        raise ValueError(f"no es un número: {texto!r}") from e
-    return str(numero.quantize(Decimal(1).scaleb(-decimales)))
+        raise ValueError(f"no es un número válido: {texto!r}") from e
 
 
 def fecha_de(valor: Celda) -> str:

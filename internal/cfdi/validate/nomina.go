@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ovaldezb/valheis-timbrado/internal/catalog"
@@ -62,10 +63,12 @@ func (r *run) nomina(c *cfdi.Comprobante) {
 		finPtr = &fin
 	}
 	laboral := r.nominaReceptor(p+".Receptor", n.Receptor, tipo.Clave, finPtr)
-	tPerc, hayPerc := r.percepciones(p+".Percepciones", n.Percepciones, n.Incapacidades)
-	tDed, hayDed := r.deducciones(p+".Deducciones", n.Deducciones, n.Incapacidades)
+	c014 := &cuadreIncapacidad{motivo: "TipoPercepcion 014", path: p + ".Percepciones"}
+	c006 := &cuadreIncapacidad{motivo: "TipoDeduccion 006", path: p + ".Deducciones"}
+	tPerc, hayPerc := r.percepciones(p+".Percepciones", n.Percepciones, c014)
+	tDed, hayDed := r.deducciones(p+".Deducciones", n.Deducciones, c006)
 	tOtros, hayOtros := r.otrosPagos(p+".OtrosPagos", n.OtrosPagos, n.Receptor, finPtr)
-	r.incapacidades(p+".Incapacidades", n.Incapacidades)
+	r.incapacidades(p+".Incapacidades", n.Incapacidades, c014, c006)
 
 	r.totalNodo(p+".@TotalPercepciones", n.TotalPercepciones, hayPerc, tPerc, "Percepciones")
 	r.totalNodo(p+".@TotalDeducciones", n.TotalDeducciones, hayDed, tDed, "Deducciones")
@@ -323,7 +326,12 @@ func (r *run) nominaReceptor(p string, rc *cfdi.NominaReceptor, tipoNomina strin
 
 // antiguedad: formato PnW o PnYnMnD, inicio ≤ fin de periodo y no mayor que la relación laboral.
 func (r *run) antiguedad(p string, rc *cfdi.NominaReceptor, fin *time.Time) {
-	inicio, okInicio := r.dia(p+".@FechaInicioRelLaboral", rc.FechaInicioRelLaboral)
+	// Si falta la fecha, el obligatorio ya lo reportó el ciclo de seguridad social.
+	var inicio time.Time
+	okInicio := false
+	if rc.FechaInicioRelLaboral != "" {
+		inicio, okInicio = r.dia(p+".@FechaInicioRelLaboral", rc.FechaInicioRelLaboral)
+	}
 	if okInicio && fin != nil && inicio.After(*fin) {
 		r.add(p+".@FechaInicioRelLaboral", "debe ser menor o igual que FechaFinalPago", "")
 		okInicio = false
@@ -350,7 +358,8 @@ func (r *run) antiguedad(p string, rc *cfdi.NominaReceptor, fin *time.Time) {
 	}
 }
 
-// cuentaBancaria: CLABE (18) con dígito verificador y sin banco; 10, 11 o 16 dígitos con banco.
+// cuentaBancaria: CLABE (18) con dígito verificador y sin banco; 10, 11 o 16 dígitos con banco;
+// 15 dígitos sin más reglas. Otra longitud solo de dígitos se rechaza.
 func (r *run) cuentaBancaria(p string, rc *cfdi.NominaReceptor) {
 	r.clave(p+".@Banco", catalog.Banco, rc.Banco)
 	cta := rc.CuentaBancaria
@@ -372,6 +381,9 @@ func (r *run) cuentaBancaria(p string, rc *cfdi.NominaReceptor) {
 		}
 	case 10, 11, 16:
 		r.req(p+".@Banco", rc.Banco)
+	case 15:
+	default:
+		r.add(p+".@CuentaBancaria", "formato inválido", "10, 11, 15, 16 o 18 dígitos (CLABE)")
 	}
 }
 
@@ -389,7 +401,7 @@ func ClabeValida(clabe string) bool {
 }
 
 // percepciones valida el nodo y devuelve TotalPercepciones calculado.
-func (r *run) percepciones(p string, ps *cfdi.Percepciones, inc *cfdi.Incapacidades) (money.Decimal, bool) {
+func (r *run) percepciones(p string, ps *cfdi.Percepciones, c014 *cuadreIncapacidad) (money.Decimal, bool) {
 	if ps == nil {
 		return money.Decimal{}, false
 	}
@@ -422,7 +434,13 @@ func (r *run) percepciones(p string, ps *cfdi.Percepciones, inc *cfdi.Incapacida
 		default:
 			sueldos, haySueldos = sueldos.Add(monto), true
 		}
-		r.percepcionCondicional(q, tipo.Clave, x, monto, inc)
+		r.percepcionCondicional(q, tipo.Clave, x)
+		if tipo.Clave == "014" {
+			c014.sumar(monto)
+		}
+	}
+	if hay039 && hay044 {
+		r.add(p+".Percepcion", "las percepciones 039 (una exhibición) y 044 (parcialidades) no se pueden combinar en el mismo recibo", "")
 	}
 	r.totalOpcional(p+".@TotalSueldos", ps.TotalSueldos, haySueldos, sueldos, "no hay percepciones de sueldos")
 	r.totalOpcional(p+".@TotalSeparacionIndemnizacion", ps.TotalSeparacionIndemnizacion, haySep, separacion,
@@ -444,8 +462,9 @@ func (r *run) claveNomina(q, clave, concepto string) {
 	r.req(q+".@Concepto", concepto)
 }
 
-// percepcionCondicional: horas extra (019), acciones (045) e incapacidades (014).
-func (r *run) percepcionCondicional(q, tipo string, x cfdi.Percepcion, monto money.Decimal, inc *cfdi.Incapacidades) {
+// percepcionCondicional: horas extra (019) y acciones (045). Las incapacidades (014) se cuadran
+// en incapacidades(), contra la suma de todos los renglones.
+func (r *run) percepcionCondicional(q, tipo string, x cfdi.Percepcion) {
 	switch {
 	case tipo == "019" && len(x.HorasExtra) == 0:
 		r.add(q+".HorasExtra", "obligatorio con TipoPercepcion 019", "")
@@ -468,29 +487,18 @@ func (r *run) percepcionCondicional(q, tipo string, x cfdi.Percepcion, monto mon
 		r.importeNom(q+".AccionesOTitulos.@ValorMercado", x.AccionesOTitulos.ValorMercado, true)
 		r.importeNom(q+".AccionesOTitulos.@PrecioAlOtorgarse", x.AccionesOTitulos.PrecioAlOtorgarse, true)
 	}
-	if tipo == "014" {
-		r.incapacidadCuadra(q, "TipoPercepcion 014", monto, inc)
-	}
 }
 
-// incapacidadCuadra: la suma de ImporteMonetario de las incapacidades iguala el importe.
-func (r *run) incapacidadCuadra(q, motivo string, monto money.Decimal, inc *cfdi.Incapacidades) {
-	if inc == nil || len(inc.Incapacidad) == 0 {
-		r.add("Complemento.Nomina.Incapacidades", "obligatorio con "+motivo, "")
-		return
-	}
-	suma := money.Decimal{}
-	for _, x := range inc.Incapacidad {
-		d, err := money.Parse(x.ImporteMonetario)
-		if err != nil {
-			return // el formato lo reporta incapacidades()
-		}
-		suma = suma.Add(d)
-	}
-	if !suma.Equal(monto) {
-		r.add(q, "la suma de ImporteMonetario de las incapacidades debe ser igual a este importe ("+motivo+")", suma.String())
-	}
+// cuadreIncapacidad acumula los renglones (percepciones 014 o deducciones 006) cuya suma debe
+// ser igual a la suma de ImporteMonetario de las incapacidades.
+type cuadreIncapacidad struct {
+	motivo string
+	path   string // nodo donde se reporta el descuadre
+	suma   money.Decimal
+	hay    bool
 }
+
+func (c *cuadreIncapacidad) sumar(d money.Decimal) { c.suma, c.hay = c.suma.Add(d), true }
 
 func (r *run) entero(path, v string) {
 	if r.req(path, v) && (!reEntero.MatchString(v) || v == "0" || len(v) > 1 && v[0] == '0') {
@@ -530,6 +538,10 @@ func (r *run) jubilacion(p string, j *cfdi.JubilacionPensionRetiro, hay039, hay0
 	case j == nil:
 		return
 	}
+	if hay039 && hay044 {
+		// El error de la combinación ya se reportó en Percepciones: no se agregan otros contradictorios.
+		hay039, hay044 = false, false
+	}
 	if hay039 {
 		r.importeNom(p+".@TotalUnaExhibicion", j.TotalUnaExhibicion, true)
 		r.ausente(p+".@TotalParcialidad", j.TotalParcialidad, "pago en una exhibición (039)")
@@ -545,7 +557,7 @@ func (r *run) jubilacion(p string, j *cfdi.JubilacionPensionRetiro, hay039, hay0
 }
 
 // deducciones valida el nodo y devuelve TotalDeducciones calculado.
-func (r *run) deducciones(p string, ds *cfdi.Deducciones, inc *cfdi.Incapacidades) (money.Decimal, bool) {
+func (r *run) deducciones(p string, ds *cfdi.Deducciones, c006 *cuadreIncapacidad) (money.Decimal, bool) {
 	if ds == nil {
 		return money.Decimal{}, false
 	}
@@ -571,7 +583,7 @@ func (r *run) deducciones(p string, ds *cfdi.Deducciones, inc *cfdi.Incapacidade
 			otras, hayOtras = otras.Add(d), true
 		}
 		if tipo.Clave == "006" {
-			r.incapacidadCuadra(q+".@Importe", "TipoDeduccion 006", d, inc)
+			c006.sumar(d)
 		}
 	}
 	r.totalOpcional(p+".@TotalImpuestosRetenidos", ds.TotalImpuestosRetenidos, hayISR, isr, "no hay deducciones 002 (ISR)")
@@ -598,6 +610,10 @@ func (r *run) otrosPagos(p string, os *cfdi.OtrosPagos, rc *cfdi.NominaReceptor,
 				r.add(q+".@Importe", "debe ser mayor que cero", "")
 			}
 			total = total.Add(d)
+		}
+		// Guía de llenado: el subsidio para el empleo solo aplica a sueldos y salarios.
+		if tipo.Clave == "002" && rc != nil && rc.TipoRegimen != "" && rc.TipoRegimen != "02" {
+			r.add("Complemento.Nomina.Receptor.@TipoRegimen", "el subsidio para el empleo (TipoOtroPago 002) solo aplica con TipoRegimen 02 (sueldos)", "02")
 		}
 		switch {
 		case tipo.Clave == "002" && x.SubsidioAlEmpleo == nil:
@@ -637,17 +653,41 @@ func (r *run) compensacion(p string, c *cfdi.CompensacionSaldosAFavor, fin *time
 	}
 }
 
-func (r *run) incapacidades(p string, inc *cfdi.Incapacidades) {
+// incapacidades valida el nodo. Con percepciones 014 o deducciones 006 es obligatorio, cada
+// incapacidad lleva ImporteMonetario y su suma iguala la de esos renglones (cada clase por separado).
+func (r *run) incapacidades(p string, inc *cfdi.Incapacidades, cuadres ...*cuadreIncapacidad) {
+	var motivos []string
+	for _, c := range cuadres {
+		if c.hay {
+			motivos = append(motivos, c.motivo)
+		}
+	}
+	exigidas := len(motivos) > 0
 	if inc == nil {
+		if exigidas {
+			r.add(p, "obligatorio con "+strings.Join(motivos, " o "), "")
+		}
 		return
 	}
 	if len(inc.Incapacidad) == 0 {
 		r.add(p+".Incapacidad", "obligatorio", "")
 	}
+	suma := money.Decimal{}
+	completa := len(inc.Incapacidad) > 0
 	for i, x := range inc.Incapacidad {
 		q := at(p+".Incapacidad", i)
 		r.entero(q+".@DiasIncapacidad", x.DiasIncapacidad)
 		r.claveReq(q+".@TipoIncapacidad", catalog.TipoIncapacidad, x.TipoIncapacidad)
-		r.importeNom(q+".@ImporteMonetario", x.ImporteMonetario, false)
+		d, ok := r.importeNom(q+".@ImporteMonetario", x.ImporteMonetario, exigidas)
+		completa = completa && ok
+		suma = suma.Add(d)
+	}
+	if !completa {
+		return // el importe faltante o mal formado ya se reportó
+	}
+	for _, c := range cuadres {
+		if c.hay && !suma.Equal(c.suma) {
+			r.add(c.path, "la suma de los importes con "+c.motivo+" debe ser igual a la suma de ImporteMonetario de las incapacidades", suma.String())
+		}
 	}
 }

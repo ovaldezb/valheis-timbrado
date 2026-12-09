@@ -162,3 +162,39 @@ def test_renglon_corto() -> None:
     hojas = [hoja("c_Moneda", ["c_Moneda", "Descripción", "Decimales"], ["XXX"])]
     r = por_clave("c_Moneda", hojas)
     assert r["XXX"].attrs["decimales"] == ""
+
+
+def test_primer_renglon_con_primera_celda_vacia_es_dato() -> None:
+    # Sin celdas combinadas en el encabezado, un renglón con la primera celda vacía es un dato,
+    # no un subencabezado: antes se perdía sin error.
+    hojas = [
+        hoja(
+            "c_Municipio",
+            ["Descripción", "c_Municipio", "c_Estado"],
+            [None, d("48"), "HID"],
+            ["Pachuca", d("49"), "HID"],
+        )
+    ]
+    assert set(por_clave("c_Municipio", hojas)) == {"HID:048", "HID:049"}
+
+
+def test_tasa_no_finita_o_fuera_de_rango() -> None:
+    for valor in ("NaN", "Infinity", "1e30"):
+        hojas = [
+            hoja(
+                "c_TasaOCuota",
+                [
+                    "Rango o Fijo",
+                    "c_TasaOCuota",
+                    None,
+                    "Impuesto",
+                    "Factor",
+                    "Traslado",
+                    "Retención",
+                ],
+                [None, "Valor mínimo", "Valor máximo"],
+                ["Fijo", None, valor, "IVA", "Tasa", "Sí", "No"],
+            )
+        ]
+        with pytest.raises(CatalogoInvalidoError, match="renglón"):
+            extraer(defn("c_TasaOCuota"), hojas)

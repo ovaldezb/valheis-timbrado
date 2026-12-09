@@ -376,15 +376,22 @@ misma moneda). Los UUID que no conoce (emitidos con otro PAC) no se validan.
   catálogos, condicionales y que todos los totales cuadren exactamente con el detalle.
 - El **registro patronal** sale de la configuración del emisor (constitución) y el servicio lo pone
   solo si `TipoContrato` es 01–08; con 09, 10 o 99 (asimilados, sin relación laboral) lo quita,
-  porque la guía dice que ahí no aplica. Lo que mande el cliente en ese atributo se ignora.
+  porque la guía dice que ahí no aplica. Lo que mande el cliente en ese atributo se ignora. Por eso
+  la completitud del emisor para nómina no exige registro patronal: un emisor que solo paga
+  asimilados timbra sin él, y un recibo con `TipoContrato` 01–08 sin registro configurado lo
+  rechaza el validador con un error que pide configurarlo.
 - La CURP del patrón persona física sí viene en la solicitud (no está en la configuración del
   emisor); se exige con emisor persona física y se rechaza con persona moral.
 - Un solo complemento de nómina por CFDI. Si en el mismo periodo hay finiquito y sueldo, se emiten
   dos CFDI (la guía permite ambas formas; esta es la más simple de validar y de cancelar).
 - La bitácora de nómina no guarda `total` (constitución: sin importes del empleado en logs ni
-  bitácora). La respuesta al cliente y la colección `comprobantes` sí lo tienen.
-- La plantilla de PDF de nómina en SW se configuró como `nomina12`; se confirma al timbrar en pruebas
-  (T007 de la spec 004).
+  bitácora), ni el valor esperado de los campos con error (el validador pone ahí totales
+  calculados) ni el detalle del PAC (puede citar datos del XML). La respuesta al cliente, la
+  solicitud y la colección `comprobantes` sí los tienen.
+- La plantilla de PDF de nómina en SW es `payroll40`. Al revisar la lista de plantillas genéricas de
+  SW (developers.sw.com.mx, "Plantillas PDF") se corrigió también la de Carta Porte 3.1, que es
+  `billoflading40cp31` y no `cartaporte31`; `cfdi40` y `payment20` sí coinciden. Se confirma al
+  timbrar en pruebas (T007 de la spec 004).
 
 **Por qué**: reutilizar el flujo da a la nómina la misma garantía contra doble timbrado sin código
 nuevo, y la guía oficial es la referencia que usa el SAT y el PAC para rechazar.
@@ -395,9 +402,12 @@ nuevo, y la guía oficial es la referencia que usa el SAT y el PAC para rechazar
 - **Python con `xlrd`** (D-001): el SAT publica en `.xls` BIFF. `xlrd` 2.x solo lee BIFF (no
   `.xlsx`, sin macros). Es la única Lambda en Python; el resto del sistema sigue en Go.
 - **Se invoca a mano**, sin API ni evento de S3: el SAT no avisa cuando publica y la carga es
-  ocasional. La Lambda recibe la URL del SAT (solo https y hosts del SAT, también en redirecciones;
-  máximo 50 MiB) o una llave bajo `catalogos/` del bucket del ambiente. Guarda una copia del archivo en
-  `catalogos/<sha256>/<archivo>` como evidencia de qué versión se cargó. No hubo que tocar el bootstrap:
+  ocasional. La Lambda recibe la URL del SAT (hosts del SAT, también en redirecciones; https salvo
+  `omawww.sat.gob.mx`, ver abajo; máximo 100 MiB) o una llave bajo `catalogos/` del bucket del
+  ambiente. **Antes** de cargar guarda una copia del archivo en `catalogos/<sha256>/<archivo>` como
+  evidencia de qué versión se cargó, también cuando el archivo ya venía del bucket (la llave subida
+  se puede reemplazar con otro archivo del mismo nombre; la del SHA-256 no). Si la copia falla no se
+  carga nada; si la carga falla a la mitad, la evidencia ya existe. No hubo que tocar el bootstrap:
   función, rol y permisos caben en la boundary actual.
 - **Columnas por palabras**, no por posición: `vigencia_desde` es el encabezado que contiene "inicio" y
   "vigencia". Se entienden los encabezados combinados en dos renglones (`Aplica para tipo persona →
@@ -415,8 +425,9 @@ nuevo, y la guía oficial es la referencia que usa el SAT y el PAC para rechazar
   CLI de AWS reintenta la invocación por timeout, la segunda carga no borra lo que escribe la primera.
 - **Protección contra archivos truncados**: si un catálogo quedaría con menos de la mitad de renglones
   que la carga anterior, se rechaza salvo `"forzar": true`.
-- **Un error en un catálogo no detiene los demás**, pero la invocación termina en error con el
-  resumen, así salta la alarma `catalogos-errors`.
+- **Un error en un catálogo no detiene los demás**, sea de la hoja o de MongoDB (un failover de
+  Atlas a la mitad), pero la invocación termina en error con el resumen, así salta la alarma
+  `catalogos-errors`. Una tasa no numérica, no finita (`NaN`) o fuera de rango es error del catálogo.
 - **Usuario de Atlas propio** `-catalogos`, con `readWrite` solo en sus tres colecciones.
 - Las claves vencidas (`vigencia_hasta`) se guardan pero todavía no se rechazan en Go. Queda para una
   regla futura, que necesita la fecha del comprobante en la consulta.
@@ -442,8 +453,9 @@ enseñaron los archivos reales y se corrigió:
   el camino se mitiga con lo que ya hay: el SHA-256 queda en la meta y en la llave de la copia, un
   archivo alterado que rompa la estructura falla, y un archivo truncado choca con la regla de la
   mitad. Bajarlo a mano por http y subirlo a S3 tiene el mismo riesgo, sin la evidencia.
-- El catCFDI pesa 47 MiB: el límite de descarga subió a 100 MiB. La carga completa usa unos 415 MB y
-  tarda segundos en local; la Lambda tiene 2 GB y 15 min.
+- El catCFDI pesa 47 MiB: el límite de descarga es 100 MiB. La carga completa usa unos 415 MB y
+  tarda segundos en local (7 s; en la Lambda depende de la latencia a Atlas); la Lambda tiene 2 GB y
+  15 min.
 
 **Hueco encontrado en la spec 002**: la Lambda `cfdi` no tenía usuario de Atlas en el runbook.
 Se agregó `-cfdi` (rama 002) con `readWrite` en `solicitudes`, `comprobantes`, `folios` y `bitacora`,

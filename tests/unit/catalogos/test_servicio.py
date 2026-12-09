@@ -178,6 +178,22 @@ def test_suelta_el_candado_si_falla_la_escritura() -> None:
             raise ConnectionError("mongo caído")
 
     repo = RepoRoto()
-    with pytest.raises(ConnectionError):
-        cargador(repo).cargar(b"x", "catCFDI.xls", solo=["c_Moneda"])
+    r = cargador(repo).cargar(b"x", "catCFDI.xls", solo=["c_Moneda"])
+    assert not r.ok and "mongo caído" in r.resultados[0].error
     assert repo.candados[-1] == ("soltar", "c_Moneda", "carga-1")
+
+
+def test_falla_de_mongo_en_un_catalogo_no_detiene_los_demas() -> None:
+    # FR-005: un failover de Atlas a la mitad deja el resumen completo con el catálogo en error.
+    class RepoIntermitente(RepoFalso):
+        def filas_actuales(self, catalogo: str) -> int | None:
+            if catalogo == "c_Moneda":
+                raise ConnectionError("failover")
+            return super().filas_actuales(catalogo)
+
+    repo = RepoIntermitente()
+    r = cargador(repo).cargar(b"x", "catCFDI.xls", solo=["c_FormaPago", "c_Moneda", "c_Municipio"])
+    estados = {x.catalogo: (x.estado, x.error) for x in r.resultados}
+    assert not r.ok
+    assert estados["c_Moneda"] == ("error", "ConnectionError: failover")
+    assert estados["c_FormaPago"][0] == estados["c_Municipio"][0] == "cargado"
