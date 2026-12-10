@@ -1,0 +1,73 @@
+# valheis-timbrado
+
+Plataforma multi-tenant de timbrado de CFDI 4.0 con el PAC SW (Software Sapien). Los clientes (ERP,
+sistemas propios) envían el comprobante en JSON y reciben el XML timbrado y su PDF.
+
+| Documento | Ruta | Spec |
+|---|---|---|
+| Ingreso con Carta Porte 3.1 | `POST /v1/emisores/{rfc}/cfdi/ingreso-carta-porte` | 002 |
+| Ingreso sin complemento | `POST /v1/emisores/{rfc}/cfdi/ingreso` | 002 |
+| Recepción de pagos (REP 2.0) | `POST /v1/emisores/{rfc}/cfdi/pago` | 002 |
+| Nota de crédito | `POST /v1/emisores/{rfc}/cfdi/egreso` | 002 |
+| Recibo de nómina 1.2 | `POST /v1/emisores/{rfc}/cfdi/nomina` | 004 |
+| Consultas, bitácora y uso | `GET /v1/cfdi/{uuid}`, `/v1/emisores/{rfc}/cfdi`, `/v1/bitacora`, `/v1/uso` | 002 |
+| Administración | `/v1/admin/*` (tenants, tokens, emisores, CSD, series, plantillas, auditoría) | 003 |
+
+## Arquitectura
+
+```
+cliente ──x-api-key──▶ API Gateway (REST) ──autorizador (Go)──▶ Lambda cfdi (Go) ──▶ SW
+                              │                                      │
+operador ──firma IAM+MFA──▶ /v1/admin/* ──▶ Lambda admin (Go)        ├──▶ MongoDB Atlas (IAM, sin contraseñas)
+                                                                     └──▶ S3 (XML/PDF, Object Lock 5 años)
+administrador ──aws lambda invoke──▶ Lambda catalogos (Python + xlrd) ──▶ catálogos del SAT en MongoDB
+```
+
+- **Go por defecto**; Python solo donde una librería lo paga (carga de los `.xls` del SAT). Ver
+  [D-001](docs/decisiones.md).
+- **Ambientes**: `pruebas` (us-east-1, SW de pruebas) y `produccion` (us-west-1). Cada uno con su
+  cuenta de SW, su cluster de Atlas y roles que no ven el otro ambiente.
+- **Infraestructura**: Serverless Framework v4 (`serverless.yml`). El rol que despliega y los topes
+  de permisos están en `infra/bootstrap/github-oidc.yml`.
+- **Despliegue**: merge a `main` → pruebas (`deploy-pruebas.yml`); tag `vX.Y.Z` de un commit ya
+  probado → producción con aprobación (`deploy-produccion.yml`). Ambos aplican índices (`migrate`) y
+  corren `smoke`.
+- Las reglas del proyecto están en la constitución (`.specify/memory/constitution.md`) y **el porqué
+  de cada decisión** en [`docs/decisiones.md`](docs/decisiones.md).
+
+## Desarrollo local
+
+Requisitos: Go (última estable), [uv](https://docs.astral.sh/uv/) con Python 3.13, Node 24 y Docker
+(Colima en macOS).
+
+```bash
+docker run -d --rm -p 27018:27017 mongo:8
+uv sync
+make build                                            # Lambdas de Go → bin/*.zip
+MONGODB_TEST_URI=mongodb://localhost:27018 make test-integration
+make lint
+MONGODB_TEST_URI=mongodb://localhost:27018 uv run pytest --cov
+uv run ruff check . && uv run mypy --strict src
+```
+
+Catálogos del SAT en el mongo local y validación de los vectores contra ellos:
+[`docs/runbooks/catalogos.md`](docs/runbooks/catalogos.md#local).
+
+## Operación
+
+| Tema | Runbook |
+|---|---|
+| Arranque de la cuenta, GitHub y administración diaria | [bootstrap.md](docs/runbooks/bootstrap.md) |
+| MongoDB Atlas (proyectos, usuarios IAM) | [atlas.md](docs/runbooks/atlas.md) |
+| Cuenta de SW y CSD | [sw.md](docs/runbooks/sw.md) |
+| Timbrado: incidentes y pendientes | [timbrado.md](docs/runbooks/timbrado.md) |
+| Catálogos del SAT | [catalogos.md](docs/runbooks/catalogos.md) |
+
+## Specs
+
+`specs/001-infra-cicd` (infraestructura y CI/CD) · `002-cfdi-stamping-api` (timbrado) ·
+`003-admin-api` (administración) · `004-nomina` · `005-catalogos`. Cada una con `spec.md`,
+`plan.md`, `tasks.md` y su quickstart.
+
+**Datos de clientes**: nunca en el repositorio (es público). Las pruebas usan los RFC de prueba
+del SAT (D-005).

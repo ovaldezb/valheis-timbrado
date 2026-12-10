@@ -1,5 +1,7 @@
 service: valheis-timbrado
-frameworkVersion: "4"
+# Versión exacta, la misma del lanzador en package.json: sin esto Serverless v4 descarga la última
+# 4.x y pruebas y producción podrían desplegarse con versiones distintas. Se actualiza por PR.
+frameworkVersion: "4.47.0"
 
 # Solo existen dos stages. Sin `stages.default`, cualquier otro falla al resolver ${param:region}.
 stages:
