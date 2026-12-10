@@ -261,6 +261,13 @@ Además de D-010, esta rama agrega al rol de ejecución de CloudFormation `logs:
 administrador debe redesplegar `infra/bootstrap/github-oidc.yml` **antes** del primer despliegue de
 esta rama, o CloudFormation fallará al crear `AdminIncidentsFilter`.
 
+**Agregado (dic. 2026)**: el rol de ejecución también necesita `apigateway:UpdateRestApiPolicy` para
+crear o cambiar la política de recurso de la API (D-004). AWS no la cubre con los verbos `GET`, `POST`,
+`PUT`, `PATCH` y `DELETE`. El primer despliegue real a pruebas falló por eso y el stack quedó en
+`UPDATE_ROLLBACK_FAILED`; la CI no podía detectarlo porque solo empaqueta. Requiere redesplegar el
+bootstrap y, si un stack quedó trabado, `aws cloudformation continue-update-rollback` antes de volver a
+desplegar.
+
 ## D-019 — Formato de entrada del timbrado (spec 002)
 
 **Decisión**: el cuerpo es `{"cfdi_Comprobante": {...}}` en la convención XML→JSON de las plantillas
