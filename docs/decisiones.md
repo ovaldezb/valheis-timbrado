@@ -395,3 +395,68 @@ misma moneda). Los UUID que no conoce (emitidos con otro PAC) no se validan.
 
 **Por qué**: reutilizar el flujo da a la nómina la misma garantía contra doble timbrado sin código
 nuevo, y la guía oficial es la referencia que usa el SAT y el PAC para rechazar.
+
+## D-024 — Carga de catálogos del SAT (spec 005)
+
+**Decisión**:
+- **Python con `xlrd`** (D-001): el SAT publica en `.xls` BIFF. `xlrd` 2.x solo lee BIFF (no
+  `.xlsx`, sin macros). Es la única Lambda en Python; el resto del sistema sigue en Go.
+- **Se invoca a mano**, sin API ni evento de S3: el SAT no avisa cuando publica y la carga es
+  ocasional. La Lambda recibe la URL del SAT (hosts del SAT, también en redirecciones; https salvo
+  `omawww.sat.gob.mx`, ver abajo; máximo 100 MiB) o una llave bajo `catalogos/` del bucket del
+  ambiente. **Antes** de cargar guarda una copia del archivo en `catalogos/<sha256>/<archivo>` como
+  evidencia de qué versión se cargó, también cuando el archivo ya venía del bucket (la llave subida
+  se puede reemplazar con otro archivo del mismo nombre; la del SHA-256 no). Si la copia falla no se
+  carga nada; si la carga falla a la mitad, la evidencia ya existe. No hubo que tocar el bootstrap:
+  función, rol y permisos caben en la boundary actual.
+- **Columnas por palabras**, no por posición: `vigencia_desde` es el encabezado que contiene "inicio" y
+  "vigencia". Se entienden los encabezados combinados en dos renglones (`Aplica para tipo persona →
+  Física / Moral`) y los catálogos partidos en hojas (`c_Colonia_1..n`). Si falta una columna
+  obligatoria, el catálogo falla con la hoja y la columna en el mensaje: preferimos fallar a cargar
+  mal.
+- **Sin flotantes fuera del adaptador**: `xlrd` entrega los números como `float`; `libro.py` los
+  convierte a `Decimal(repr(x))` al leerlos (el decimal más corto que reproduce el valor, `0.16` y no
+  `0.1599…`). Las tasas se escriben con 6 decimales; las claves numéricas recuperan sus ceros
+  (`01000`, `01010101`, `01`) con el ancho de cada catálogo.
+- **Escritura**: renglones con la marca de la carga → borrar los de otra carga → meta al final. Go
+  nunca ve el catálogo "no cargado" a mitad de una recarga (ve la unión de las dos versiones, todas
+  claves válidas en algún momento). Una falla deja la meta anterior y repetir la carga lo arregla.
+- **Candado por catálogo** (`catalogos_cargas`, vence a los 16 min, más que el timeout de 15): si el
+  CLI de AWS reintenta la invocación por timeout, la segunda carga no borra lo que escribe la primera.
+- **Protección contra archivos truncados**: si un catálogo quedaría con menos de la mitad de renglones
+  que la carga anterior, se rechaza salvo `"forzar": true`.
+- **Un error en un catálogo no detiene los demás**, sea de la hoja o de MongoDB (un failover de
+  Atlas a la mitad), pero la invocación termina en error con el resumen, así salta la alarma
+  `catalogos-errors`. Una tasa no numérica, no finita (`NaN`) o fuera de rango es error del catálogo.
+- **Usuario de Atlas propio** `-catalogos`, con `readWrite` solo en sus tres colecciones.
+- Las claves vencidas (`vigencia_hasta`) se guardan pero todavía no se rechazan en Go. Queda para una
+  regla futura, que necesita la fecha del comprobante en la consulta.
+
+**Contrato compartido**: una prueba compara los nombres de `definiciones.py` con las constantes de
+`internal/catalog/catalog.go`. Además se verificó a mano que Go lee lo que escribe Python (cargando
+un libro de prueba en mongo local con el CLI): búsquedas, `Loaded`, `regimen_receptor` y `TasaValida`.
+
+**Validado con los archivos reales** (dic. 2026): `catCFDI_V_4_20261204.xls`,
+`CatalogosCartaPorte31.xls` y `catNomina.xls` cargan 46 de 46 catálogos, y los cinco vectores de
+`testdata/cfdi` pasan la validación de Go contra ellos (`internal/satreal`, opcional). Lo que
+enseñaron los archivos reales y se corrigió:
+- Un título como "Catálogo de la **clave** del transporte." se tomaba por encabezado. Ahora un
+  encabezado necesita al menos dos celdas.
+- `c_ClaveProdServCP` llama a su clave `c_ClaveProdServ`, y algunas hojas escriben
+  `FechaInicioVigencia` junto.
+- `c_ClaveUnidad` trae "Nombre" lleno y "Descripción" casi vacía: si la descripción está vacía se
+  usa el nombre. `c_CodigoPostal` no guarda descripción (la única que tiene es la del huso horario).
+- Cada hoja del catCFDI trae su "Fecha publicación de catálogo": esa es la `version` de cada
+  catálogo, más precisa que la del nombre del archivo.
+- `omawww.sat.gob.mx`, donde el SAT publica los archivos, **no acepta https** (el puerto 443 no
+  responde). La Lambda acepta http solo para ese host. El riesgo de que alguien altere el archivo en
+  el camino se mitiga con lo que ya hay: el SHA-256 queda en la meta y en la llave de la copia, un
+  archivo alterado que rompa la estructura falla, y un archivo truncado choca con la regla de la
+  mitad. Bajarlo a mano por http y subirlo a S3 tiene el mismo riesgo, sin la evidencia.
+- El catCFDI pesa 47 MiB: el límite de descarga es 100 MiB. La carga completa usa unos 415 MB y
+  tarda segundos en local (7 s; en la Lambda depende de la latencia a Atlas); la Lambda tiene 2 GB y
+  15 min.
+
+**Hueco encontrado en la spec 002**: la Lambda `cfdi` no tenía usuario de Atlas en el runbook.
+Se agregó `-cfdi` (rama 002) con `readWrite` en `solicitudes`, `comprobantes`, `folios` y `bitacora`,
+y lectura de `emisores` y catálogos.

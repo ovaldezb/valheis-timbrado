@@ -161,6 +161,23 @@ functions:
           private: true
           authorizer: *tenantAuthorizer
 
+  # Carga de catálogos del SAT (spec 005, D-024). Python: xlrd lee los .xls (BIFF) del SAT (D-001).
+  # Sin eventos: la invoca un administrador (docs/runbooks/catalogos.md). PYTHONPATH incluye src/
+  # porque el paquete vive en src/valheis_timbrado.
+  catalogos:
+    handler: src/valheis_timbrado/catalogos/handler.handler
+    runtime: python3.13
+    role: CatalogosRole
+    timeout: 900
+    memorySize: 2048
+    package:
+      patterns:
+        - "src/valheis_timbrado/**"
+        - "!**/__pycache__/**"
+    environment:
+      PYTHONPATH: /var/runtime:/var/task/src:/var/task
+      CATALOGOS_BUCKET: !Ref CfdiBucket
+
 resources:
   Resources:
     # --- Roles (todos con la PermissionsBoundary del stage) ---
@@ -332,6 +349,39 @@ resources:
                     - s3:GetObject
                     - s3:PutObject
                   Resource: arn:aws:s3:::valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}/cfdi/*
+
+    # Catálogos: base (usuario de Atlas -catalogos), y solo catalogos/ del bucket (lee lo que subió
+    # un administrador y guarda la copia de cada archivo cargado). Todo cabe en la boundary actual.
+    CatalogosRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-catalogos
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: catalogos
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-catalogos:*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                - Effect: Allow
+                  Action:
+                    - s3:GetObject
+                    - s3:PutObject
+                  Resource: arn:aws:s3:::valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}/catalogos/*
 
     # Falla del autorizador (base o pepper no disponibles) → 503 sin detalles; no se cachea.
     AuthorizerFailureResponse:
@@ -533,6 +583,24 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
 
+    # Una carga de catálogos con algún catálogo en error termina en error de la Lambda (D-024)
+    CatalogosErrorsAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: valheis-timbrado-${sls:stage}-catalogos-errors
+        Namespace: AWS/Lambda
+        MetricName: Errors
+        Dimensions:
+          - Name: FunctionName
+            Value: valheis-timbrado-${sls:stage}-catalogos
+        Statistic: Sum
+        Period: 300
+        EvaluationPeriods: 1
+        Threshold: 0
+        ComparisonOperator: GreaterThanThreshold
+        TreatMissingData: notBreaching
+        AlarmActions: [!Ref AlarmsTopic]
+
     # Bitácora o estado de una solicitud que no se pudieron escribir (FR-034, D-022)
     CfdiIncidentsFilter:
       Type: AWS::Logs::MetricFilter
@@ -654,5 +722,7 @@ resources:
       Value: !GetAtt AdminRole.Arn
     CfdiRoleArn:
       Value: !GetAtt CfdiRole.Arn
+    CatalogosRoleArn:
+      Value: !GetAtt CatalogosRole.Arn
     CfdiBucketName:
       Value: !Ref CfdiBucket
