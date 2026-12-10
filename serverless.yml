@@ -205,6 +205,21 @@ functions:
           private: true
           authorizer: *tenantAuthorizer
 
+  # Carga de CSD por el cliente (spec 010, D-030): misma lógica que la del operador, con el token del
+  # tenant y solo para sus RFC autorizados. Rol y usuario de Atlas propios (emisores y auditoría).
+  csd:
+    handler: bootstrap
+    role: CsdRole
+    timeout: 29
+    package:
+      artifact: bin/csd.zip
+    events:
+      - http:
+          method: post
+          path: /v1/emisores/{rfc}/csd
+          private: true
+          authorizer: *tenantAuthorizer
+
   # Carga de catálogos del SAT (spec 005, D-024). Python: xlrd lee los .xls (BIFF) del SAT (D-001).
   # Sin eventos: la invoca un administrador (docs/runbooks/catalogos.md). PYTHONPATH incluye src/
   # porque el paquete vive en src/valheis_timbrado.
@@ -437,6 +452,36 @@ resources:
                     - s3:GetObject
                     - s3:PutObject
                   Resource: arn:aws:s3:::valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}/cfdi/*
+
+    # Carga de CSD por el cliente: base (usuario de Atlas -csd: emisores y admin_audit) y cuenta de SW.
+    CsdRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-csd
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: csd
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-csd:*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/sw-*
 
     # Catálogos: base (usuario de Atlas -catalogos), y solo catalogos/ del bucket (lee lo que subió
     # un administrador y guarda la copia de cada archivo cargado). Todo cabe en la boundary actual.
@@ -1098,7 +1143,7 @@ resources:
         AlarmActions: [!Ref AlarmsTopic]
         Metrics:
           - Id: rate
-            Expression: errors / MAX([requests, 1])
+            Expression: IF(requests > 0, errors / requests, 0) # MAX no acepta serie + escalar
             ReturnData: true
           - Id: errors
             ReturnData: false
