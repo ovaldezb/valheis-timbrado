@@ -280,8 +280,13 @@ func TestCatalogoNoDisponible(t *testing.T) {
 	e.svc.Validador = &validate.Validator{Catalog: cat, Now: e.clk.Now}
 	_, err := e.svc.Timbrar(context.Background(), e.entrada(t, emisor.Ingreso, "ingreso.json", "k-1"))
 	tipoErr(t, err, apperr.Unavailable, "catalog_unavailable")
-	if len(e.mem.Bitacora.Eventos) != 0 {
-		t.Fatal("una falla de catálogo no es un rechazo del cliente")
+	// Spec 007: queda en la bitácora, atribuida a la plataforma y no al cliente.
+	if n := len(e.mem.Bitacora.Eventos); n != 1 {
+		t.Fatalf("eventos = %d", n)
+	}
+	ev := e.mem.Bitacora.Eventos[0]
+	if ev.Evento != EvFallaPlataforma || ev.Responsable != RespPlataforma || ev.Error.Codigo != "catalog_unavailable" {
+		t.Fatalf("evento = %+v", ev)
 	}
 }
 

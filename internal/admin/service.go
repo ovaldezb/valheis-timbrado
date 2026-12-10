@@ -35,10 +35,16 @@ type Service struct {
 	Gateway    Gateway
 	Pac        PacAdmin
 	Catalog    catalog.Reader
-	Pepper     Secret
-	Now        func() time.Time
-	Rand       io.Reader
-	Log        *slog.Logger
+	// Spec 007: control de operación y facturación.
+	Eventos       EventosRepo
+	Tarifas       TarifaRepo
+	Cortes        CorteRepo
+	Saldos        SaldoRepo
+	SaldoMetricas SaldoMetricas // opcional
+	Pepper        Secret
+	Now           func() time.Time
+	Rand          io.Reader
+	Log           *slog.Logger
 }
 
 func (s *Service) now() time.Time { return s.Now().UTC().Truncate(time.Millisecond) }

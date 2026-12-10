@@ -371,23 +371,35 @@ type InMemory struct {
 	Audit      *MemAudit
 	Gateway    *FakeGateway
 	Pac        *FakePac
+	// Spec 007
+	Eventos       *MemEventos
+	Tarifas       *MemTarifas
+	Cortes        *MemCortes
+	Saldos        *MemSaldos
+	SaldoMetricas *FakeSaldoMetricas
 }
 
 // NewInMemory arma un Service con todos sus puertos en memoria, salvo el catálogo, el reloj, la
 // fuente de aleatoriedad y el logger, que recibe.
 func NewInMemory(cat catalog.Reader, now func() time.Time, rand io.Reader, log *slog.Logger) (*Service, *InMemory) {
 	m := &InMemory{
-		Emisores:   &MemEmisores{M: map[string]emisor.Emisor{}},
-		Tenants:    &MemTenants{M: map[string]Tenant{}},
-		Keys:       &MemKeys{M: map[string]APIKey{}},
-		Plantillas: &MemPlantillas{M: map[string]Plantilla{}},
-		Folios:     &MemFolios{M: map[string]Folio{}},
-		Audit:      &MemAudit{},
-		Gateway:    &FakeGateway{Keys: map[string]string{}, Disabled: map[string]bool{}},
-		Pac:        &FakePac{},
+		Emisores:      &MemEmisores{M: map[string]emisor.Emisor{}},
+		Tenants:       &MemTenants{M: map[string]Tenant{}},
+		Keys:          &MemKeys{M: map[string]APIKey{}},
+		Plantillas:    &MemPlantillas{M: map[string]Plantilla{}},
+		Folios:        &MemFolios{M: map[string]Folio{}},
+		Audit:         &MemAudit{},
+		Gateway:       &FakeGateway{Keys: map[string]string{}, Disabled: map[string]bool{}},
+		Pac:           &FakePac{},
+		Eventos:       &MemEventos{},
+		Tarifas:       &MemTarifas{},
+		Cortes:        &MemCortes{M: map[string]Corte{}},
+		Saldos:        &MemSaldos{},
+		SaldoMetricas: &FakeSaldoMetricas{},
 	}
 	s := &Service{Emisores: m.Emisores, Tenants: m.Tenants, Keys: m.Keys, Plantillas: m.Plantillas,
 		Folios: m.Folios, Audit: m.Audit, Gateway: m.Gateway, Pac: m.Pac, Catalog: cat,
+		Eventos: m.Eventos, Tarifas: m.Tarifas, Cortes: m.Cortes, Saldos: m.Saldos, SaldoMetricas: m.SaldoMetricas,
 		Pepper: FixedSecret{V: "pepper-de-prueba"}, Now: now, Rand: rand, Log: log}
 	return s, m
 }

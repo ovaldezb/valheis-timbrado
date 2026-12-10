@@ -93,6 +93,26 @@ describe('AdminApi', () => {
     expect(e.sessionExpired).toBe(false);
   });
 
+  it('detalle CSV: pide text/csv y devuelve el archivo; los errores siguen siendo ApiError', async () => {
+    http.responses = [
+      new Response('\uFEFFfecha_timbrado,uuid\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+      }),
+      json(404, { error: { type: 'not_found', code: 'tenant_not_found', message: 'No existe' } }),
+    ];
+    const blob = await api.detalleFacturable('2026-11', 'acme');
+    expect(http.requests[0]).toMatchObject({
+      method: 'GET',
+      url: `${BASE}/facturacion/2026-11/tenants/acme/detalle`,
+      headers: { Accept: 'text/csv' },
+    });
+    expect(await blob.text()).toContain('fecha_timbrado,uuid');
+    await expect(api.detalleFacturable('2026-11', 'x')).rejects.toMatchObject({
+      code: 'tenant_not_found',
+    });
+  });
+
   it('errores de API Gateway: 403 genérico y token vencido', async () => {
     http.responses = [
       json(403, { message: 'User is not authorized' }),
@@ -185,6 +205,28 @@ describe('AdminApi: cada operación con su método y ruta del contrato', () => {
     ['listTokens', (a) => a.listTokens('t-1'), 'GET', '/tenants/t-1/tokens'],
     ['issueToken', (a) => a.issueToken('t-1'), 'POST', '/tenants/t-1/tokens'],
     ['getSaldo', (a) => a.getSaldo(), 'GET', '/pac/saldo'],
+    [
+      'getResumenOperacion',
+      (a) => a.getResumenOperacion('2026-12-01T06:00:00Z', '2026-12-08T06:00:00Z'),
+      'GET',
+      '/operacion/resumen?from=2026-12-01T06%3A00%3A00Z&to=2026-12-08T06%3A00%3A00Z',
+    ],
+    [
+      'listEventos',
+      (a) => a.listEventos({ responsable: 'pac', tenant: '', cursor: 'c1' }),
+      'GET',
+      '/operacion/eventos?responsable=pac&cursor=c1',
+    ],
+    ['listTarifas', (a) => a.listTarifas('acme'), 'GET', '/tenants/acme/tarifas'],
+    [
+      'setTarifa',
+      (a) => a.setTarifa('acme', { vigente_desde: '2026-12', precio_unitario: '1.20' }),
+      'PUT',
+      '/tenants/acme/tarifas',
+      { vigente_desde: '2026-12', precio_unitario: '1.20' },
+    ],
+    ['getFacturacion', (a) => a.getFacturacion('2026-11'), 'GET', '/facturacion/2026-11'],
+    ['cerrarPeriodo', (a) => a.cerrarPeriodo('2026-11'), 'POST', '/facturacion/2026-11/cierre'],
   ];
 
   it.each(casos)('%s', async (_, call, method, path, body) => {

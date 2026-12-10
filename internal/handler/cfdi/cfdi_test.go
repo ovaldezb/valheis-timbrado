@@ -50,6 +50,7 @@ type req struct {
 	query                     map[string]string
 	tenant                    string
 	emisores                  string
+	userAgent                 string
 }
 
 func (e env) call(t *testing.T, r req) (int, map[string]any, events.APIGatewayProxyResponse) {
@@ -63,8 +64,10 @@ func (e env) call(t *testing.T, r req) (int, map[string]any, events.APIGatewayPr
 		r.tenant, r.emisores = "t1", rfc
 	}
 	if r.tenant != "-" {
-		ev.RequestContext.Authorizer = map[string]any{"tenantId": r.tenant, "emisores": r.emisores}
+		ev.RequestContext.Authorizer = map[string]any{"tenantId": r.tenant, "emisores": r.emisores, "last4": "x9Qa"}
 	}
+	ev.RequestContext.Identity.SourceIP = "203.0.113.7"
+	ev.RequestContext.Identity.UserAgent = r.userAgent
 	resp, err := e.h.Handle(context.Background(), ev)
 	if err != nil {
 		t.Fatal(err)
@@ -273,5 +276,26 @@ func TestBitacoraYUso(t *testing.T) {
 	e.mem.Bitacora.Eventos = nil
 	if st, got, _ := e.call(t, req{method: "GET", path: "/v1/uso", query: rango}); st != 200 || len(got["items"].([]any)) != 0 {
 		t.Errorf("uso vacío: %d %v", st, got)
+	}
+}
+
+func TestRastreoDeLaSolicitud(t *testing.T) {
+	e := newEnv(t)
+	largo := strings.Repeat("a", 300) + "\xff"
+	r := req{method: "POST", path: "/v1/emisores/EKU9003173C9/cfdi/ingreso", body: vector(t, "ingreso.json"), llave: "k-1",
+		userAgent: largo}
+	if st, out, _ := e.call(t, r); st != 201 {
+		t.Fatalf("%d %v", st, out)
+	}
+	ev := e.mem.Bitacora.Eventos[0]
+	if ev.TokenLast4 != "x9Qa" || ev.Origen == nil || ev.Origen.IP != "203.0.113.7" ||
+		len(ev.Origen.UserAgent) != maxUserAgent || ev.CorrelationID != "cid-1" {
+		t.Fatalf("evento = %+v %+v", ev, ev.Origen)
+	}
+}
+
+func TestOrigenVacio(t *testing.T) {
+	if o := origen(events.APIGatewayProxyRequest{}); o != nil {
+		t.Fatalf("%+v", o)
 	}
 }

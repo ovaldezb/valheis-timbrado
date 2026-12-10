@@ -62,9 +62,11 @@ atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-aut
   --role "read@$DB.tenants,read@$DB.api_keys"
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-operator" \
   --role "readWrite@$DB.tenants,readWrite@$DB.api_keys"
-# API de administración (spec 003): solo sus colecciones; catálogos de solo lectura
+# API de administración (spec 003) y vigía (spec 007, comparte el rol): sus colecciones; catálogos y
+# bitácora de solo lectura
+ADMIN_ROLES="readWrite@$DB.tenants,readWrite@$DB.api_keys,readWrite@$DB.emisores,readWrite@$DB.plantillas,readWrite@$DB.folios,readWrite@$DB.admin_audit,read@$DB.catalogos,read@$DB.catalogos_meta,read@$DB.bitacora,readWrite@$DB.tarifas,readWrite@$DB.cortes,readWrite@$DB.saldos"
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-admin" \
-  --role "readWrite@$DB.tenants,readWrite@$DB.api_keys,readWrite@$DB.emisores,readWrite@$DB.plantillas,readWrite@$DB.folios,readWrite@$DB.admin_audit,read@$DB.catalogos,read@$DB.catalogos_meta"
+  --role "$ADMIN_ROLES"
 # Timbrado (spec 002): sus colecciones; emisores y catálogos de solo lectura
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-cfdi" \
   --role "readWrite@$DB.solicitudes,readWrite@$DB.comprobantes,readWrite@$DB.folios,readWrite@$DB.bitacora,read@$DB.emisores,read@$DB.catalogos,read@$DB.catalogos_meta"
@@ -75,6 +77,16 @@ atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-cat
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-csd" \
   --role "readWrite@$DB.emisores,readWrite@$DB.admin_audit"
 ```
+
+**Si `-admin` ya existía antes de la spec 007**, agrégale `bitacora` (lectura), `tarifas`, `cortes` y
+`saldos`. `--role` **reemplaza** todos los roles, así que se pasa la lista completa:
+
+```bash
+atlas dbusers update "$R-admin" --projectId "$PROJECT" --authDB '$external' --role "$ADMIN_ROLES"
+```
+
+Sin esto, Operación, Facturación y la función `vigia` fallan, y el log muestra el error de permisos
+de Mongo (`Unauthorized`).
 
 El usuario `-operator` queda solo para emergencias documentadas: la operación diaria va por la API de
 administración ([bootstrap.md](./bootstrap.md), paso 5).

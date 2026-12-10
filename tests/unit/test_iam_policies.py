@@ -63,6 +63,8 @@ ESPERADO: dict[str, set[tuple[tuple[str, ...], str]]] = {
     "console": {(("execute-api:Invoke",), ADMIN_API)},
     "admin": {
         (LOG_WRITE, LOGS.replace("{f}", "admin")),
+        # Spec 007: la función vigia comparte el rol (mismo secreto de SW y mismo usuario de Atlas)
+        (LOG_WRITE, LOGS.replace("{f}", "vigia")),
         (("ssm:GetParameter",), URI),
         (("secretsmanager:GetSecretValue",), PEPPER),
         (("secretsmanager:GetSecretValue",), SW),
