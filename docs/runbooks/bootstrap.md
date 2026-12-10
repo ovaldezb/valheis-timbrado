@@ -76,21 +76,23 @@ mfa_serial = arn:aws:iam::<cuenta>:mfa/<dispositivo>
 region = us-east-1
 ```
 
-En producción cambian `pruebas` por `produccion` y la región por `us-west-1`. Inicia la sesión (el código
-MFA se pide una vez) y define una función que firma con SigV4 usando `curl --aws-sigv4`:
+En producción cambian `pruebas` por `produccion` y la región por `us-west-1`. Desde la raíz del
+repositorio, obtén la URL de la API con tu perfil personal (el rol de operador no puede leer
+CloudFormation), inicia la sesión (el código MFA se pide una vez) y define `vt`, que firma con SigV4:
 
 ```bash
-eval "$(aws configure export-credentials --profile timbrado-pruebas --format env)"
-STAGE=pruebas REGION=us-east-1
-API=$(aws cloudformation describe-stacks --stack-name "valheis-timbrado-$STAGE" --region "$REGION" \
+export STAGE=pruebas REGION=us-east-1 REPO=$(git rev-parse --show-toplevel)
+export API=$(aws cloudformation describe-stacks --stack-name "valheis-timbrado-$STAGE" --region "$REGION" \
   --query "Stacks[0].Outputs[?OutputKey=='ServiceEndpoint'].OutputValue" --output text)
+eval "$(aws configure export-credentials --profile timbrado-$STAGE --format env)"
+aws sts get-caller-identity --query Arn --output text   # debe decir assumed-role/…-operator/…
 
-vt() {  # vt MÉTODO RUTA [CUERPO]   p. ej.: vt GET /v1/admin/emisores
-  curl -sS --fail-with-body --aws-sigv4 "aws:amz:$REGION:execute-api" \
-    --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" -H "x-amz-security-token: $AWS_SESSION_TOKEN" \
-    -H "Content-Type: application/json" -X "$1" "$API$2" ${3:+--data "$3"}; echo
-}
+vt() { uv run --quiet --project "$REPO" python "$REPO/tools/vt.py" "$@"; }  # vt MÉTODO RUTA [CUERPO|@archivo]
 ```
+
+`vt` usa `tools/vt.py` con `botocore`. No uses `curl --aws-sigv4`: la versión 8.7.1 de macOS ignora la
+región y el servicio indicados, y AWS responde 403 *"Credential should be scoped to a valid region"*. Si la
+respuesta es *"ExpiredToken"*, la sesión (1 hora) terminó: repite el `eval`.
 
 | Operación | Llamada |
 |---|---|
