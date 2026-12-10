@@ -32,11 +32,32 @@ Primero se revisa el conjunto de cambios y luego se ejecuta:
 ```bash
 aws cloudformation deploy --stack-name valheis-timbrado-bootstrap --region us-east-1 \
   --template-file infra/bootstrap/github-oidc.yml --capabilities CAPABILITY_NAMED_IAM \
+  --s3-bucket <bucket de despliegue en us-east-1> --s3-prefix valheis-timbrado/bootstrap \
   --parameter-overrides GitHubOrg=… GitHubRepo=… GitHubOrgId=… GitHubRepoId=… \
   --no-execute-changeset
 ```
 
-El comando imprime cómo ver los cambios. Si son los esperados, repítelo sin `--no-execute-changeset`.
+- **`--s3-bucket`** es obligatorio: la plantilla pasa de 51,200 bytes, el límite de CloudFormation
+  para mandarla en línea. Sirve el bucket de despliegues de Serverless de la región
+  (`aws s3 ls | grep serverless-framework-deployments-us-east-1`).
+- Usa el perfil personal de administrador, no el de `-operator`. Si el CLI responde "the refreshed
+  credentials are still expired", quedaron variables `AWS_*` de otra sesión: `unset` de
+  `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` y `AWS_PROFILE`.
+
+El comando imprime cómo ver los cambios:
+
+```bash
+aws cloudformation describe-change-set --change-set-name <ARN que imprimió> \
+  --query 'Changes[].ResourceChange.[Action,LogicalResourceId,Replacement]' --output table
+```
+
+Si son los esperados (normalmente `Modify` de roles y políticas, sin `Replacement: True` ni
+`Remove`), ejecuta ese mismo conjunto:
+
+```bash
+aws cloudformation execute-change-set --change-set-name <ARN que imprimió>
+aws cloudformation wait stack-update-complete --stack-name valheis-timbrado-bootstrap --region us-east-1
+```
 
 ## 3. Verificar
 
@@ -53,7 +74,9 @@ Esperado: cinco ARN (`GhaCiRoleArn`, `GhaDeployPruebasRoleArn`, `GhaDeployProduc
 
 ## 4. Actualizar la plantilla
 
-Todo cambio pasa por PR. Después del merge, un administrador repite los pasos 1 a 3. Considera que:
+Todo cambio pasa por PR. Un administrador repite los pasos 1 a 3 **antes** de que corra el despliegue
+del merge: si no, el pipeline falla con `AccessDenied` al crear los recursos nuevos (CloudFormation
+hace rollback y se vuelve a correr el job después de actualizar). Considera que:
 - Los parámetros se conservan si no se vuelven a pasar.
 - Un rol nuevo que necesite un permiso fuera del boundary **no lo tendrá** hasta ampliarlo aquí. Es
   intencional: el pipeline no puede ampliar su propio tope.
