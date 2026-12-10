@@ -6,6 +6,8 @@ info:
     API de tenants (spec 002). Autenticación con el header x-api-key (token del tenant). El cuerpo
     del timbrado es el cfdi:Comprobante en convención XML→JSON: atributos con "@", todos los valores
     como cadena. Serie, Folio y los datos del emisor los asigna el servicio.
+    La carga del CSD por el cliente (POST /v1/emisores/{rfc}/csd) usa el mismo token y tiene su propio
+    contrato: specs/010-csd-cliente/contracts/csd.openapi.yaml.
 security:
   - ApiKey: []
 paths:

@@ -76,7 +76,7 @@ const maxUserAgent = 256
 
 // tokenLast4 es el token que usó la solicitud, según el authorizer (spec 007).
 func tokenLast4(ev events.APIGatewayProxyRequest) string {
-	s, _ := ev.RequestContext.Authorizer["tokenLast4"].(string)
+	s, _ := ev.RequestContext.Authorizer["last4"].(string)
 	return s
 }
 

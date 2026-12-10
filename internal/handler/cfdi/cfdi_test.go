@@ -68,7 +68,7 @@ func (e env) call(t *testing.T, r req) (int, map[string]any, events.APIGatewayPr
 		r.tenant, r.emisores = "t1", rfc
 	}
 	if r.tenant != "-" {
-		ev.RequestContext.Authorizer = map[string]any{"tenantId": r.tenant, "emisores": r.emisores, "tokenLast4": "x9Qa"}
+		ev.RequestContext.Authorizer = map[string]any{"tenantId": r.tenant, "emisores": r.emisores, "last4": "x9Qa"}
 	}
 	ev.RequestContext.Identity.SourceIP = "203.0.113.7"
 	ev.RequestContext.Identity.UserAgent = r.userAgent

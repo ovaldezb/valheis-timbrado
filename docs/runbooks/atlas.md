@@ -50,10 +50,11 @@ atlas accessLists create 0.0.0.0/0 --type cidrBlock --projectId "$PROJECT" --com
 
 ## 3. Usuarios de base de datos
 
-Son seis, todos de tipo *AWS IAM Role*:
+Son siete, todos de tipo *AWS IAM Role*:
 
 ```bash
-R="arn:aws:iam::$ACCOUNT:role/valheis-timbrado-$STAGE"
+# Con llaves: en zsh, "$ACCOUNT:r…" aplica el modificador :r y se come ":r" de ":role"
+R="arn:aws:iam::${ACCOUNT}:role/valheis-timbrado-${STAGE}"
 
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-lambda" \
   --role "readWrite@$DB"
@@ -72,6 +73,9 @@ atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-cfd
 # Carga de catálogos (spec 005): solo sus tres colecciones
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-catalogos" \
   --role "readWrite@$DB.catalogos,readWrite@$DB.catalogos_meta,readWrite@$DB.catalogos_cargas"
+# Carga de CSD por el cliente (spec 010, D-030): emisores y auditoría
+atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-csd" \
+  --role "readWrite@$DB.emisores,readWrite@$DB.admin_audit"
 ```
 
 **Si `-admin` ya existía antes de la spec 007**, agrégale `bitacora` (lectura), `tarifas`, `cortes` y
