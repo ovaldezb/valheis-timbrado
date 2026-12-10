@@ -14,6 +14,7 @@ sistemas propios) envían el comprobante en JSON y reciben el XML timbrado y su 
 | Administración | `/v1/admin/*` (tenants, tokens, emisores, CSD, series, plantillas, auditoría) | 003 |
 | Consola web | `https://<distribución>.cloudfront.net` (output `ConsoleUrl`), sobre `/v1/admin/*` | 006 |
 | Operación, fallos y facturación | `/v1/admin/operacion/*`, `/v1/admin/facturacion/*`, tarifas por tenant; alarmas y tablero | 007 |
+| Referencia del cliente contra duplicados | Header `X-Referencia` en el timbrado; consulta `?referencia=&tipo=` ([guía para integradores](docs/integradores.md)) | 008 |
 
 ## Arquitectura
 
@@ -76,7 +77,7 @@ Catálogos del SAT en el mongo local y validación de los vectores contra ellos:
 
 `specs/001-infra-cicd` (infraestructura y CI/CD) · `002-cfdi-stamping-api` (timbrado) ·
 `003-admin-api` (administración) · `004-nomina` · `005-catalogos` · `006-consola` ·
-`007-control` (operación, fallos y facturación). Cada una con `spec.md`,
+`007-control` (operación, fallos y facturación) · `008-referencia` (duplicados por ticket). Cada una con `spec.md`,
 `plan.md`, `tasks.md` y su quickstart.
 
 **Datos de clientes**: nunca en el repositorio (es público). Las pruebas usan los RFC de prueba

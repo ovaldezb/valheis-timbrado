@@ -15,7 +15,8 @@ import (
 func timbreEv(tenant, serie, total string, at time.Time) stamping.Evento {
 	return stamping.Evento{TenantID: tenant, RFCEmisor: "EKU9003173C9", Tipo: "ingreso", Evento: stamping.EvTimbrado,
 		Estatus: stamping.EstatusExito, SolicitadaAt: at, TimbradaAt: &at, UUID: "U-" + at.Format("150405"), Serie: serie,
-		Folio: 7, Total: total, Moneda: "MXN", TokenLast4: "x9Qa", CorrelationID: "c-" + at.Format("150405")}
+		Folio: 7, Total: total, Moneda: "MXN", TokenLast4: "x9Qa", CorrelationID: "c-" + at.Format("150405"),
+		Llave: "k-" + at.Format("150405"), Referencia: "TK-" + serie}
 }
 
 func seedTenant(e env) {
@@ -45,6 +46,14 @@ func TestOperacionRutas(t *testing.T) {
 	items, _ := out["items"].([]any)
 	if code != 200 || len(items) != 1 || items[0].(map[string]any)["responsable"] != "plataforma" {
 		t.Fatalf("%d %v", code, out)
+	}
+	// Spec 008: por la llave o la referencia del cliente.
+	for _, q := range []map[string]string{{"llave": "k-170000"}, {"referencia": "TK-F"}} {
+		code, out, _ := e.call(t, operator, "GET", "/v1/admin/operacion/eventos", "", q)
+		items, _ := out["items"].([]any)
+		if code != 200 || len(items) != 1 || items[0].(map[string]any)["referencia"] != "TK-F" {
+			t.Fatalf("%v: %d %v", q, code, out)
+		}
 	}
 	if code, _, _ := e.call(t, operator, "GET", "/v1/admin/operacion/eventos", "", map[string]string{"responsable": "marte"}); code != 422 {
 		t.Fatal(code)
@@ -132,7 +141,8 @@ func TestDetalleCSV(t *testing.T) {
 	}
 	lineas := strings.Split(strings.TrimSpace(resp.Body), "\n")
 	if len(lineas) != 3 || !strings.HasPrefix(lineas[1], "2026-11-10 12:00:00,U-180000,EKU9003173C9,ingreso,F,7,") ||
-		!strings.Contains(lineas[2], ",'=cmd,") || !strings.Contains(lineas[2], ",'-1+1,") || !strings.Contains(lineas[1], ",x9Qa,c-180000") {
+		!strings.Contains(lineas[2], ",'=cmd,") || !strings.Contains(lineas[2], ",'-1+1,") ||
+		!strings.HasSuffix(strings.TrimSpace(lineas[1]), ",x9Qa,c-180000,k-180000,TK-F") || !strings.HasSuffix(strings.TrimSpace(lineas[0]), "correlation_id,idempotency_key,referencia") {
 		t.Fatalf("%q", lineas)
 	}
 	if r := rawCall(t, e, "/v1/admin/facturacion/2026-11/tenants/nadie/detalle"); r.StatusCode != 404 {

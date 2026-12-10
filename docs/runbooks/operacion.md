@@ -7,8 +7,9 @@ Con la CLI, las mismas rutas en `/v1/admin/operacion/*` y `/v1/admin/facturacion
 ## Un cliente reporta un fallo
 
 1. Pídele el `X-Correlation-Id` de la respuesta (también viene en el cuerpo del error).
-2. En **Operación → Bitácora de timbrado**, pégalo en *Id de la solicitud*. Sin id: filtra por
-   tenant, RFC emisor y fechas.
+2. En **Operación → Bitácora de timbrado**, pégalo en *Id de la solicitud*. Si el cliente da su
+   ticket o su llave, usa *Referencia del cliente* o *Idempotency-Key* (spec 008). Si no tiene
+   ninguno, filtra por tenant, RFC emisor y fechas.
 3. Abre el evento. Ahí ves quién (tenant y token `…last4`), desde dónde (IP y cliente HTTP), cuánto
    tardó, la latencia del PAC y el motivo.
 4. El responsable dice quién actúa:
@@ -63,4 +64,6 @@ junta todo esto.
 | CSV: *El detalle excede 25000 timbres* | Límite de 6 MB de respuesta de Lambda | Exportar desde Atlas con el usuario `-admin`, filtrando por tenant y `timbrada_at` del mes |
 | Conciliación: *Sin lecturas de saldo suficientes* | El vigía no corrió en el mes (recién desplegado o con fallas) | Normal el primer mes. Si no, revisar `vigia-errors` |
 | Conciliación: *cuenta ilimitada* | El plan de SW no descuenta timbres | Nada que conciliar |
+| El cliente dice que un ticket salió dos veces | Mandó el ticket con llaves distintas y sin `X-Referencia` | Busca por el ticket o por el RFC receptor y las fechas. Comparte con el integrador la [guía](../integradores.md): llave derivada del ticket y `X-Referencia` |
+| Un cliente recibe `409 referencia_duplicada` | Ese ticket ya tiene un documento del mismo tipo, activo | El mensaje trae el UUID original. Si el original está pendiente, se resuelve reintentando con **su** llave (viene en `detail`) |
 | Latencia del PAC en 0 ms en el tablero | No hubo llamadas al PAC en el periodo | Normal en periodos sin timbrado |

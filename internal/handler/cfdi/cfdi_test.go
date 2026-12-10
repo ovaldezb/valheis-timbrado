@@ -51,6 +51,7 @@ type req struct {
 	tenant                    string
 	emisores                  string
 	userAgent                 string
+	referencia                string
 }
 
 func (e env) call(t *testing.T, r req) (int, map[string]any, events.APIGatewayProxyResponse) {
@@ -59,6 +60,9 @@ func (e env) call(t *testing.T, r req) (int, map[string]any, events.APIGatewayPr
 		Headers: map[string]string{"X-Correlation-Id": "cid-1"}}
 	if r.llave != "" {
 		ev.Headers["Idempotency-Key"] = r.llave
+	}
+	if r.referencia != "" {
+		ev.Headers[stamping.HeaderReferencia] = r.referencia
 	}
 	if r.tenant == "" {
 		r.tenant, r.emisores = "t1", rfc
@@ -297,5 +301,49 @@ func TestRastreoDeLaSolicitud(t *testing.T) {
 func TestOrigenVacio(t *testing.T) {
 	if o := origen(events.APIGatewayProxyRequest{}); o != nil {
 		t.Fatalf("%+v", o)
+	}
+}
+
+func TestReferenciaDelCliente(t *testing.T) {
+	e := newEnv(t)
+	timbrar := func(llave, ref string) (int, map[string]any) {
+		st, out, _ := e.call(t, req{method: "POST", path: "/v1/emisores/" + rfc + "/cfdi/ingreso", body: vector(t, "ingreso.json"),
+			llave: llave, referencia: ref})
+		return st, out
+	}
+	st, out := timbrar("k-1", "TK-12345")
+	if st != 201 || out["referencia"] != "TK-12345" || out["idempotency_key"] != "k-1" {
+		t.Fatalf("%d %v", st, out)
+	}
+	uuid := out["uuid"].(string)
+	// El mismo ticket con otra llave: 409 con el UUID original, nada se timbra.
+	if st, out := timbrar("k-2", "TK-12345"); st != 409 || code(out) != "referencia_duplicada" ||
+		!strings.Contains(out["error"].(map[string]any)["message"].(string), uuid) {
+		t.Fatalf("%d %v", st, out)
+	}
+	if st, out := timbrar("k-3", "TK 12345"); st != 422 {
+		t.Fatalf("referencia inválida: %d %v", st, out)
+	}
+
+	consulta := func(q map[string]string) (int, map[string]any) {
+		st, out, _ := e.call(t, req{method: "GET", path: "/v1/emisores/" + rfc + "/cfdi", query: q})
+		return st, out
+	}
+	if st, out := consulta(map[string]string{"referencia": "TK-12345", "tipo": "ingreso"}); st != 200 || out["uuid"] != uuid {
+		t.Fatalf("%d %v", st, out)
+	}
+	if st, _ := consulta(map[string]string{"referencia": "TK-12345", "tipo": "pago"}); st != 404 {
+		t.Fatalf("otro tipo: %d", st)
+	}
+	for name, q := range map[string]map[string]string{
+		"sin tipo":  {"referencia": "TK-12345"},
+		"tipo malo": {"referencia": "TK-12345", "tipo": "factura"},
+		"con llave": {"referencia": "TK-12345", "tipo": "ingreso", "idempotency_key": "k-1"},
+		"con folio": {"referencia": "TK-12345", "tipo": "ingreso", "folio": "1"},
+		"con serie": {"referencia": "TK-12345", "tipo": "ingreso", "serie": "F"},
+	} {
+		if st, out := consulta(q); st != 422 {
+			t.Errorf("%s: %d %v", name, st, out)
+		}
 	}
 }

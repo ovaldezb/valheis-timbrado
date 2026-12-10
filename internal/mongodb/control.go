@@ -45,6 +45,7 @@ func (s EventosStore) Buscar(ctx context.Context, f admin.FiltroEventos) ([]stam
 	for k, v := range map[string]string{
 		"tenant_id": f.TenantID, "rfc_emisor": f.Emisor, "evento": f.Evento, "responsable": f.Responsable,
 		"error.codigo": f.Codigo, "uuid": f.UUID, "correlation_id": f.CorrelationID,
+		"llave": f.Llave, "referencia": f.Referencia,
 	} {
 		if v != "" {
 			filter = append(filter, bson.E{Key: k, Value: v})

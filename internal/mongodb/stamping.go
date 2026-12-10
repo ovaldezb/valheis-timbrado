@@ -40,9 +40,25 @@ func (s SolicitudStore) Crear(ctx context.Context, sol stamping.Solicitud) error
 	}
 	_, err = c.InsertOne(ctx, sol)
 	if mongo.IsDuplicateKeyError(err) {
+		if strings.Contains(err.Error(), IndiceReferencia) {
+			return stamping.ErrReferenciaExiste
+		}
 		return stamping.ErrExists
 	}
 	return err
+}
+
+// PorReferencia implementa stamping.SolicitudRepo.
+func (s SolicitudStore) PorReferencia(ctx context.Context, refUnica string) (stamping.Solicitud, error) {
+	var sol stamping.Solicitud
+	if refUnica == "" {
+		return sol, stamping.ErrNotFound
+	}
+	c, err := s.DB.coll(ctx, "solicitudes")
+	if err != nil {
+		return sol, err
+	}
+	return sol, stampingFind(c.FindOne(ctx, bson.D{{Key: "ref_unica", Value: refUnica}}).Decode(&sol))
 }
 
 // Obtener implementa stamping.SolicitudRepo.

@@ -47,7 +47,7 @@ func (h *Handler) buscarEventos(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	f := core.FiltroEventos{TenantID: q.Get("tenant"), Emisor: strings.ToUpper(q.Get("emisor")), Evento: q.Get("evento"),
 		Responsable: q.Get("responsable"), Codigo: q.Get("codigo"), UUID: strings.ToUpper(q.Get("uuid")),
-		CorrelationID: q.Get("correlation_id"), Page: p}
+		CorrelationID: q.Get("correlation_id"), Llave: q.Get("llave"), Referencia: q.Get("referencia"), Page: p}
 	if f.Desde, err = timeParam(r, "from"); err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (h *Handler) detalleCSV(w http.ResponseWriter, r *http.Request) error {
 	var buf bytes.Buffer
 	buf.Write([]byte{0xEF, 0xBB, 0xBF}) // BOM: Excel abre el UTF-8 sin acentos rotos
 	cw := csv.NewWriter(&buf)
-	_ = cw.Write([]string{"fecha_timbrado", "uuid", "rfc_emisor", "tipo", "serie", "folio", "rfc_receptor", "total", "moneda", "token", "correlation_id"})
+	_ = cw.Write([]string{"fecha_timbrado", "uuid", "rfc_emisor", "tipo", "serie", "folio", "rfc_receptor", "total", "moneda", "token", "correlation_id", "idempotency_key", "referencia"})
 	filas := 0
 	err := h.Svc.DetalleFacturable(r.Context(), periodo, tenant, func(e stamping.Evento) error {
 		if filas++; filas > MaxFilasCSV {
@@ -126,7 +126,7 @@ func (h *Handler) detalleCSV(w http.ResponseWriter, r *http.Request) error {
 			fecha = e.TimbradaAt.In(core.ZonaFacturacion).Format("2006-01-02 15:04:05")
 		}
 		return cw.Write([]string{fecha, e.UUID, e.RFCEmisor, e.Tipo, celda(e.Serie), folio, e.RFCReceptor,
-			celda(e.Total), e.Moneda, e.TokenLast4, e.CorrelationID})
+			celda(e.Total), e.Moneda, e.TokenLast4, e.CorrelationID, celda(e.Llave), celda(e.Referencia)})
 	})
 	if errors.Is(err, errDemasiadas) {
 		return apperr.New(apperr.Validation, "detalle_muy_grande",
