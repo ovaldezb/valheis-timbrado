@@ -119,10 +119,6 @@ ni registro contiene la contraseña.
 5. **Given** un RFC que no está autorizado en el tenant, **When** el cliente intenta cargar su CSD,
    **Then** el sistema lo rechaza como no autorizado, sin revelar si ese RFC existe en la
    plataforma.
-6. **Given** un RFC autorizado en el tenant pero desactivado por el operador, **When** el cliente
-   carga su CSD, **Then** el sistema lo rechaza indicando que el emisor está inactivo.
-7. **Given** cualquier carga fallida, **When** el operador consulta la auditoría, **Then** encuentra
-   el intento con el tenant, los últimos 4 del token y el motivo, sin la llave ni la contraseña.
 
 ---
 
@@ -132,13 +128,9 @@ ni registro contiene la contraseña.
   identificable como temporal y no marca el CSD como cargado. Repetir la carga es seguro.
 - **El PAC aceptó el CSD pero el registro en la plataforma falló**: el cliente recibe un error
   temporal; al repetir la carga, el PAC la acepta de nuevo y el registro se completa.
-- **Muchos intentos fallidos seguidos** (por ejemplo, alguien probando contraseñas con una llave
-  robada): después de 10 cargas fallidas por el mismo tenant y RFC en una hora, el sistema rechaza
-  nuevos intentos de ese par durante el resto de la hora, sin llamar al PAC, y lo deja en la
-  auditoría.
 - **Un RFC autorizado en varios tenants**: cualquiera de ellos puede cargar el CSD de ese RFC; la
   auditoría registra cuál lo hizo.
-- **Archivos demasiado grandes o vacíos**: se rechazan antes de procesarlos, indicando el campo.
+- **Archivos vacíos o que no están en base64**: se rechazan antes de llamar al PAC, indicando el campo.
 - **El operador desactiva el CSD que cargó el cliente**: sigue siendo posible solo para el operador;
   el cliente puede volver a cargar uno vigente.
 - **Token revocado o tenant desactivado**: la solicitud se rechaza en la autenticación, igual que
@@ -151,7 +143,7 @@ ni registro contiene la contraseña.
 - **FR-001**: El sistema DEBE permitir al cliente cargar el CSD de un RFC emisor con su token de la
   API de timbrado, en la ruta `POST /v1/emisores/{rfc}/csd`, enviando el certificado, la llave y la
   contraseña de la llave.
-- **FR-002**: El sistema DEBE aceptar la carga solo si el RFC está dado de alta como emisor, activo y
+- **FR-002**: El sistema DEBE aceptar la carga solo si el RFC está dado de alta como emisor y
   autorizado en el tenant del token. Un RFC no autorizado se rechaza igual que en el timbrado, sin
   revelar si el RFC existe.
 - **FR-003**: El sistema DEBE aplicar las mismas validaciones que la carga del operador antes de
@@ -166,15 +158,15 @@ ni registro contiene la contraseña.
   éxito y el emisor conserva un solo registro de ese certificado.
 - **FR-007**: El emisor DEBE poder tener varios CSD registrados a la vez; para timbrar se usa el
   vigente que vence más tarde, igual que con los CSD que carga el operador.
-- **FR-008**: El sistema DEBE registrar en la auditoría cada carga, exitosa o fallida, con el tenant,
-  los últimos 4 caracteres del token, el RFC, el resultado y, si existe, el número de certificado y
-  su vigencia. El operador DEBE poder consultarla con la auditoría existente.
+- **FR-008**: El sistema DEBE registrar en la auditoría cada carga exitosa, igual que la carga del
+  operador, identificando como autor al tenant y los últimos 4 caracteres del token. El operador DEBE
+  poder consultarla con la auditoría existente.
 - **FR-009**: Los rechazos DEBEN indicar un motivo que permita corregir (otro RFC, e.firma, vencido
-  con su fecha, archivo inválido, error del PAC, no autorizado, emisor inactivo), con el mismo
+  con su fecha, archivo inválido, error del PAC, no autorizado), con el mismo
   formato de error que el resto de la API de timbrado.
-- **FR-010**: El sistema DEBE limitar los intentos fallidos a 10 por tenant y RFC en una hora; al
-  superarlo, rechaza los intentos siguientes de ese par durante el resto de la hora sin llamar al
-  PAC.
+- **FR-010**: La carga DEBE comportarse exactamente igual que la carga del operador (mismas
+  validaciones, mismos errores, mismo registro del certificado y de la auditoría). La única diferencia
+  es la autenticación con el token del tenant y la restricción a sus RFC autorizados.
 - **FR-011**: Si el PAC no responde o falla de forma temporal, el sistema DEBE responder con un error
   temporal identificable y no registrar el CSD; repetir la carga DEBE ser seguro.
 - **FR-012**: El cliente NO DEBE poder, con su token, dar de alta ni cambiar emisores, desactivar o
@@ -192,10 +184,8 @@ ni registro contiene la contraseña.
   registrado. Sus datos fiscales y series no cambian con esta funcionalidad.
 - **Certificado registrado**: número de certificado, inicio y fin de vigencia y fecha de carga. No
   incluye la llave ni la contraseña.
-- **Registro de auditoría de carga de CSD**: quién la hizo (tenant y últimos 4 del token, o el
-  operador en la carga existente), RFC, resultado, motivo de rechazo si aplica, número y vigencia
-  del certificado si aplica, y fecha.
-- **Contador de intentos fallidos**: por tenant y RFC, dentro de una ventana de una hora.
+- **Registro de auditoría de carga de CSD**: el mismo de la carga del operador; el autor es el tenant
+  y los últimos 4 del token.
 
 ## Success Criteria *(mandatory)*
 
@@ -224,8 +214,6 @@ ni registro contiene la contraseña.
   desactivar los CSD existentes.
 - Los límites de uso del token (5 solicitudes por segundo y 1,000 por día) aplican también a esta
   ruta.
-- El límite de 10 intentos fallidos por hora (FR-010) es un valor inicial razonable; se puede
-  ajustar sin cambiar el comportamiento descrito.
 - En el ambiente de pruebas solo se aceptan CSD de prueba del SAT y en producción solo CSD reales,
   igual que en la carga del operador; el PAC de cada ambiente lo hace cumplir.
 - **Decisión a registrar**: la constitución define la carga de CSD como parte de la API de

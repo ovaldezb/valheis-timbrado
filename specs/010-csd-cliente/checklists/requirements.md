@@ -33,8 +33,8 @@
 
 - La ruta `POST /v1/emisores/{rfc}/csd` aparece en FR-001 porque la fijó el usuario como parte del
   alcance (contrato con el cliente), no como decisión de implementación.
-- Sin marcadores [NEEDS CLARIFICATION]: aprobación del operador (no, carga inmediata), límite de
-  intentos fallidos (10 por hora) y emisor inactivo (rechazo) se resolvieron con supuestos
-  documentados en Assumptions; se pueden revisar en `/speckit-clarify`.
+- Sin marcadores [NEEDS CLARIFICATION]. Ajuste tras la revisión (2026-12-10): la carga del cliente
+  hace exactamente lo mismo que la del operador; sin límite de intentos fallidos, sin auditar fallos y
+  sin rechazo por emisor inactivo.
 - Pendiente fuera de la spec: registrar la decisión en `docs/decisiones.md` y revisarla con el
   responsable de la arquitectura (la carga de CSD deja de ser exclusiva de la API de administración).
