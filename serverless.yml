@@ -54,7 +54,8 @@ provider:
         rateLimit: 5
         burstLimit: 5
     # Las rutas de tenants pasan por API key + autorizador. /v1/admin/* exige firma IAM y, además,
-    # solo la acepta del rol de operador del ambiente (docs/decisiones.md, D-004).
+    # solo la acepta del rol de operador y del rol de la consola web (D-004, D-026). OPTIONS queda
+    # fuera del Deny: es el preflight de CORS del navegador, que no lleva firma (lo responde un MOCK).
     resourcePolicy:
       - Effect: Allow
         Principal: "*"
@@ -63,10 +64,18 @@ provider:
       - Effect: Deny
         Principal: "*"
         Action: execute-api:Invoke
-        Resource: execute-api:/*/*/v1/admin/*
+        Resource:
+          - execute-api:/*/GET/v1/admin/*
+          - execute-api:/*/HEAD/v1/admin/*
+          - execute-api:/*/POST/v1/admin/*
+          - execute-api:/*/PUT/v1/admin/*
+          - execute-api:/*/PATCH/v1/admin/*
+          - execute-api:/*/DELETE/v1/admin/*
         Condition:
           ArnNotEquals:
-            aws:PrincipalArn: arn:aws:iam::${aws:accountId}:role/valheis-timbrado-${sls:stage}-operator
+            aws:PrincipalArn:
+              - arn:aws:iam::${aws:accountId}:role/valheis-timbrado-${sls:stage}-operator
+              - arn:aws:iam::${aws:accountId}:role/valheis-timbrado-${sls:stage}-console
 
 custom:
   # Empaquetado de Python integrado en Serverless v4, para las Lambdas de Python (catálogos SAT)
@@ -119,11 +128,28 @@ functions:
     timeout: 29
     package:
       artifact: bin/admin.zip
+    # Consola web (D-026): la Lambda acepta su rol solo con un usuario de este user pool y responde
+    # CORS solo a su origen.
+    environment:
+      COGNITO_IDENTITY_POOL_ID: !Ref ConsoleIdentityPool
+      COGNITO_USER_POOL_PROVIDER: !GetAtt ConsoleUserPool.ProviderName
+      CONSOLE_ORIGIN: !Sub "https://${WebDistribution.DomainName}"
     events:
       - http:
           method: any
           path: /v1/admin/{proxy+}
           authorizer: aws_iam
+          # Solo el preflight. La respuesta real lleva el origen exacto de la consola (la Lambda).
+          cors:
+            origin: "*"
+            headers:
+              - Content-Type
+              - Authorization
+              - X-Amz-Date
+              - X-Amz-Security-Token
+              - X-Amz-Content-Sha256
+              - X-Correlation-Id
+            maxAge: 600
 
   # API de timbrado (spec 002): API key + autorizador de tenants. 29 s: el límite de API Gateway;
   # cada llamada a SW tiene 10 s y se reintenta una vez (research R3).
@@ -282,6 +308,48 @@ resources:
                 - Effect: Allow
                   Action: ssm:GetParameter
                   Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                # Altas, bajas y reinicio de MFA de los usuarios de la consola (runbook consola.md)
+                - Effect: Allow
+                  Action:
+                    - cognito-idp:AdminCreateUser
+                    - cognito-idp:AdminDisableUser
+                    - cognito-idp:AdminEnableUser
+                    - cognito-idp:AdminDeleteUser
+                    - cognito-idp:AdminGetUser
+                    - cognito-idp:AdminResetUserPassword
+                    - cognito-idp:AdminSetUserMFAPreference
+                    - cognito-idp:AdminUserGlobalSignOut
+                    - cognito-idp:ListUsers
+                  Resource: !GetAtt ConsoleUserPool.Arn
+
+    # Consola web (D-026): solo invoca la API de administración. Lo asume el identity pool para un
+    # usuario de Cognito ya autenticado con contraseña y TOTP.
+    ConsoleRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-console
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        MaxSessionDuration: 3600
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Federated: cognito-identity.amazonaws.com
+              Action: sts:AssumeRoleWithWebIdentity
+              Condition:
+                StringEquals:
+                  cognito-identity.amazonaws.com:aud: !Ref ConsoleIdentityPool
+                ForAnyValue:StringLike:
+                  cognito-identity.amazonaws.com:amr: authenticated
+        Policies:
+          - PolicyName: console
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: execute-api:Invoke
+                  Resource: arn:aws:execute-api:${aws:region}:${aws:accountId}:*/${sls:stage}/*/v1/admin/*
 
     # Lambda de administración: base, pepper (emisión de tokens), cuenta de SW, API keys del stage y
     # lectura del output UsagePlanId del stack (D-010). El usage plan va con comodín: referenciarlo
@@ -439,6 +507,208 @@ resources:
         StatusCode: "503"
         ResponseTemplates:
           application/json: '{"message":"Servicio no disponible, intenta de nuevo"}'
+
+    # Errores de API Gateway (firma inválida, política de recurso, ruta inexistente) con el origen de
+    # la consola: sin él, el navegador oculta el error detrás de uno de CORS.
+    Default4xxResponse:
+      Type: AWS::ApiGateway::GatewayResponse
+      Properties:
+        RestApiId: !Ref ApiGatewayRestApi
+        ResponseType: DEFAULT_4XX
+        ResponseParameters:
+          gatewayresponse.header.Access-Control-Allow-Origin: !Sub "'https://${WebDistribution.DomainName}'"
+          gatewayresponse.header.Vary: "'Origin'"
+    Default5xxResponse:
+      Type: AWS::ApiGateway::GatewayResponse
+      Properties:
+        RestApiId: !Ref ApiGatewayRestApi
+        ResponseType: DEFAULT_5XX
+        ResponseParameters:
+          gatewayresponse.header.Access-Control-Allow-Origin: !Sub "'https://${WebDistribution.DomainName}'"
+          gatewayresponse.header.Vary: "'Origin'"
+
+    # --- Consola web (spec 006, D-026) ---
+    # Usuarios: solo los crea un operador; contraseña de 14+ y TOTP obligatorio. Retain: borrar el
+    # stack no debe llevarse a los usuarios.
+    ConsoleUserPool:
+      Type: AWS::Cognito::UserPool
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        UserPoolName: valheis-timbrado-${sls:stage}-console
+        UserPoolTier: LITE
+        DeletionProtection: ACTIVE
+        UsernameAttributes: [email]
+        AutoVerifiedAttributes: [email]
+        AdminCreateUserConfig:
+          AllowAdminCreateUserOnly: true
+        MfaConfiguration: "ON"
+        EnabledMfas: [SOFTWARE_TOKEN_MFA]
+        AccountRecoverySetting:
+          RecoveryMechanisms:
+            - Name: verified_email
+              Priority: 1
+        Policies:
+          PasswordPolicy:
+            MinimumLength: 14
+            RequireLowercase: true
+            RequireUppercase: true
+            RequireNumbers: true
+            RequireSymbols: true
+            TemporaryPasswordValidityDays: 3
+    # Cliente público (SPA): SRP, sin secreto, sin hosted UI. Sesiones cortas.
+    ConsoleUserPoolClient:
+      Type: AWS::Cognito::UserPoolClient
+      Properties:
+        ClientName: console
+        UserPoolId: !Ref ConsoleUserPool
+        GenerateSecret: false
+        ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+        PreventUserExistenceErrors: ENABLED
+        EnableTokenRevocation: true
+        SupportedIdentityProviders: [COGNITO]
+        AuthSessionValidity: 5
+        AccessTokenValidity: 60
+        IdTokenValidity: 60
+        RefreshTokenValidity: 8
+        TokenValidityUnits:
+          AccessToken: minutes
+          IdToken: minutes
+          RefreshToken: hours
+    # Cambia el token del user pool por credenciales temporales del rol de la consola
+    ConsoleIdentityPool:
+      Type: AWS::Cognito::IdentityPool
+      Properties:
+        IdentityPoolName: valheis_timbrado_${sls:stage}_console
+        AllowUnauthenticatedIdentities: false
+        AllowClassicFlow: false
+        CognitoIdentityProviders:
+          - ClientId: !Ref ConsoleUserPoolClient
+            ProviderName: !GetAtt ConsoleUserPool.ProviderName
+            ServerSideTokenCheck: true
+    ConsoleIdentityPoolRoles:
+      Type: AWS::Cognito::IdentityPoolRoleAttachment
+      Properties:
+        IdentityPoolId: !Ref ConsoleIdentityPool
+        Roles:
+          authenticated: !GetAtt ConsoleRole.Arn
+
+    # Sitio estático: bucket privado detrás de CloudFront (OAC)
+    WebBucket:
+      Type: AWS::S3::Bucket
+      Properties:
+        BucketName: valheis-timbrado-${sls:stage}-web-${aws:accountId}
+        BucketEncryption:
+          ServerSideEncryptionConfiguration:
+            - ServerSideEncryptionByDefault:
+                SSEAlgorithm: AES256
+        OwnershipControls:
+          Rules:
+            - ObjectOwnership: BucketOwnerEnforced
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+    WebBucketPolicy:
+      Type: AWS::S3::BucketPolicy
+      Properties:
+        Bucket: !Ref WebBucket
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Sid: CloudFrontOnly
+              Effect: Allow
+              Principal:
+                Service: cloudfront.amazonaws.com
+              Action: s3:GetObject
+              Resource: !Sub "${WebBucket.Arn}/*"
+              Condition:
+                StringEquals:
+                  AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}"
+            - Sid: DenyInsecureTransport
+              Effect: Deny
+              Principal: "*"
+              Action: s3:*
+              Resource:
+                - !GetAtt WebBucket.Arn
+                - !Sub "${WebBucket.Arn}/*"
+              Condition:
+                Bool:
+                  aws:SecureTransport: "false"
+    WebOriginAccessControl:
+      Type: AWS::CloudFront::OriginAccessControl
+      Properties:
+        OriginAccessControlConfig:
+          Name: valheis-timbrado-${sls:stage}-web
+          OriginAccessControlOriginType: s3
+          SigningBehavior: always
+          SigningProtocol: sigv4
+    # La CSP solo permite hablar con la API del stage y con Cognito de la región
+    WebHeadersPolicy:
+      Type: AWS::CloudFront::ResponseHeadersPolicy
+      Properties:
+        ResponseHeadersPolicyConfig:
+          Name: valheis-timbrado-${sls:stage}-web
+          SecurityHeadersConfig:
+            ContentSecurityPolicy:
+              Override: true
+              ContentSecurityPolicy: !Sub >-
+                default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+                img-src 'self' data:; font-src 'self';
+                connect-src 'self' https://${ApiGatewayRestApi}.execute-api.${AWS::Region}.amazonaws.com
+                https://cognito-idp.${AWS::Region}.amazonaws.com https://cognito-identity.${AWS::Region}.amazonaws.com;
+                frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
+            StrictTransportSecurity:
+              Override: true
+              AccessControlMaxAgeSec: 63072000
+              IncludeSubdomains: true
+            ContentTypeOptions:
+              Override: true
+            FrameOptions:
+              Override: true
+              FrameOption: DENY
+            ReferrerPolicy:
+              Override: true
+              ReferrerPolicy: no-referrer
+          CustomHeadersConfig:
+            Items:
+              - Header: Permissions-Policy
+                Value: camera=(), microphone=(), geolocation=(), payment=()
+                Override: true
+    WebDistribution:
+      Type: AWS::CloudFront::Distribution
+      Properties:
+        DistributionConfig:
+          Enabled: true
+          Comment: valheis-timbrado ${sls:stage} - consola
+          DefaultRootObject: index.html
+          HttpVersion: http2and3
+          PriceClass: PriceClass_100
+          Origins:
+            - Id: web
+              DomainName: !GetAtt WebBucket.RegionalDomainName
+              OriginAccessControlId: !GetAtt WebOriginAccessControl.Id
+              S3OriginConfig:
+                OriginAccessIdentity: ""
+          DefaultCacheBehavior:
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            # Administrada: CachingOptimized
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            ResponseHeadersPolicyId: !Ref WebHeadersPolicy
+          # SPA: las rutas de Angular no existen en el bucket (S3 responde 403 sin ListBucket)
+          CustomErrorResponses:
+            - ErrorCode: 403
+              ResponseCode: 200
+              ResponsePagePath: /index.html
+              ErrorCachingMinTTL: 0
+            - ErrorCode: 404
+              ResponseCode: 200
+              ResponsePagePath: /index.html
+              ErrorCachingMinTTL: 0
 
     # --- Comprobantes: XML y PDF con retención de 5 años (CFF art. 30) ---
     CfdiBucket:
@@ -773,3 +1043,17 @@ resources:
       Value: !GetAtt CatalogosRole.Arn
     CfdiBucketName:
       Value: !Ref CfdiBucket
+    ConsoleRoleArn:
+      Value: !GetAtt ConsoleRole.Arn
+    ConsoleUrl:
+      Value: !Sub "https://${WebDistribution.DomainName}"
+    ConsoleBucketName:
+      Value: !Ref WebBucket
+    ConsoleDistributionId:
+      Value: !Ref WebDistribution
+    ConsoleUserPoolId:
+      Value: !Ref ConsoleUserPool
+    ConsoleUserPoolClientId:
+      Value: !Ref ConsoleUserPoolClient
+    ConsoleIdentityPoolId:
+      Value: !Ref ConsoleIdentityPool

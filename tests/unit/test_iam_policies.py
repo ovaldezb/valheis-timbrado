@@ -31,6 +31,21 @@ URI = "arn:aws:ssm:{r}:{a}:parameter/valheis-timbrado/{s}/mongodb/uri"
 PEPPER = "arn:aws:secretsmanager:{r}:{a}:secret:valheis-timbrado/{s}/token-pepper-*"
 SW = "arn:aws:secretsmanager:{r}:{a}:secret:valheis-timbrado/{s}/sw-*"
 LOG_WRITE = ("logs:CreateLogStream", "logs:PutLogEvents")
+ADMIN_API = "arn:aws:execute-api:{r}:{a}:*/{s}/*/v1/admin/*"
+COGNITO_ADMIN = tuple(
+    f"cognito-idp:{a}"
+    for a in (
+        "AdminCreateUser",
+        "AdminDisableUser",
+        "AdminEnableUser",
+        "AdminDeleteUser",
+        "AdminGetUser",
+        "AdminResetUserPassword",
+        "AdminSetUserMFAPreference",
+        "AdminUserGlobalSignOut",
+        "ListUsers",
+    )
+)
 
 ESPERADO: dict[str, set[tuple[tuple[str, ...], str]]] = {
     "lambda": {(LOG_WRITE, LOGS.replace("{f}", "*")), (("ssm:GetParameter",), URI)},
@@ -40,9 +55,12 @@ ESPERADO: dict[str, set[tuple[tuple[str, ...], str]]] = {
         (("secretsmanager:GetSecretValue",), PEPPER),
     },
     "operator": {
-        (("execute-api:Invoke",), "arn:aws:execute-api:{r}:{a}:*/{s}/*/v1/admin/*"),
+        (("execute-api:Invoke",), ADMIN_API),
         (("ssm:GetParameter",), URI),
+        (COGNITO_ADMIN, "{{ConsoleUserPool.Arn}}"),
     },
+    # Consola web (D-026): solo la API de administración
+    "console": {(("execute-api:Invoke",), ADMIN_API)},
     "admin": {
         (LOG_WRITE, LOGS.replace("{f}", "admin")),
         (("ssm:GetParameter",), URI),
@@ -155,11 +173,18 @@ def resolver(valor: Any, stage: str) -> str:
                 "AWS::AccountId": CUENTA,
                 "AWS::Partition": "aws",
             }[arg]
+        # Recursos de la misma plantilla: son del stage por construcción
+        if clave == "Fn::GetAtt":
+            return "{{" + ".".join(arg) + "}}"
+        if clave == "Ref":
+            return "{{" + str(arg) + "}}"
     return f"<sin resolver: {json.dumps(valor)}>"
 
 
 def _patron(plantilla_arn: str, stage: str) -> re.Pattern[str]:
     texto = plantilla_arn.replace("{s}", stage).replace("{r}", REGION[stage])
+    if texto.startswith("{{"):
+        return re.compile(re.escape(texto))
     return re.compile(re.escape(texto).replace(re.escape("{a}"), r"\d{12}"))
 
 
@@ -281,7 +306,17 @@ def test_confianza(stage: str) -> None:
     for props in roles(stage).values():
         rol = resolver(props["RoleName"], stage).removeprefix(f"valheis-timbrado-{stage}-")
         [st] = props["AssumeRolePolicyDocument"]["Statement"]
-        if rol == "operator":
+        if rol == "console":
+            # Solo el identity pool del stack y solo identidades autenticadas
+            assert st["Principal"] == {"Federated": "cognito-identity.amazonaws.com"}
+            assert st["Action"] == "sts:AssumeRoleWithWebIdentity"
+            assert st["Condition"] == {
+                "StringEquals": {
+                    "cognito-identity.amazonaws.com:aud": {"Ref": "ConsoleIdentityPool"}
+                },
+                "ForAnyValue:StringLike": {"cognito-identity.amazonaws.com:amr": "authenticated"},
+            }
+        elif rol == "operator":
             # Personas de la misma cuenta y solo con MFA
             assert st["Condition"] == {"Bool": {"aws:MultiFactorAuthPresent": "true"}}
             assert re.fullmatch(
@@ -289,3 +324,25 @@ def test_confianza(stage: str) -> None:
             )
         else:
             assert st["Principal"] == _LAMBDA and "Condition" not in st, rol
+
+
+@pytest.mark.parametrize("stage", ["pruebas", "produccion"])
+def test_politica_de_recurso_admin(stage: str) -> None:
+    """/v1/admin/* solo para el operador y la consola; OPTIONS (preflight sin firma) queda fuera."""
+    texto = (RAIZ / "serverless.yml").read_text().replace("${sls:stage}", stage)
+    texto = texto.replace("${aws:accountId}", CUENTA)
+    politica = yaml.load(texto, Loader=_Cargador)["provider"]["apiGateway"]["resourcePolicy"]  # noqa: S506
+    [deny] = [st for st in politica if st["Effect"] == "Deny"]
+    metodos = {r.split("/")[2] for r in deny["Resource"]}
+    assert metodos == {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"}
+    assert all(
+        r.startswith("execute-api:/*/") and r.endswith("/v1/admin/*") for r in deny["Resource"]
+    )
+    assert deny["Condition"] == {
+        "ArnNotEquals": {
+            "aws:PrincipalArn": [
+                f"arn:aws:iam::{CUENTA}:role/valheis-timbrado-{stage}-operator",
+                f"arn:aws:iam::{CUENTA}:role/valheis-timbrado-{stage}-console",
+            ]
+        }
+    }

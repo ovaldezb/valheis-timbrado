@@ -513,6 +513,84 @@ y lectura de `emisores` y catálogos.
 **Pendiente de un administrador** (requiere AWS, Atlas y GitHub): environments y variables (runbook
 de bootstrap §6), primer despliegue, token de humo y las validaciones T026, T029, T045 y T059.
 
+## D-026 — Consola web: Cognito + identity pool + SigV4 sobre la misma API (spec 006)
+
+**Qué**: una consola Angular en S3 + CloudFront. Los operadores entran con Cognito (contraseña y TOTP
+obligatorio). El identity pool les da credenciales temporales del rol
+`valheis-timbrado-<stage>-console`, y el navegador firma con SigV4 las mismas rutas `/v1/admin/*` que
+usa la CLI.
+
+**Por qué así y no de otra forma**:
+- **Misma API, mismo contrato**: no hay un "backend de la consola" que pueda divergir. Lo que
+  funciona con `vt` funciona en la consola, y la auditoría y las validaciones son las mismas.
+- **IAM en lugar de un autorizador JWT**: `/v1/admin/*` ya exige firma IAM y una política de recurso
+  por rol (D-004). Con un authorizer de Cognito habría dos esquemas de autenticación en la misma
+  ruta. Con el identity pool, la consola es "otro rol que puede invocar la administración", con el
+  mismo boundary, y el cambio en la política de recurso es agregar un ARN.
+- **Tercera barrera en la Lambda**: la sesión del rol de consola solo se acepta si los campos que
+  API Gateway llena a partir de las credenciales (no de los headers) dicen que viene del identity
+  pool del stack, autenticada y con un usuario del user pool del stack. El actor de la auditoría es
+  `console/<sub>`, porque el ARN de la sesión (`CognitoIdentityCredentials`) no distingue personas.
+- **TOTP y no SMS**: sin costo, sin depender del teléfono como canal y disponible en el plan Lite.
+  `AdminCreateUserOnly`: no hay registro público.
+- **Usuarios administrados por el operador** (`cognito-idp:Admin*` acotado al user pool): dar de
+  alta a alguien no requiere credenciales de administrador de AWS, y queda en CloudTrail.
+- **`DeletionPolicy: Retain` + `DeletionProtection`** en el user pool, y el pipeline sin
+  `DeleteUserPool`: un error en la plantilla no puede borrar a los usuarios.
+- **OPTIONS fuera del Deny**: el preflight de CORS no lleva firma. Se responde con un MOCK (`*` en
+  el preflight no expone nada). Las respuestas reales llevan el origen exacto, y también los
+  errores de API Gateway (gateway responses 4XX/5XX); sin eso, el navegador muestra un error de
+  CORS en lugar del 403.
+- **`config.json` en tiempo de despliegue**: un solo build para pruebas y producción. Lo que se
+  probó es lo que se libera, como con las Lambdas (D-025).
+- **CSP estricta** (`script-src 'self'`, `connect-src` solo a la API y a Cognito): por eso se
+  desactivó el CSS crítico en línea de Angular (usa un `onload` en línea que la CSP bloquea). Se
+  permite `style-src 'unsafe-inline'` porque Angular inserta los estilos de los componentes. El
+  riesgo de inyectar estilos es mucho menor que el de inyectar scripts.
+- **Tokens en `sessionStorage`**: al cerrar la pestaña se va la sesión. La salida es global (revoca
+  el refresh token).
+- **Angular 22** con standalone, signals, Signal Forms (estables en v22) y zoneless. **SOLID**:
+  puertos `AuthGateway` y `SignedHttp`, con implementaciones elegidas solo en `app.config.ts`, así
+  las pruebas no necesitan AWS. **aws4fetch** para firmar: pequeño y basado en WebCrypto. Amplify
+  solo para Auth.
+- **Estilo: el stack del equipo** (Tailwind 4 + daisyUI 5 + Remix Icon). Tema daisyUI propio,
+  `cisco`, en `web/src/styles.css`: colores sólidos (midnight `#0D274D`, azul de acción `#1D69CC`
+  y Cisco blue `#049FD9` de acento), sin degradados (`--depth: 0`), y cada par de texto y fondo con
+  contraste AA. Animaciones cortas (entrada, aparición, skeletons, transiciones entre rutas con
+  `withViewTransitions`) que se apagan con `prefers-reduced-motion`. La primera versión usaba SCSS
+  propio: se cambió para que el frontend se mantenga con el mismo stack que los otros proyectos.
+- **Sin roles dentro de la consola** (todos pueden todo, como con la CLI). Si se necesita
+  solo-lectura, se agrega un segundo rol en el identity pool por grupo de Cognito.
+
+**Alternativa considerada: un token por operador (propuesta de Omar, para rastrear quién hace qué)**.
+El rastreo por persona se cumple con Cognito sin una credencial nueva:
+- **Auditoría por persona**: cada cambio queda en la auditoría como `console/<sub>`, con el antes y el
+  después, la fecha y el `X-Correlation-Id`, y se filtra por actor en la consola.
+- **Persona detrás del `sub`**: se obtiene con `list-users` ([runbook](runbooks/consola.md) §2).
+- **Altas, bajas y reinicios de MFA**: quedan en CloudTrail.
+
+Frente a un token estático, Cognito agrega tres cosas:
+1. **MFA obligatorio.** Un token guardado en el navegador o en un gestor es una credencial de larga
+   vida sin segundo factor, y quien lo copia administra todo: tenants, CSD y tokens de clientes.
+2. **Credenciales que caducan solas** (1 h, renovables hasta 8 h). La salida de una persona
+   se resuelve con `admin-user-global-sign-out`, sin rotar ni volver a repartir tokens.
+3. **Un solo esquema de autenticación en `/v1/admin/*`** (firma IAM y política de recurso). Un
+   token pediría un autorizador más, su propia emisión y revocación, y que la Lambda distinguiera
+   dos tipos de llamante.
+
+Los tokens con hash, emisión única y revocación (spec 003, historia 2) siguen siendo el mecanismo para los
+**sistemas de los clientes**, que no tienen una persona que pueda contestar un TOTP. Si lo que se
+quiere es un identificador por operación, ya existe: el `X-Correlation-Id`, que la consola
+muestra en cada error y que está en los logs y en la auditoría.
+
+**Los permisos del bootstrap se ampliaron** (Cognito, CloudFront, bucket web, `PassRole` del rol de
+consola solo hacia `cognito-identity`). CloudFront y la creación de pools no admiten prefijo de
+nombre, así que se acotan por cuenta y región. Las políticas siguen por debajo de los límites de
+tamaño de IAM: unos 7 400 de 10 240 caracteres por rol.
+
+**Pendiente de un administrador**: actualizar el stack de arranque antes de desplegar, crear el
+primer operador ([runbook](runbooks/consola.md)) y la validación T008.
+
 ## D-030 — Carga del CSD por el cliente (spec 010)
 
 **Qué**: `POST /v1/emisores/{rfc}/csd` en la API de tenants, con el mismo token `vht_` del timbrado

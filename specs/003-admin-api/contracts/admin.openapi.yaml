@@ -3,8 +3,9 @@ info:
   title: valheis-timbrado — Administración
   version: 1.0.0
   description: >
-    API de administración de la plataforma (spec 003). Solo la invoca el rol de operador del
-    ambiente, con firma SigV4 (servicio execute-api). Los campos desconocidos se rechazan.
+    API de administración de la plataforma (spec 003). Solo la invocan el rol de operador del
+    ambiente y el rol de la consola web (spec 006, D-026), con firma SigV4 (servicio execute-api).
+    Los campos desconocidos se rechazan.
     Los ejemplos usan RFC de prueba del SAT; nunca datos de clientes (Principio IX).
 servers:
   - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/pruebas
@@ -374,7 +375,7 @@ components:
       type: apiKey
       in: header
       name: Authorization
-      description: Firma AWS SigV4 (servicio execute-api) del rol valheis-timbrado-<stage>-operator.
+      description: Firma AWS SigV4 (servicio execute-api) del rol valheis-timbrado-<stage>-operator o -console.
   parameters:
     Rfc:
       in: path

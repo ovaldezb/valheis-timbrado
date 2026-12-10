@@ -1,0 +1,152 @@
+/* Consola de timbrado: Tailwind 4 + daisyUI 5 + Remix Icon (stack del equipo).
+   Colores sólidos tipo Cisco; todo par texto/fondo cumple WCAG AA (≥ 4.5:1). */
+@import 'tailwindcss';
+@import 'remixicon/fonts/remixicon.css';
+
+@plugin 'daisyui' {
+  themes: false;
+  logs: false;
+}
+
+@plugin 'daisyui/theme' {
+  name: 'cisco';
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: #ffffff;
+  --color-base-200: #f2f4f7;
+  --color-base-300: #dfe3ea;
+  --color-base-content: #1b2633;
+  /* Azul de acción: blanco encima 5.3:1 */
+  --color-primary: #1d69cc;
+  --color-primary-content: #ffffff;
+  /* Midnight: barra lateral y encabezados */
+  --color-secondary: #0d274d;
+  --color-secondary-content: #ffffff;
+  /* Cisco blue: acentos sobre midnight (4.9:1) y foco */
+  --color-accent: #049fd9;
+  --color-accent-content: #0d274d;
+  --color-neutral: #39393b;
+  --color-neutral-content: #ffffff;
+  --color-info: #64bbe3;
+  --color-info-content: #0d274d;
+  --color-success: #1f7a3a;
+  --color-success-content: #ffffff;
+  --color-warning: #fbab18;
+  --color-warning-content: #0d274d;
+  --color-error: #cf2030;
+  --color-error-content: #ffffff;
+
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.375rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@theme {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --animate-entrada: entrada 240ms cubic-bezier(0.2, 0, 0, 1) both;
+  --animate-aparece: aparece 180ms ease-out both;
+  --animate-desliza: desliza 260ms cubic-bezier(0.2, 0, 0, 1) both;
+
+  @keyframes entrada {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes aparece {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes desliza {
+    from {
+      opacity: 0;
+      transform: translateX(16px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* Título de página con ícono */
+@utility page-title {
+  @apply flex items-center gap-3 text-2xl font-semibold tracking-tight text-secondary;
+}
+@utility section-title {
+  @apply flex items-center gap-2 text-lg font-semibold text-secondary;
+}
+@utility field-label {
+  @apply mb-1 block text-sm font-medium text-base-content;
+}
+@utility field-error {
+  @apply mt-1 flex items-center gap-1 text-sm text-error;
+}
+/* Tarjeta que se eleva al pasar el cursor */
+@utility lift {
+  @apply transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none motion-reduce:hover:translate-y-0;
+}
+/* Contenedor de tablas: borde, scroll horizontal y filas con hover */
+@utility table-box {
+  @apply overflow-x-auto rounded-box border border-base-300 bg-base-100;
+  & tbody tr {
+    @apply transition-colors hover:bg-base-200;
+  }
+  & th {
+    @apply bg-base-200 text-xs font-semibold tracking-wide text-secondary uppercase;
+  }
+}
+
+@layer base {
+  html {
+    font-size: 15px;
+  }
+  body {
+    @apply bg-base-200 text-base-content antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  .input[aria-invalid='true'],
+  .select[aria-invalid='true'],
+  .textarea[aria-invalid='true'] {
+    border-color: var(--color-error);
+  }
+  code,
+  pre {
+    @apply font-mono text-[0.9em];
+  }
+}
+
+/* Transición entre rutas (withViewTransitions) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 160ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
