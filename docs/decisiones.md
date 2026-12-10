@@ -512,3 +512,25 @@ y lectura de `emisores` y catálogos.
 
 **Pendiente de un administrador** (requiere AWS, Atlas y GitHub): environments y variables (runbook
 de bootstrap §6), primer despliegue, token de humo y las validaciones T026, T029, T045 y T059.
+
+## D-030 — Carga del CSD por el cliente (spec 010)
+
+**Qué**: `POST /v1/emisores/{rfc}/csd` en la API de tenants, con el mismo token `vht_` del timbrado
+(API key + autorizador). Llama a la misma carga del operador (`admin.Service.UploadCSD`, spec 003) sin
+cambios: mismas validaciones, errores, registro del certificado y auditoría.
+
+**Por qué así**:
+- **El cliente no entrega su llave ni su contraseña a nadie**: van de su sistema al PAC en la misma
+  solicitud y no se guardan (Principio III). Antes tenía que dárselas al operador.
+- **Solo sus RFC**: si el RFC no está en los emisores del token, `403 emisor_not_authorized`, el mismo
+  error del timbrado, sin leer la base ni llamar al PAC. Alta de emisores, desactivar y listar CSD siguen
+  siendo solo del operador.
+- **Exactamente lo mismo que el operador**: sin límite de intentos ni auditoría de fallos propios. La
+  única diferencia en la auditoría es el actor, `tenant/<tenantId>/<last4>`; por eso el autorizador
+  agrega `last4` a su contexto.
+- **Lambda `csd` con rol y usuario de Atlas propios** (`readWrite` en `emisores` y `admin_audit`): el
+  usuario `-cfdi` solo lee `emisores` y no escribe la auditoría, y `admin` solo acepta firma IAM (D-004).
+  Ponerla en cualquiera de las dos ampliaba sus permisos.
+
+**Operación**: crear el usuario de Atlas `-csd` antes del primer deploy de cada ambiente
+([atlas.md](runbooks/atlas.md) §3); sin él la Lambda responde `503`.

@@ -84,7 +84,8 @@ func TestAllow(t *testing.T) {
 		st.Resource[0] != "arn:aws:execute-api:us-east-1:123456789012:abc123/pruebas/*/v1/*" {
 		t.Errorf("%+v", resp)
 	}
-	if resp.Context["tenantId"] != "acme" || resp.Context["emisores"] != "EKU9003173C9,IIA040805DZ4" {
+	if resp.Context["tenantId"] != "acme" || resp.Context["emisores"] != "EKU9003173C9,IIA040805DZ4" ||
+		resp.Context["last4"] != tenancy.Last4(valid) {
 		t.Errorf("context = %v", resp.Context)
 	}
 	if strings.Contains(logs, valid) || !strings.Contains(logs, `"last4":"AAAA"`) {

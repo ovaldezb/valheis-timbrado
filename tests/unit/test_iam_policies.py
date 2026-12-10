@@ -69,6 +69,12 @@ ESPERADO: dict[str, set[tuple[tuple[str, ...], str]]] = {
         (("secretsmanager:GetSecretValue",), SW),
         (("s3:GetObject", "s3:PutObject"), "arn:aws:s3:::valheis-timbrado-{s}-cfdi-{a}/cfdi/*"),
     },
+    # Carga de CSD por el cliente (spec 010, D-030): lo mismo que cfdi sin el bucket
+    "csd": {
+        (LOG_WRITE, LOGS.replace("{f}", "csd")),
+        (("ssm:GetParameter",), URI),
+        (("secretsmanager:GetSecretValue",), SW),
+    },
     "catalogos": {
         (LOG_WRITE, LOGS.replace("{f}", "catalogos")),
         (("ssm:GetParameter",), URI),
