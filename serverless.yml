@@ -956,7 +956,7 @@ resources:
         AlarmActions: [!Ref AlarmsTopic]
         Metrics:
           - Id: rate
-            Expression: errors / MAX([requests, 1])
+            Expression: IF(requests > 0, errors / requests, 0) # MAX no acepta serie + escalar
             ReturnData: true
           - Id: errors
             ReturnData: false

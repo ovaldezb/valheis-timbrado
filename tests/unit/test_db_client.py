@@ -65,6 +65,8 @@ def test_connects_with_tls_and_short_timeout(
     assert args == (URI,)
     assert kwargs["tls"] is True
     assert kwargs["serverSelectionTimeoutMS"] == 2000
+    # Mayor que 2 s: el latido del monitor usa este timeout (ver client.py).
+    assert kwargs["connectTimeoutMS"] == 10000
 
 
 def test_uses_database_of_stage(settings: Settings, ssm: Any, mongo_client: MagicMock) -> None:
