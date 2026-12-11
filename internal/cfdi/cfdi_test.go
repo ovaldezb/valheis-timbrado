@@ -214,10 +214,11 @@ func TestXMLEstructura(t *testing.T) {
 	}
 	s := string(x)
 	for _, want := range []string{
-		`<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4"`,
+		// SW exige los xmlns de los complementos en cfdi:Comprobante (CO1002).
+		`<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:xsi="` + NSXsi + `" xmlns:cartaporte31="` + NSCartaPorte + `"`,
 		`xsi:schemaLocation="` + NSCfdi + " " + XSDCfdi + " " + NSCartaPorte + " " + XSDCartaPorte + `"`,
 		`Sello="" `, `NoCertificado="" `, `Certificado="" `,
-		`<cartaporte31:CartaPorte xmlns:cartaporte31="` + NSCartaPorte + `"`,
+		`<cartaporte31:CartaPorte Version="3.1"`,
 		`Nombre="UNIVERSIDAD ROBOTICA ESPAÑOLA"`,
 	} {
 		if !strings.Contains(s, want) {
@@ -234,7 +235,7 @@ func TestXMLEstructura(t *testing.T) {
 		t.Error("comprobante: Retenciones debe ir antes que Traslados")
 	}
 	// XML no modifica el comprobante original.
-	if c.Sello != "no-debe-salir" || c.XmlnsCfdi != "" || c.Complemento.CartaPorte.Xmlns != "" {
+	if c.Sello != "no-debe-salir" || c.XmlnsCfdi != "" || c.XmlnsCartaPorte != "" {
 		t.Error("XML modificó el comprobante")
 	}
 }
@@ -245,9 +246,23 @@ func TestXMLPagosNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(x)
-	if !strings.Contains(s, `<pago20:Pagos xmlns:pago20="`+NSPagos+`" Version="2.0">`) ||
-		!strings.Contains(s, NSPagos+" "+XSDPagos) || strings.Contains(s, "cartaporte31") {
+	if !strings.Contains(s, `xmlns:xsi="`+NSXsi+`" xmlns:pago20="`+NSPagos+`" xsi:schemaLocation=`) ||
+		!strings.Contains(s, `<pago20:Pagos Version="2.0">`) ||
+		!strings.Contains(s, NSPagos+" "+XSDPagos) || strings.Contains(s, "cartaporte31") || strings.Contains(s, "nomina12") {
 		t.Fatalf("namespaces de pagos:\n%s", s)
+	}
+}
+
+func TestXMLNominaNamespace(t *testing.T) {
+	x, err := decodificar(t, "nomina.json").XML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(x)
+	if !strings.Contains(s, `xmlns:xsi="`+NSXsi+`" xmlns:nomina12="`+NSNomina+`" xsi:schemaLocation=`) ||
+		!strings.Contains(s, `<nomina12:Nomina Version="1.2"`) ||
+		!strings.Contains(s, NSNomina+" "+XSDNomina) || strings.Contains(s, "pago20") {
+		t.Fatalf("namespaces de nómina:\n%s", s)
 	}
 }
 

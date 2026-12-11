@@ -303,6 +303,11 @@ los complementos. Los XML de referencia (`testdata/cfdi/*.xml`) se revisan a man
 **Pendiente de validar en pruebas** (T014): que SW acepte los atributos de sello vacíos en la
 emisión por XML.
 
+**Validado contra SW de pruebas (2026-12-11)**: SW rechaza con `CO1002` los `xmlns` de los
+complementos declarados en el propio complemento (`<cartaporte31:CartaPorte xmlns:cartaporte31=…>`):
+los exige en `cfdi:Comprobante`. El XML los declara ahí desde entonces (`cartaporte31`, `pago20`,
+`nomina12`), solo cuando el complemento está presente.
+
 ## D-021 — Validación previa al timbrado: reglas, tolerancias y catálogos
 
 **Dónde**: `internal/cfdi/validate`. Se corre sobre el comprobante ya completado (serie, folio,
