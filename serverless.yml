@@ -176,8 +176,6 @@ functions:
     memorySize: 512
     package:
       artifact: bin/cfdi.zip
-    environment:
-      CFDI_BUCKET: !Ref CfdiBucket
     events:
       - http:
           method: post
@@ -417,8 +415,8 @@ resources:
                   Action: apigateway:POST
                   Resource: arn:aws:apigateway:${aws:region}::/usageplans/*/keys
 
-    # Lambda de timbrado: base, cuenta de SW y los archivos de comprobantes (solo leer y escribir;
-    # el bucket tiene Object Lock, nadie borra).
+    # Lambda de timbrado: base y cuenta de SW. Sin S3: el XML timbrado se guarda con el comprobante
+    # en MongoDB (spec 011, D-031).
     CfdiRole:
       Type: AWS::IAM::Role
       Properties:
@@ -447,11 +445,6 @@ resources:
                 - Effect: Allow
                   Action: secretsmanager:GetSecretValue
                   Resource: arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/sw-*
-                - Effect: Allow
-                  Action:
-                    - s3:GetObject
-                    - s3:PutObject
-                  Resource: arn:aws:s3:::valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}/cfdi/*
 
     # Carga de CSD por el cliente: base (usuario de Atlas -csd: emisores y admin_audit) y cuenta de SW.
     CsdRole:
@@ -728,7 +721,8 @@ resources:
               ResponsePagePath: /index.html
               ErrorCachingMinTTL: 0
 
-    # --- Comprobantes: XML y PDF con retención de 5 años (CFF art. 30) ---
+    # --- Bucket de comprobantes (Object Lock, 5 años). Desde la spec 011 (D-031) el timbrado ya no
+    # guarda XML ni PDF aquí; se conserva con su configuración y lo usan los catálogos (catalogos/*). ---
     CfdiBucket:
       Type: AWS::S3::Bucket
       DeletionPolicy: Retain

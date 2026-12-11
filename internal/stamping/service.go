@@ -23,8 +23,6 @@ const (
 	// Lease es cuánto tiempo una solicitud queda tomada por un proceso. Es mayor que el timeout de
 	// la Lambda (28 s) para que dos invocaciones nunca procesen la misma llave a la vez.
 	Lease = 60 * time.Second
-	// URLTTL es la vigencia de los enlaces de XML y PDF (FR-025).
-	URLTTL = 15 * time.Minute
 	// RetryAfter es la espera sugerida al cliente cuando la llave está en proceso (segundos).
 	RetryAfter = 5
 )
@@ -40,8 +38,6 @@ type Service struct {
 	Bitacora     BitacoraRepo
 	Validador    Validador
 	PAC          Stamper
-	Impresor     Impresor
-	Archivos     Archivos
 	Metricas     Metricas // opcional: métricas por evento (spec 007)
 	Ambiente     string
 	Now          func() time.Time
@@ -69,21 +65,21 @@ type Entrada struct {
 
 // Resultado es la respuesta de timbrado y de consulta.
 type Resultado struct {
-	Estado        Estado     `json:"estado"`
-	UUID          string     `json:"uuid,omitempty"`
-	Emisor        string     `json:"emisor"`
-	Tipo          string     `json:"tipo,omitempty"`
-	Serie         string     `json:"serie,omitempty"`
-	Folio         int64      `json:"folio,omitempty"`
-	FechaTimbrado string     `json:"fecha_timbrado,omitempty"`
-	Total         string     `json:"total,omitempty"`
-	Moneda        string     `json:"moneda,omitempty"`
-	Llave         string     `json:"idempotency_key,omitempty"`
-	Referencia    string     `json:"referencia,omitempty"`
-	XMLURL        string     `json:"xml_url,omitempty"`
-	PDFURL        *string    `json:"pdf_url"`
-	Historial     []Paso     `json:"historial,omitempty"`
-	Error         *ErrorInfo `json:"error,omitempty"`
+	Estado        Estado `json:"estado"`
+	UUID          string `json:"uuid,omitempty"`
+	Emisor        string `json:"emisor"`
+	Tipo          string `json:"tipo,omitempty"`
+	Serie         string `json:"serie,omitempty"`
+	Folio         int64  `json:"folio,omitempty"`
+	FechaTimbrado string `json:"fecha_timbrado,omitempty"`
+	Total         string `json:"total,omitempty"`
+	Moneda        string `json:"moneda,omitempty"`
+	Llave         string `json:"idempotency_key,omitempty"`
+	Referencia    string `json:"referencia,omitempty"`
+	// XML es el XML timbrado completo, tal como lo devolvió el PAC; solo en estado timbrada (spec 011).
+	XML       string     `json:"xml,omitempty"`
+	Historial []Paso     `json:"historial,omitempty"`
+	Error     *ErrorInfo `json:"error,omitempty"`
 	// Reintento indica que se devolvió un resultado guardado (HTTP 200 en vez de 201).
 	Reintento bool `json:"-"`
 }
@@ -291,7 +287,7 @@ func (s *Service) existente(ctx context.Context, sol Solicitud, h string, c *cfd
 		}
 		ev.Evento, ev.Estatus = EvReintento, EstatusExito
 		s.registrar(ctx, ev)
-		r := s.resultado(ctx, comp, sol)
+		r := resultado(comp, sol)
 		r.Reintento = true
 		return r, nil
 	case Rechazada:
@@ -426,29 +422,15 @@ func (s *Service) pendiente(ctx context.Context, sol Solicitud, uuid string, ev 
 		Folio: sol.Folio, Llave: sol.Llave, Historial: sol.Historial}, nil
 }
 
-// llaveArchivo: cfdi/<rfc>/<aaaa>/<mm>/<uuid>.<ext>, con el mes del timbrado.
-func llaveArchivo(rfc, fechaTimbrado, uuid, ext string) string {
-	anio, mes := "0000", "00"
-	if t, err := time.Parse("2006-01-02T15:04:05", fechaTimbrado); err == nil {
-		anio, mes = t.Format("2006"), t.Format("01")
-	}
-	return fmt.Sprintf("cfdi/%s/%s/%s/%s.%s", rfc, anio, mes, uuid, ext)
-}
-
-// finalizar guarda XML, PDF y comprobante, y marca la solicitud como timbrada.
+// finalizar guarda el comprobante con su XML timbrado y marca la solicitud como timbrada. Si no
+// se puede guardar, queda pendiente: el reintento lo recupera del PAC (FR-014 de la spec 011).
 func (s *Service) finalizar(ctx context.Context, sol Solicitud, c *cfdi.Comprobante, t Timbre, ev Evento) (Resultado, error) {
 	t.UUID = strings.ToUpper(t.UUID)
 	ev.UUID = t.UUID
-	xmlKey := llaveArchivo(sol.RFC, t.FechaTimbrado, t.UUID, "xml")
-	if err := s.Archivos.Guardar(ctx, xmlKey, t.XML, "application/xml"); err != nil {
-		return s.pendiente(ctx, sol, t.UUID, ev, err)
-	}
-	pdfKey := s.generarPDF(ctx, sol.RFC, sol.Tipo, t)
-
 	comp := Comprobante{
 		UUID: t.UUID, TenantID: sol.TenantID, RFC: sol.RFC, Tipo: sol.Tipo, Serie: sol.Serie, Folio: sol.Folio,
 		Fecha: c.Fecha, FechaTimbrado: t.FechaTimbrado, Moneda: c.Moneda, Total: c.Total, MetodoPago: c.MetodoPago,
-		XMLKey: xmlKey, PDFKey: pdfKey, SolicitudID: sol.ID, Llave: sol.Llave, Referencia: sol.Referencia,
+		XML: t.XML, SolicitudID: sol.ID, Llave: sol.Llave, Referencia: sol.Referencia,
 		CreatedAt: s.now(),
 	}
 	if c.Receptor != nil {
@@ -472,38 +454,14 @@ func (s *Service) finalizar(ctx context.Context, sol Solicitud, c *cfdi.Comproba
 	}
 	ev.Estatus, ev.TimbradaAt = EstatusExito, &now
 	s.registrar(ctx, ev)
-	return s.resultado(ctx, comp, sol), nil
+	return resultado(comp, sol), nil
 }
 
-// generarPDF guarda el PDF; si falla, el timbrado sigue siendo exitoso y la consulta lo reintenta.
-func (s *Service) generarPDF(ctx context.Context, rfc string, tipo emisor.TipoDoc, t Timbre) string {
-	pdf, err := s.Impresor.PDF(ctx, t.XML, tipo)
-	if err == nil {
-		key := llaveArchivo(rfc, t.FechaTimbrado, t.UUID, "pdf")
-		if err = s.Archivos.Guardar(ctx, key, pdf, "application/pdf"); err == nil {
-			return key
-		}
-	}
-	s.Log.Warn("PDF pendiente", "uuid", t.UUID, "error", err.Error())
-	return ""
-}
-
-// resultado arma la respuesta con enlaces temporales.
-func (s *Service) resultado(ctx context.Context, comp Comprobante, sol Solicitud) Resultado {
-	r := Resultado{Estado: Timbrada, UUID: comp.UUID, Emisor: comp.RFC, Tipo: string(comp.Tipo), Serie: comp.Serie,
+// resultado arma la respuesta de un comprobante timbrado con su XML, sin transformarlo (spec 011).
+func resultado(comp Comprobante, sol Solicitud) Resultado {
+	return Resultado{Estado: Timbrada, UUID: comp.UUID, Emisor: comp.RFC, Tipo: string(comp.Tipo), Serie: comp.Serie,
 		Folio: comp.Folio, FechaTimbrado: comp.FechaTimbrado, Total: comp.Total, Moneda: comp.Moneda,
-		Llave: comp.Llave, Referencia: comp.Referencia, Historial: sol.Historial}
-	if u, err := s.Archivos.URL(ctx, comp.XMLKey, URLTTL); err == nil {
-		r.XMLURL = u
-	} else {
-		s.Log.Error("no se firmó la URL del XML", "uuid", comp.UUID, "error", err.Error())
-	}
-	if comp.PDFKey != "" {
-		if u, err := s.Archivos.URL(ctx, comp.PDFKey, URLTTL); err == nil {
-			r.PDFURL = &u
-		}
-	}
-	return r
+		Llave: comp.Llave, Referencia: comp.Referencia, Historial: sol.Historial, XML: string(comp.XML)}
 }
 
 // registrar escribe en la bitácora con 3 intentos; si fallan, el evento queda en el log con

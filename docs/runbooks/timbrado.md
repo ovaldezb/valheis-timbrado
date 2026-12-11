@@ -51,6 +51,8 @@ tiene efecto fiscal. Para empezar una serie en otro número: `vt PUT
 
 ## Archivos
 
-XML y PDF viven en `valheis-timbrado-<stage>-cfdi-<cuenta>` bajo `cfdi/<rfc>/<aaaa>/<mm>/<uuid>.xml|pdf`,
-con Object Lock de 5 años (CFF art. 30) y versionado. Nadie los borra. Si un PDF falta, la consulta
-por UUID lo vuelve a generar.
+El XML timbrado se guarda con el comprobante en MongoDB (`comprobantes.xml`) y se entrega en la
+respuesta y en las consultas (D-031). No se generan PDF ni se escriben archivos en S3. El bucket
+`valheis-timbrado-<stage>-cfdi-<cuenta>` se conserva con su Object Lock: bajo `cfdi/` quedan los
+archivos de los comprobantes timbrados en pruebas antes de la spec 011 (sin migrar), y bajo
+`catalogos/` los archivos del SAT.

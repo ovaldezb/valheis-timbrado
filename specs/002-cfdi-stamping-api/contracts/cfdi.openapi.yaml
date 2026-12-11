@@ -115,8 +115,12 @@ components:
         moneda: { type: string }
         idempotency_key: { type: string }
         referencia: { type: string, description: "X-Referencia, si se envió (spec 008)" }
-        xml_url: { type: string, description: "URL prefirmada, 15 minutos" }
-        pdf_url: { type: string, nullable: true, description: null si el PDF sigue pendiente }
+        xml:
+          type: string
+          description: >-
+            XML timbrado completo, tal como lo devolvió el PAC (con el TimbreFiscalDigital). Solo
+            cuando estado es "timbrada". El emisor debe conservarlo 5 años (CFF art. 30): la
+            plataforma no guarda archivos ni genera PDF (spec 011).
         error: { $ref: "#/components/schemas/Error/properties/error" }
     Error:
       type: object

@@ -14,8 +14,7 @@ operación del día a día está en [`runbooks/`](runbooks).
 
 ```
 ERP del cliente ──x-api-key──▶ API Gateway ──autorizador──▶ Lambda cfdi ──▶ SW (sella y timbra)
-                                                               ├──▶ MongoDB Atlas (sin contraseñas, IAM)
-                                                               └──▶ S3 (XML y PDF, Object Lock 5 años)
+                                                               └──▶ MongoDB Atlas (sin contraseñas, IAM; el XML timbrado va con el comprobante, D-031)
 operador (CLI, firma IAM + MFA) ──┐
 consola web (Cognito + TOTP) ─────┴──▶ /v1/admin/* ──▶ Lambda admin
 EventBridge cada hora ──▶ Lambda vigia ──▶ saldo de SW (conciliación y alarma)
@@ -243,7 +242,7 @@ ni guardamos credenciales reales en él.
 |---|---|
 | Cargar los catálogos oficiales del SAT en pruebas (005, T007b) | Ya se validaron en local con los archivos reales (46 de 46 catálogos). Falta en AWS |
 | Timbrar los cuatro tipos con `EKU9003173C9` (002, T014) | Hay que confirmar que SW acepta el XML con los atributos de sello vacíos (D-020). Solo se puede confirmar contra SW real |
-| Timbrar `testdata/cfdi/nomina.json` y confirmar la plantilla de PDF `nomina12` (004, T007, D-023) | Igual: requiere SW real |
+| Timbrar `testdata/cfdi/nomina.json` y revisar el XML de la respuesta (004, T007, D-023; sin PDF desde D-031) | Igual: requiere SW real |
 | Quickstart de administración en pruebas (003, T023) | Requiere el ambiente desplegado |
 | Validar la regla FIEL contra CSD con certificados reales del SAT (D-013) | Las pruebas usan certificados sintéticos |
 | Escenarios de despliegue, alarmas por correo y verificación de Atlas sin contraseñas (001: T026, T029, T045, T059, T064) | Requieren AWS, Atlas y el correo de alarmas |

@@ -3,6 +3,7 @@ package stamping
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -95,16 +96,25 @@ func TestTimbrarFlujoCompleto(t *testing.T) {
 		{emisor.Ingreso, "ingreso.json", "F"},
 		{emisor.Pago, "pago.json", "P"},
 		{emisor.Egreso, "egreso.json", "NC"},
+		{emisor.Nomina, "nomina.json", "N"},
 	} {
 		t.Run(string(c.tipo), func(t *testing.T) {
 			e := nuevo(t)
+			if c.tipo == emisor.Nomina {
+				e = nuevoNomina(t, ptr("B5510768108"))
+			}
 			r, err := e.svc.Timbrar(context.Background(), e.entrada(t, c.tipo, c.vector, "k-1"))
 			if err != nil {
 				t.Fatalf("%+v", apperr.As(err))
 			}
 			if r.Estado != Timbrada || r.Serie != c.serie || r.Folio != 1 || r.UUID == "" || r.Reintento ||
-				!strings.Contains(r.XMLURL, "ttl=900") || r.PDFURL == nil || r.Emisor != rfcPrueba {
+				r.Emisor != rfcPrueba {
 				t.Fatalf("resultado = %+v", r)
+			}
+			// La respuesta trae el XML timbrado tal como lo devolvió el PAC (spec 011, FR-001).
+			timbre := e.mem.PAC.Timbrados[CustomID("t1", rfcPrueba, "k-1")]
+			if len(timbre.XML) == 0 || r.XML != string(timbre.XML) {
+				t.Fatalf("xml = %q, quiero %q", r.XML, timbre.XML)
 			}
 			xml := string(e.mem.PAC.XMLs[0])
 			for _, want := range []string{`Serie="` + c.serie + `"`, `Folio="1"`, `Rfc="EKU9003173C9"`,
@@ -128,8 +138,7 @@ func TestTimbrarFlujoCompleto(t *testing.T) {
 				t.Fatalf("historial = %v", pasos)
 			}
 			comp := e.mem.Comprobantes.M[r.UUID]
-			if comp.ReceptorRFC != "URE180429TM6" || comp.XMLKey != "cfdi/EKU9003173C9/2026/12/"+r.UUID+".xml" ||
-				comp.PDFKey == "" || comp.TenantID != "t1" || comp.Llave != "k-1" {
+			if comp.ReceptorRFC == "" || !bytes.Equal(comp.XML, timbre.XML) || comp.TenantID != "t1" || comp.Llave != "k-1" {
 				t.Fatalf("comprobante = %+v", comp)
 			}
 			if c.tipo == emisor.Egreso && (len(comp.Relacionados) != 1 || comp.Relacionados[0].TipoRelacion != "01") {
@@ -137,7 +146,7 @@ func TestTimbrarFlujoCompleto(t *testing.T) {
 			}
 			ev := e.mem.Bitacora.Eventos
 			if len(ev) != 1 || ev[0].Evento != EvTimbrado || ev[0].Estatus != EstatusExito || ev[0].UUID != r.UUID ||
-				ev[0].Folio != 1 || ev[0].TimbradaAt == nil || ev[0].RFCReceptor != "URE180429TM6" || ev[0].Ambiente != "pruebas" {
+				ev[0].Folio != 1 || ev[0].TimbradaAt == nil || ev[0].RFCReceptor != comp.ReceptorRFC || ev[0].Ambiente != "pruebas" {
 				t.Fatalf("bitácora = %+v", ev)
 			}
 		})
@@ -167,7 +176,7 @@ func TestReintentoIdempotente(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%+v", apperr.As(err))
 	}
-	if !r2.Reintento || r2.UUID != r1.UUID || r2.Folio != 1 || e.mem.PAC.Llamadas != 1 {
+	if !r2.Reintento || r2.UUID != r1.UUID || r2.Folio != 1 || e.mem.PAC.Llamadas != 1 || r1.XML == "" || r2.XML != r1.XML {
 		t.Fatalf("reintento = %+v, llamadas = %d", r2, e.mem.PAC.Llamadas)
 	}
 	if got := e.mem.Bitacora.Ev(); !slices.Equal(got, []string{"timbrado/exito", "reintento_idempotente/exito"}) {
@@ -389,44 +398,65 @@ func TestDuplicadoSinXMLDisponible(t *testing.T) {
 	}
 }
 
-func TestFallaAlGuardarArchivosQuedaPendiente(t *testing.T) {
+// El PAC timbró pero no se pudo guardar el comprobante con su XML: queda pendiente y el reintento
+// lo recupera del PAC, sin volver a timbrar, y entrega ese XML desde entonces (FR-006, FR-014).
+func TestFallaAlGuardarElComprobanteQuedaPendiente(t *testing.T) {
 	e := nuevo(t)
-	e.mem.Archivos.FailGuardar, e.mem.Archivos.FailExt = errors.New("s3"), ".xml"
+	e.mem.Comprobantes.FailGuardar = errors.New("mongo")
 	in := e.entrada(t, emisor.Ingreso, "ingreso.json", "k-1")
 	r, err := e.svc.Timbrar(context.Background(), in)
-	if err != nil || r.Estado != Pendiente || r.UUID == "" {
+	if err != nil || r.Estado != Pendiente || r.UUID == "" || r.XML != "" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	e.mem.Archivos.FailGuardar = nil
+	e.mem.Comprobantes.FailGuardar = nil
 	r2, err := e.svc.Timbrar(context.Background(), in)
-	if err != nil || r2.Estado != Timbrada || r2.UUID != r.UUID || e.mem.PAC.Llamadas != 1 {
+	want := string(e.mem.PAC.Timbrados[CustomID("t1", rfcPrueba, "k-1")].XML)
+	if err != nil || r2.Estado != Timbrada || r2.UUID != r.UUID || e.mem.PAC.Llamadas != 1 || want == "" || r2.XML != want {
 		t.Fatalf("%+v %v", r2, err)
 	}
-
-	e = nuevo(t)
-	e.mem.Comprobantes.FailGuardar = errors.New("mongo")
-	r, err = e.svc.Timbrar(context.Background(), in)
-	if err != nil || r.Estado != Pendiente {
-		t.Fatalf("%+v %v", r, err)
+	if got := string(e.mem.Comprobantes.M[r.UUID].XML); got != want {
+		t.Fatalf("comprobante guardado sin el XML recuperado: %q", got)
+	}
+	r3, err := e.svc.Timbrar(context.Background(), in)
+	if err != nil || !r3.Reintento || r3.XML != want {
+		t.Fatalf("%+v %v", r3, err)
 	}
 }
 
-func TestPDFPendienteSeGeneraEnLaConsulta(t *testing.T) {
-	e := nuevo(t)
-	e.mem.Impresor.Fail = errors.New("sw pdf")
-	r, err := e.svc.Timbrar(context.Background(), e.entrada(t, emisor.Ingreso, "ingreso.json", "k-1"))
-	if err != nil || r.Estado != Timbrada || r.PDFURL != nil {
-		t.Fatalf("%+v %v", r, err)
-	}
-	a := Acceso{TenantID: "t1", Emisores: []string{rfcPrueba}}
-	// Sigue fallando: la consulta responde sin PDF.
-	if c, err := e.svc.PorUUID(context.Background(), a, r.UUID); err != nil || c.PDFURL != nil {
-		t.Fatalf("%+v %v", c, err)
-	}
-	e.mem.Impresor.Fail = nil
-	c, err := e.svc.PorUUID(context.Background(), a, r.UUID)
-	if err != nil || c.PDFURL == nil || e.mem.Comprobantes.M[r.UUID].PDFKey == "" {
-		t.Fatalf("%+v %v", c, err)
+// El XML timbrado nunca se copia a logs ni a la bitácora (FR-011, Principio V).
+func TestXMLNoSaleALogsNiBitacora(t *testing.T) {
+	// El XML del PAC falso es el comprobante con un <tfd/>; JSON escapa "<", así que se busca el
+	// nombre del elemento raíz y el atributo del sello, que no aparecen en ningún otro campo.
+	marcas := []string{"cfdi:Comprobante", "tfd/", `Sello=`}
+	for _, c := range []struct {
+		nombre  string
+		errores []error
+	}{
+		{"timbrado", nil},
+		{"pendiente resuelto", []error{ErrTimbradoSinRespuesta}},
+	} {
+		t.Run(c.nombre, func(t *testing.T) {
+			e := nuevo(t)
+			e.mem.PAC.Errores = c.errores
+			in := e.entrada(t, emisor.Ingreso, "ingreso.json", "k-1")
+			r, err := e.svc.Timbrar(context.Background(), in)
+			if err != nil || !strings.Contains(r.XML, "<tfd/>") {
+				t.Fatalf("%+v %v", r, err)
+			}
+			if _, err := e.svc.Timbrar(context.Background(), in); err != nil { // reintento
+				t.Fatal(err)
+			}
+			for _, m := range marcas {
+				if strings.Contains(e.logs.String(), m) {
+					t.Fatalf("XML en los logs (%s): %s", m, e.logs.String())
+				}
+				for _, ev := range e.mem.Bitacora.Eventos {
+					if b, _ := json.Marshal(ev); strings.Contains(string(b), m) {
+						t.Fatalf("XML en la bitácora (%s): %s", m, b)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -608,21 +638,6 @@ func TestBitacoraQueFallaNoBloquea(t *testing.T) {
 	_, _ = e.svc.Timbrar(context.Background(), e.entrada(t, emisor.Ingreso, "ingreso.json", "k-1"))
 	if len(e.mem.Bitacora.Eventos) != 1 || strings.Contains(e.logs.String(), "bitacora_write_failed") {
 		t.Fatal(e.logs.String())
-	}
-}
-
-func TestURLQueFallaSeOmite(t *testing.T) {
-	e := nuevo(t)
-	e.mem.Archivos.FailURL = errors.New("presign")
-	r, err := e.svc.Timbrar(context.Background(), e.entrada(t, emisor.Ingreso, "ingreso.json", "k-1"))
-	if err != nil || r.XMLURL != "" || r.PDFURL != nil {
-		t.Fatalf("%+v %v", r, err)
-	}
-}
-
-func TestLlaveArchivo(t *testing.T) {
-	if got := llaveArchivo("R", "basura", "U", "xml"); got != "cfdi/R/0000/00/U.xml" {
-		t.Fatal(got)
 	}
 }
 

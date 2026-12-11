@@ -111,8 +111,15 @@ func TestTimbrarYReintentar(t *testing.T) {
 			out["idempotency_key"] != "k-"+c.tipo || resp.Headers["Cache-Control"] != "no-store" {
 			t.Fatalf("%s: %d %v", c.tipo, st, out)
 		}
+		// El XML timbrado va en "xml"; ya no hay enlaces (spec 011).
+		xml, _ := out["xml"].(string)
+		_, conXMLURL := out["xml_url"]
+		_, conPDFURL := out["pdf_url"]
+		if !strings.Contains(xml, "<tfd/>") || conXMLURL || conPDFURL {
+			t.Fatalf("%s: %v", c.tipo, out)
+		}
 		st, again, _ := e.call(t, r)
-		if st != 200 || again["uuid"] != out["uuid"] {
+		if st != 200 || again["uuid"] != out["uuid"] || again["xml"] != xml {
 			t.Fatalf("%s reintento: %d %v", c.tipo, st, again)
 		}
 	}
@@ -187,13 +194,17 @@ func TestConsultas(t *testing.T) {
 	e := newEnv(t)
 	_, out, _ := e.call(t, req{method: "POST", path: "/v1/emisores/" + rfc + "/cfdi/ingreso", body: vector(t, "ingreso.json"), llave: "k-1"})
 	uuid := out["uuid"].(string)
+	xml := out["xml"].(string)
 
 	for name, r := range map[string]req{
 		"uuid":  {method: "GET", path: "/v1/cfdi/" + strings.ToLower(uuid)},
 		"llave": {method: "GET", path: "/v1/emisores/" + rfc + "/cfdi", query: map[string]string{"idempotency_key": "k-1"}},
 		"folio": {method: "GET", path: "/v1/emisores/" + rfc + "/cfdi", query: map[string]string{"serie": "F", "folio": "1"}},
 	} {
-		if st, got, _ := e.call(t, r); st != 200 || got["uuid"] != uuid || got["xml_url"] == "" {
+		st, got, _ := e.call(t, r)
+		_, conXMLURL := got["xml_url"]
+		_, conPDFURL := got["pdf_url"]
+		if st != 200 || got["uuid"] != uuid || got["xml"] != xml || conXMLURL || conPDFURL {
 			t.Errorf("%s: %d %v", name, st, got)
 		}
 	}

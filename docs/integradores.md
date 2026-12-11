@@ -56,7 +56,7 @@ Formato:
 
 | Respuesta | Qué significa | Qué hacer |
 |---|---|---|
-| `201` | Timbrado | Guarda el UUID, el XML y el PDF |
+| `201` | Timbrado | Guarda el UUID y el XML timbrado (campo `xml`) |
 | `200` | Ya estaba timbrado con esa llave | Igual que `201`: es la misma factura |
 | `202` (`estado: pendiente`) | SW no confirmó a tiempo; puede que sí lo haya timbrado | **Reintenta con la misma llave** en unos minutos. Nunca con una llave nueva |
 | `409 in_progress` | Ese intento se está procesando ahora | Espera lo que diga `Retry-After` y reintenta con la misma llave |
@@ -66,6 +66,23 @@ Formato:
 | `502` | El SAT o SW rechazaron el comprobante | Corrige y reintenta con **una llave nueva**. La referencia ya quedó libre |
 | `503` | Falla temporal de la plataforma | Reintenta con la misma llave |
 | Timeout o error de red | No sabes si llegó | Reintenta con la misma llave: nunca duplica |
+
+## El XML timbrado
+
+La respuesta `201` (y la `200` de un reintento) trae el CFDI completo, tal como lo timbró el SAT, en el
+campo `xml`, junto con `estado`, `uuid`, `serie`, `folio`, `fecha_timbrado` y los demás datos:
+
+```json
+{ "estado": "timbrada", "uuid": "…", "serie": "F", "folio": 1501, "xml": "<?xml version=\"1.0\" …</cfdi:Comprobante>" }
+```
+
+- **Es texto dentro del JSON** (con el escapado normal de JSON). Guárdalo tal cual: no lo reformatees,
+  porque el sello depende de su contenido.
+- **No hay PDF ni enlaces de descarga.** La representación impresa la genera tu sistema.
+- **Reintentos y consultas devuelven el mismo XML**, byte a byte. Solo viene cuando el `estado` es
+  `timbrada`; una respuesta pendiente o rechazada no lo trae.
+- **Tú lo conservas**: como emisor debes guardar el XML 5 años (CFF art. 30). La plataforma no guarda
+  archivos para ti.
 
 ## Consultar el estado de un ticket
 

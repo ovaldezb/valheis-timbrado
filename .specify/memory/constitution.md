@@ -1,33 +1,33 @@
 <!--
 Sync Impact Report
-- Cambio de versión: 1.5.0 → 2.0.0 (MAJOR: se redefine el lenguaje de la plataforma y se retira
-  la librería fiscal obligatoria)
-- Principios añadidos:
-  X. Go por Defecto y Diseño SOLID — Go para toda función que no dependa de una librería; Python
-     solo con una librería que lo justifique, anotada en el plan; puertos e interfaces SOLID
+- Cambio de versión: 2.0.0 → 3.0.0 (MAJOR: se retira la obligación de guardar el XML timbrado y el
+  PDF en S3, y deja de generarse la representación impresa)
+- Motivo: los clientes integran por API y necesitan el XML timbrado en la respuesta, no enlaces a
+  archivos. La obligación de conservar los CFDI 5 años (CFF art. 30) es del contribuyente emisor,
+  que recibe el XML; el SAT también los conserva.
 - Principios modificados:
-  I. Cumplimiento Fiscal Primero — se agrega Nómina 1.2 como quinto tipo de comprobante
-  II. Idempotencia y Folios Atómicos — el identificador propio del PAC (`customid` de SW) es una
-     segunda barrera contra el doble timbrado; folio inicial configurable por serie
-  III. Aislamiento del PAC — modelo CFDI interno propio (sin `satcfdi`); emisión por JSON con
-     sellado en el PAC; carga del CSD reenviada al PAC sin guardarla
-  IV. Exactitud Monetaria con Decimal → IV. Exactitud Monetaria sin Flotantes — reglas para Python
-     y Go
-  V. Seguridad — API de administración autenticada con IAM (rol de operador); usuario de base de
-     datos para la Lambda de administración; datos personales de nómina
-  VI. Test-First — pruebas unitarias obligatorias en Go y Python; los golden files son el JSON que
-     se envía al PAC
-  VIII. Simplicidad Serverless — Lambda en Go o Python según el Principio X
-- Secciones modificadas: Restricciones Técnicas (Lenguajes, Dependencias, Catálogos SAT,
-  Representación impresa, Base de datos control 3); Puertas de Calidad (CI de Go)
-- Secciones eliminadas: "Librería fiscal" (`satcfdi` deja de ser obligatoria)
+  II. Idempotencia y Folios Atómicos — "el mismo resultado" incluye el mismo XML timbrado
+  V. Seguridad y Protección de Datos Fiscales — el XML timbrado se guarda en MongoDB; entre las
+     funciones de la aplicación, solo la de timbrado lo lee y lo escribe
+  VIII. Simplicidad Serverless — la persistencia es MongoDB; S3 queda para las copias de los
+     catálogos del SAT; se retira la generación asíncrona del PDF
+- Secciones modificadas: Restricciones Técnicas (Contrato de entrada: excepción única en `/v1`;
+  Almacenamiento; Representación impresa)
+- Secciones eliminadas: ninguna
 - Plantillas dependientes: leen la constitución en tiempo de ejecución; no se modificaron
-- Artefactos que deben ajustarse:
-  - specs/001-infra-cicd: plan, tareas y data-model asumen Python para el autorizador, `migrate`,
-    el cliente de MongoDB y el CLI de tokens; deben replanearse en Go (tareas T030–T035, T046–T054)
-  - specs/002-cfdi-stamping-api: FR-001 (agregar nómina o remitir a la spec 004), golden files
-  - CI (`quality.yml`, `ci.yml`): agregar las puertas de Go
+- Artefactos que deben ajustarse (spec nueva de entrega del XML):
+  - specs/002-cfdi-stamping-api y specs/004-nomina: respuesta con `xml` en lugar de `xml_url` y
+    `pdf_url`; consultas con el XML; quickstarts sin los pasos del PDF
+  - specs/002-cfdi-stamping-api/contracts/cfdi.openapi.yaml
+  - internal/stamping (finalizar, resultado, consultas; sin puerto de archivos ni PDF), cmd/cfdi
+  - serverless.yml y tests/unit/test_iam_policies.py: sin permisos de S3 para el rol de timbrado; los
+    buckets se conservan
+  - specs/009-cancelacion (PR #11): el sello del emisor y el acuse sin S3
+  - README, docs/decisiones.md (decisión nueva; D-022 en lo relativo al PDF), docs/integradores.md,
+    docs/runbooks/timbrado.md y la guía del cliente
 - TODOs diferidos: ninguno
+- Historial: 2.0.0 (2026-12-07) Go por defecto (Principio X), Nómina 1.2, modelo CFDI propio sin
+  `satcfdi`, API de administración con IAM
 - Historial: 1.5.0 (2026-12-01) plataforma neutral a clientes; registro de tenants en MongoDB;
   cuenta única del PAC
 - Historial: 1.4.0 (2026-11-29) sistema multi-tenant con token por tenant
@@ -69,7 +69,7 @@ cancelaciones con aceptación del receptor.
 ### II. Idempotencia y Folios Atómicos (NO NEGOCIABLE)
 
 - Toda solicitud de timbrado y cancelación DEBE incluir un `Idempotency-Key`. Una misma llave
-  DEBE devolver siempre el mismo resultado (mismo UUID) sin volver a timbrar.
+  DEBE devolver siempre el mismo resultado (mismo UUID y mismo XML timbrado) sin volver a timbrar.
 - Una llave reutilizada con un payload distinto DEBE rechazarse (409).
 - Antes de reintentar ante el PAC un timeout o un error ambiguo, el sistema DEBE consultar si el
   comprobante ya fue timbrado. Nunca se reintenta a ciegas.
@@ -154,6 +154,9 @@ las reglas fiscales.
   `api_keys`.
 - El rol IAM de operador de cada ambiente se asume con MFA. Puede invocar la API de
   administración de su ambiente y, para emergencias documentadas, escribir `tenants` y `api_keys`.
+- El XML timbrado se guarda en MongoDB (con el comprobante) para devolverlo en reintentos y
+  consultas. Entre las funciones de la aplicación, solo la de timbrado lo escribe y lo lee; NO DEBE
+  copiarse a logs ni a la bitácora.
 - S3 y MongoDB se cifran en reposo. Todo tráfico va sobre TLS.
 - GitHub Actions DEBE autenticarse en AWS asumiendo un rol IAM por OIDC, uno por ambiente,
   restringido al repositorio y a la rama/tag que despliega. Están PROHIBIDAS las llaves de acceso
@@ -189,10 +192,10 @@ las reglas fiscales.
 ### VIII. Simplicidad Serverless
 
 - Arquitectura: API Gateway (REST) → AWS Lambda (Go o Python, según el Principio X) → SW;
-  persistencia en MongoDB y S3. Se agrega un componente nuevo (colas, contenedores, bases
-  relacionales) solo con justificación escrita en el plan.
-- La operación síncrona DEBE terminar dentro del timeout de API Gateway. La generación de PDF
-  puede ser asíncrona si pone en riesgo ese límite.
+  persistencia en MongoDB. S3 guarda solo las copias de los archivos de catálogos del SAT. Se
+  agrega un componente nuevo (colas, contenedores, bases relacionales) solo con justificación
+  escrita en el plan.
+- La operación síncrona DEBE terminar dentro del timeout de API Gateway.
 - YAGNI: no se construye soporte para tipos de comprobante, complementos o PACs no requeridos.
 
 ### IX. Neutralidad de Cliente
@@ -248,7 +251,9 @@ paga. Las interfaces permiten probar cada regla sin AWS ni el PAC.
 - **Contrato de entrada**: el cliente envía el comprobante completo en JSON (atributos con prefijo
   `@`), versionado (`/v1/...`) y descrito con JSON Schema/OpenAPI. Es un contrato propio de la
   plataforma, igual para todos los tenants. Los cambios incompatibles
-  requieren una versión nueva de la ruta.
+  requieren una versión nueva de la ruta. Excepción única (3.0.0): la respuesta de timbrado y de
+  consulta cambia a entregar el XML timbrado dentro de `/v1`, porque ningún cliente se había
+  integrado; no sienta precedente.
 - **Base de datos**: MongoDB Atlas, con autenticación exclusivamente por rol/identidad IAM (ver
   Principio V). El cliente de MongoDB se crea fuera del handler para reutilizar la conexión entre
   invocaciones. La conectividad es directa por internet público, sin VPC, NAT ni PrivateLink. La
@@ -271,12 +276,15 @@ paga. Las interfaces permiten probar cada regla sin AWS ni el PAC.
   Cerrar la lista de acceso a IPs fijas, o usar NAT o PrivateLink, requiere una enmienda. Los
   índices (únicos de idempotencia y de folio) se definen como código
   versionado.
-- **Almacenamiento**: el XML timbrado y el PDF se guardan en S3 con retención mínima de 5 años
-  (CFF art. 30) y protección contra borrado (versionado / Object Lock). El XML timbrado es la
-  fuente de verdad; el PDF se puede regenerar.
-- **Representación impresa**: el PDF lo genera el servicio de PDF del PAC a partir del XML
-  timbrado, o el sistema si el plan lo justifica. DEBE incluir el QR de verificación del SAT, el
-  UUID, los sellos digitales, la cadena original del timbre y los números de certificado.
+- **Entrega y almacenamiento del CFDI**: la respuesta de timbrado y de consulta entrega el XML
+  timbrado completo, tal como lo devuelve el PAC. El emisor es quien lo conserva 5 años (CFF
+  art. 30), y la documentación para integradores DEBE decirlo. La plataforma NO guarda archivos del
+  comprobante en S3; el XML vive en MongoDB (Principio V) para la idempotencia y las consultas. Los
+  buckets existentes se conservan, con su Object Lock, por si se requieren más adelante.
+- **Representación impresa**: la plataforma no genera ni entrega PDF. Si se requiere, se agrega
+  con una especificación aprobada; DEBERÁ generarse a partir del XML timbrado e incluir el QR de
+  verificación del SAT, el UUID, los sellos digitales, la cadena original del timbre y los números
+  de certificado.
 - **Ambientes**: existen exactamente dos y TODO recurso se duplica y aísla por ambiente:
   - `pruebas`: AWS us-east-1, cluster MongoDB Atlas de pruebas, SW en modo pruebas con RFC/CSD de
     prueba del SAT.
@@ -322,4 +330,4 @@ paga. Las interfaces permiten probar cada regla sin AWS ni el PAC.
 - **Cumplimiento**: toda revisión de código verifica estos principios. Los cambios normativos del
   SAT (nuevas versiones de Anexo 20 o de complementos) disparan una revisión de esta constitución.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-07
+**Version**: 3.0.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-11

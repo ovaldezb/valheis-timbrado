@@ -35,8 +35,7 @@ var PlantillasPDF = map[emisor.TipoDoc]string{
 }
 
 var (
-	_ stamping.Stamper  = (*Client)(nil)
-	_ stamping.Impresor = (*Client)(nil)
+	_ stamping.Stamper = (*Client)(nil)
 
 	reTFDUUID = regexp.MustCompile(`\bUUID="([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})"`)
 )

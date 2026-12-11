@@ -149,7 +149,7 @@ func TestConsultaPorReferencia(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := e.svc.PorReferencia(ctx, acceso, rfcPrueba, emisor.Ingreso, "T-100")
-	if err != nil || got.UUID != r.UUID || got.Referencia != "T-100" || got.Llave != "k-1" {
+	if err != nil || got.UUID != r.UUID || got.Referencia != "T-100" || got.Llave != "k-1" || r.XML == "" || got.XML != r.XML {
 		t.Fatalf("%+v %v", got, err)
 	}
 	for nombre, f := range map[string]func() error{

@@ -122,12 +122,13 @@ type Comprobante struct {
 	Total          string         `bson:"total"`
 	MetodoPago     string         `bson:"metodo_pago,omitempty"`
 	Relacionados   []Relacionado  `bson:"relacionados,omitempty"`
-	XMLKey         string         `bson:"xml_key"`
-	PDFKey         string         `bson:"pdf_key,omitempty"`
-	SolicitudID    string         `bson:"solicitud_id"`
-	Llave          string         `bson:"llave"`
-	Referencia     string         `bson:"referencia,omitempty"`
-	CreatedAt      time.Time      `bson:"created_at"`
+	// XML es el XML timbrado tal como lo devolvió el PAC (spec 011). Los comprobantes anteriores
+	// no lo tienen (su XML quedó en S3).
+	XML         []byte    `bson:"xml,omitempty"`
+	SolicitudID string    `bson:"solicitud_id"`
+	Llave       string    `bson:"llave"`
+	Referencia  string    `bson:"referencia,omitempty"`
+	CreatedAt   time.Time `bson:"created_at"`
 }
 
 // ComprobanteRepo guarda los comprobantes timbrados.
@@ -136,8 +137,6 @@ type ComprobanteRepo interface {
 	Guardar(ctx context.Context, c Comprobante) error
 	PorUUID(ctx context.Context, uuid string) (Comprobante, error)
 	PorSerieFolio(ctx context.Context, rfc, serie string, folio int64) (Comprobante, error)
-	// ActualizarPDF registra el PDF generado después.
-	ActualizarPDF(ctx context.Context, uuid, key string) error
 }
 
 // FolioRepo asigna folios consecutivos.
@@ -174,18 +173,6 @@ type Stamper interface {
 	Timbrar(ctx context.Context, customID string, xml []byte) (Timbre, error)
 	// Recuperar obtiene un CFDI timbrado por UUID; false si aún no está disponible.
 	Recuperar(ctx context.Context, uuid string) (Timbre, bool, error)
-}
-
-// Impresor genera la representación impresa.
-type Impresor interface {
-	PDF(ctx context.Context, xml []byte, tipo emisor.TipoDoc) ([]byte, error)
-}
-
-// Archivos guarda XML y PDF y da acceso temporal.
-type Archivos interface {
-	Guardar(ctx context.Context, key string, data []byte, contentType string) error
-	Leer(ctx context.Context, key string) ([]byte, error)
-	URL(ctx context.Context, key string, ttl time.Duration) (string, error)
 }
 
 // Evento es un registro de la bitácora (FR-029). Nunca contiene el comprobante completo.
