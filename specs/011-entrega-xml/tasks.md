@@ -140,7 +140,7 @@ documentación para integradores al día.
 - [X] T031 `make build` genera `bin/cfdi.zip` y los demás binarios sin errores
 - [X] T032 gitleaks desde un clon normal de la rama (no el worktree), como en CI; sin literales base64 largos en las pruebas
 - [X] T033 Revisar que [quickstart.md](./quickstart.md) siga coincidiendo con lo implementado (nombres de campos, pasos) y marcar en `plan.md` el re-check de la constitución
-- [ ] T034 Un solo commit con enmienda + spec + código + contrato + docs y un solo PR con `hheisego` como revisor; en la descripción: excepción única de `/v1`, que no requiere bootstrap ni cambios en Atlas, el orden del despliegue de `plan.md` y que el PR #11 se adapta después
+- [X] T034 Un solo commit con enmienda + spec + código + contrato + docs y un solo PR con `hheisego` como revisor; en la descripción: excepción única de `/v1`, que no requiere bootstrap ni cambios en Atlas, el orden del despliegue de `plan.md` y que el PR #11 se adapta después
 
 ---
 
