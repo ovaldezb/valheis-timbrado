@@ -3,8 +3,6 @@ package cfdi
 // CartaPorte es el complemento Carta Porte 3.1. Solo se acepta autotransporte: los nodos de
 // transporte marítimo, aéreo y ferroviario son NoSoportado.
 type CartaPorte struct {
-	Xmlns string `xml:"xmlns:cartaporte31,attr"`
-
 	Version              string `xml:"Version,attr"`
 	IdCCP                string `xml:"IdCCP,attr"`
 	TranspInternac       string `xml:"TranspInternac,attr"`
