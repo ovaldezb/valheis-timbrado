@@ -66,6 +66,7 @@ Catálogos del SAT en el mongo local y validación de los vectores contra ellos:
 | Tema | Runbook |
 |---|---|
 | Arranque de la cuenta, GitHub y administración diaria | [bootstrap.md](docs/runbooks/bootstrap.md) |
+| Alta de un cliente: RFC, CSD, tenant y token | [alta-cliente.md](docs/runbooks/alta-cliente.md) |
 | MongoDB Atlas (proyectos, usuarios IAM) | [atlas.md](docs/runbooks/atlas.md) |
 | Cuenta de SW y CSD | [sw.md](docs/runbooks/sw.md) |
 | Timbrado: incidentes y pendientes | [timbrado.md](docs/runbooks/timbrado.md) |

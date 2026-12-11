@@ -103,17 +103,25 @@ En producción cambian `pruebas` por `produccion` y la región por `us-west-1`. 
 MFA se pide una vez) y define una función que firma con SigV4 usando `curl --aws-sigv4`:
 
 ```bash
-eval "$(aws configure export-credentials --profile timbrado-pruebas --format env)"
 STAGE=pruebas REGION=us-east-1
+# Con el perfil personal: el rol -operator no puede leer CloudFormation
 API=$(aws cloudformation describe-stacks --stack-name "valheis-timbrado-$STAGE" --region "$REGION" \
   --query "Stacks[0].Outputs[?OutputKey=='ServiceEndpoint'].OutputValue" --output text)
+eval "$(aws configure export-credentials --profile timbrado-pruebas --format env)"
 
+# Funciona en bash y en zsh (el shell de macOS). En zsh, "$REGION:execute-api" aplicaría el
+# modificador :e y ${3:+--data "$3"} no se separa en dos argumentos: por eso ${…} y el arreglo.
 vt() {  # vt MÉTODO RUTA [CUERPO]   p. ej.: vt GET /v1/admin/emisores
-  curl -sS --fail-with-body --aws-sigv4 "aws:amz:$REGION:execute-api" \
-    --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" -H "x-amz-security-token: $AWS_SESSION_TOKEN" \
-    -H "Content-Type: application/json" -X "$1" "$API$2" ${3:+--data "$3"}; echo
+  local datos=()
+  [ -n "$3" ] && datos=(--data "$3")
+  curl -sS --fail-with-body --aws-sigv4 "aws:amz:${REGION}:execute-api" \
+    --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" -H "x-amz-security-token: ${AWS_SESSION_TOKEN}" \
+    -H "Content-Type: application/json" -X "$1" "${API}$2" "${datos[@]}"; echo
 }
 ```
+
+Para dar de alta a un cliente completo (RFC, CSD, tenant y token), sigue
+[alta-cliente.md](./alta-cliente.md).
 
 | Operación | Llamada |
 |---|---|
@@ -165,7 +173,21 @@ de humo (`smoke`).
    - variables `AWS_ROLE_ARN` (output `GhaDeployPruebasRoleArn`/`GhaDeployProduccionRoleArn` del stack de
      arranque) y `AWS_REGION` (`us-east-1` / `us-west-1`);
    - secretos `SERVERLESS_ACCESS_KEY` y `ALARM_EMAIL` (también pueden ir a nivel repositorio).
-2. El primer despliegue crea el stack y **falla en las pruebas de humo**: todavía no existe el token.
+2. El primer despliegue crea el stack. Puede fallar **después** de crearlo (el stack queda en
+   `CREATE_COMPLETE`) con `apigateway:PATCH … /stages/<stage>`: Serverless intenta poner las
+   `stackTags` en el stage de API Gateway, que CloudFormation crea sin etiquetas, y el rol del pipeline
+   no puede modificar stages. Etiquétalo una vez con el perfil personal y vuelve a ejecutar el workflow;
+   los siguientes despliegues ya no lo intentan:
+
+   ```bash
+   ID=$(aws apigateway get-rest-apis --region "$REGION" \
+     --query "items[?name=='$STAGE-valheis-timbrado'].id|[0]" --output text)
+   aws apigateway tag-resource --region "$REGION" \
+     --resource-arn "arn:aws:apigateway:${REGION}::/restapis/${ID}/stages/${STAGE}" \
+     --tags Service=valheis-timbrado,Stage=$STAGE
+   ```
+
+   Luego **falla en las pruebas de humo**: todavía no existe el token.
    Con el ambiente desplegado y Atlas listo ([atlas.md](./atlas.md)), da de alta el tenant de humo
    (sin emisores) y emite su token con la sesión del operador (paso 5):
 
