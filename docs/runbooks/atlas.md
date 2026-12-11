@@ -102,10 +102,10 @@ for u in users:
     print(u["username"], u.get("awsIAMType"), u.get("x509Type"),
           [(r["roleName"], r["databaseName"], r.get("collectionName")) for r in u["roles"]])
 bad = [u["username"] for u in users if u.get("awsIAMType") != "ROLE"]
-sys.exit(f"PROHIBIDO: usuarios que no son de rol IAM: {bad}" if bad or len(users) != 6 else 0)'
+sys.exit(f"PROHIBIDO: usuarios que no son de rol IAM: {bad}" if bad or len(users) != 7 else 0)'
 ```
 
-Esperado: exactamente seis usuarios, con `ROLE` y los permisos del paso 3 (el autorizador solo `read`). Si
+Esperado: exactamente siete usuarios, con `ROLE` y los permisos del paso 3 (el autorizador solo `read`). Si
 aparece cualquier otro, bórralo antes de continuar. **Repite este paso en cada revisión de seguridad** y
 cada vez que se cambie un usuario: sin restricción de red, un usuario con contraseña quedaría expuesto a
 internet. El permiso del autorizador se comprueba aquí porque es un rol de servicio que una persona no

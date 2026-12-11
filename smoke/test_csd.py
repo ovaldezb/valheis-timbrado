@@ -14,14 +14,25 @@ RFC_AJENO = "XAXX010101000"
 CUERPO = {"cer_base64": "AA==", "key_base64": "AA==", "password": "x"}
 
 
+# Justo después de un deploy, API Gateway puede tardar unos segundos en publicar una ruta nueva y
+# mientras tanto responde 403 "Missing Authentication Token" (ruta inexistente). No es el 403 de la
+# Lambda (ese trae error.code), así que se espera y se reintenta.
+RUTA_NO_PUBLICADA = "Missing Authentication Token"
+INTENTOS = 7
+ESPERA_RUTA_S = 5
+
+
 def _post(ambiente: Ambiente, token: str | None) -> requests.Response:
     url = f"{ambiente.base_url}/v1/emisores/{RFC_AJENO}/csd"
     headers = {"x-api-key": token} if token else {}
-    for _ in range(2):  # una vez más si el cupo del usage plan quedó agotado por otra prueba
+    for _ in range(INTENTOS):
         r = requests.post(url, json=CUERPO, headers=headers, timeout=TIMEOUT_S)
-        if r.status_code != 429:
+        if r.status_code == 429:  # cupo del usage plan agotado por otra prueba
+            time.sleep(RECARGA_S)
+        elif r.status_code == 403 and RUTA_NO_PUBLICADA in r.text:
+            time.sleep(ESPERA_RUTA_S)
+        else:
             return r
-        time.sleep(RECARGA_S)
     return r
 
 
