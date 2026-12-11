@@ -43,6 +43,17 @@ export const routes: Routes = [
           import('./features/emisores/emisor-detail').then((m) => m.EmisorDetail),
       },
       {
+        path: 'operacion',
+        title: 'Operación · Consola de timbrado',
+        loadComponent: () => import('./features/operacion/operacion').then((m) => m.Operacion),
+      },
+      {
+        path: 'facturacion',
+        title: 'Facturación · Consola de timbrado',
+        loadComponent: () =>
+          import('./features/facturacion/facturacion').then((m) => m.Facturacion),
+      },
+      {
         path: 'auditoria',
         title: 'Auditoría · Consola de timbrado',
         loadComponent: () => import('./features/auditoria/auditoria').then((m) => m.Auditoria),

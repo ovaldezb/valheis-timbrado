@@ -51,6 +51,14 @@ func New(svc *core.Service, access Access, log *slog.Logger) *Handler {
 		"DELETE /v1/admin/tenants/{id}/tokens/{last4}":              h.revokeToken,
 		"GET /v1/admin/auditoria":                                   h.audit,
 		"GET /v1/admin/pac/saldo":                                   h.saldo,
+		// spec 007
+		"GET /v1/admin/operacion/resumen":                          h.resumenOperacion,
+		"GET /v1/admin/operacion/eventos":                          h.buscarEventos,
+		"GET /v1/admin/tenants/{id}/tarifas":                       h.listarTarifas,
+		"PUT /v1/admin/tenants/{id}/tarifas":                       h.guardarTarifa,
+		"GET /v1/admin/facturacion/{periodo}":                      h.facturacion,
+		"GET /v1/admin/facturacion/{periodo}/tenants/{id}/detalle": h.detalleCSV,
+		"POST /v1/admin/facturacion/{periodo}/cierre":              h.cerrarPeriodo,
 	}
 	for pattern, fn := range routes {
 		h.mux.Handle(pattern, h.wrap(fn))

@@ -591,6 +591,125 @@ tamaño de IAM: unos 7 400 de 10 240 caracteres por rol.
 **Pendiente de un administrador**: actualizar el stack de arranque antes de desplegar, crear el
 primer operador ([runbook](runbooks/consola.md)) y la validación T008.
 
+## D-027 — Control de operación y facturación: la bitácora como fuente de verdad (spec 007)
+
+**Qué**: cada intento de timbrado queda en la bitácora con quién lo hizo (tenant y últimos 4 del
+token), desde dónde (IP y cliente HTTP), cuánto tardó y, si falló, por qué y de quién es la
+responsabilidad. Sobre esa bitácora se calculan el tablero de operación, el estado de cuenta mensual
+por tenant y la conciliación con el PAC. Las alarmas usan métricas EMF y la función `vigia` lee el
+saldo de SW cada hora.
+
+**Por qué así y no de otra forma**:
+- **La bitácora es la fuente de verdad, no un contador aparte.** Ya era append-only y ya tenía cada
+  timbrado (spec 002). Un contador de "timbres del mes" que se incrementa al timbrar se puede
+  desfasar: un incremento perdido por una caída a la mitad, o un pendiente que se resuelve tarde. Y
+  no se puede auditar ni recalcular. Con la bitácora, el estado de cuenta siempre se puede
+  reconstruir y cada peso cobrado tiene detrás un renglón con su UUID (el CSV).
+- **Faltaba registrar las caídas de la plataforma.** Antes, un error de la base o del almacenamiento
+  devolvía 503 sin dejar rastro en la bitácora: justo los fallos que más importan no se veían.
+  Ahora `Timbrar` registra `falla_plataforma` y `en_proceso`, con una prueba que asegura que no se
+  registra dos veces.
+- **Cuatro responsables, una función pura.** `cliente`, `configuracion`, `pac` y `plataforma`
+  responden a "¿quién tiene que actuar?": el integrador corrige datos, el operador completa un
+  emisor, se escala con SW, o lo atiende el equipo. La clasificación vive en el paquete de
+  timbrado, que es el que conoce los errores, y se prueba con una tabla. Las alarmas solo despiertan
+  a alguien por `pac` y `plataforma`: los errores del cliente son normales y no deben hacer ruido.
+- **Origen desde API Gateway, no desde headers.** La IP y el user agent salen de
+  `requestContext.identity`, que llena API Gateway. Un `X-Forwarded-For` lo podría inventar el
+  cliente. El token nunca se guarda: solo sus últimos 4, igual que en la administración de tokens.
+- **Métricas EMF y no `PutMetricData`.** EMF es una línea JSON en stdout que CloudWatch convierte en
+  métrica. No agrega latencia a la solicitud, no necesita permisos de IAM ni puede fallar el
+  timbrado. `LatenciaPAC` solo se emite cuando hubo llamada al PAC, para no bajar el p95 con ceros.
+- **Facturable = timbrado exitoso, fechado por `timbrada_at` en hora de la Ciudad de México.** Los
+  clientes facturan en meses de México: un timbre del 31 a las 20:00 (hora de México) ya es del
+  día 1 en UTC. Los reintentos idempotentes no son facturables: el cliente no debe pagar dos veces
+  el mismo UUID. Un pendiente que se resuelve después (`pendiente_resuelto`) sí se factura una vez.
+- **Tarifas versionadas por mes, nunca editadas hacia atrás.** El mes M usa la tarifa más reciente
+  con `vigente_desde ≤ M`. No se puede fijar una tarifa en un mes cerrado (409). Los montos usan
+  `money.Decimal` (D-002) y se guardan como texto en Mongo para que no pasen por `double`.
+- **Cierre con huella y diferencias, en lugar de bloquear la bitácora.** El cierre guarda el estado
+  de cuenta tal cual y su SHA-256. Si después cambia algo (por ejemplo, un pendiente de octubre
+  resuelto en noviembre), la consola muestra la diferencia contra lo cerrado: no se reescribe lo
+  que ya se le cobró al cliente, y tampoco se esconde el cambio. La conciliación no entra en la
+  huella porque depende de lecturas del PAC, no de lo cobrado.
+- **Conciliación por lecturas horarias del saldo.** SW no expone el consumo por mes, solo el saldo
+  actual. El vigía guarda una lectura por hora; el consumo del mes es la diferencia de `usados`
+  entre la primera y la última lectura. Los bordes pueden diferir hasta una hora y la consola lo
+  dice. Con esto se detecta si alguien timbra con nuestra cuenta por fuera de la plataforma.
+- **El vigía comparte el rol de la administración.** Necesita exactamente el mismo secreto de SW y
+  el mismo usuario de Atlas. Un rol aparte duplicaría permisos sin reducir el alcance. Solo se
+  agregó su grupo de logs, y la prueba de lista blanca de IAM lo fija.
+- **CSV con BOM, celdas saneadas y tope de 25 000 renglones.** El BOM hace que Excel abra bien los
+  acentos. Una celda que empieza con `=`, `+`, `-`, `@` o tabulador se antepone con `'` para que
+  una serie o un folio manipulado no se ejecute como fórmula al abrir el archivo. El tope cuida el
+  límite de 6 MB de respuesta de Lambda. Arriba de eso, se exporta por partes desde soporte.
+- **Percentiles aproximados (`$percentile`, Mongo 7+).** El tablero necesita una idea del p50 y del
+  p95, no una cifra contable. Lo exacto, con alarma, está en CloudWatch.
+
+**Alternativas consideradas**:
+- **Un servicio de billing externo (Stripe Billing, Chargebee)**: aún no se cobra en línea. El
+  estado de cuenta cerrado es la base para timbrarle su factura a cada tenant con esta misma
+  plataforma, que es la siguiente spec natural.
+- **Cortar a un tenant que se pasa de su cuota**: es una decisión de negocio. Aquí se mide y se
+  alerta; si se decide limitar, va con su propia spec.
+- **X-Ray en todas las Lambdas**: el id de correlación ya une API Gateway, la Lambda, la bitácora y
+  la respuesta al cliente. X-Ray agregaría costo sin responder una pregunta que hoy no se pueda
+  responder.
+
+**Pendiente de un administrador**: actualizar el stack de arranque antes de desplegar (reglas de
+EventBridge y tableros), agregar `bitacora` (lectura), `tarifas`, `cortes` y `saldos` al usuario de
+Atlas `-admin` ([atlas.md](runbooks/atlas.md) §3), fijar las tarifas de cada tenant y ajustar `saldoMinimo` por stage en
+`serverless.yml` si 100 (pruebas) o 1 000 (producción) no son los umbrales correctos.
+
+## D-028 — Referencia del cliente contra facturas duplicadas (spec 008)
+
+**Contexto**: un cliente que factura tickets pidió algo que evite timbrar dos veces el mismo ticket.
+El `Idempotency-Key` ya lo evita (D-003 y D-022), pero solo si el cliente repite la misma llave. Si
+su sistema genera una llave aleatoria por intento, o el ticket se reenvía desde otro proceso, sale
+una segunda factura.
+
+**Decisión**: header opcional `X-Referencia` (el ticket o pedido del cliente), único por tenant +
+emisor + tipo de documento entre las solicitudes en proceso, pendientes o timbradas. Un duplicado
+responde `409 referencia_duplicada` con el UUID original y no llama al PAC. La llave y la
+referencia se buscan en la consola y salen en el CSV. Para los integradores hay una guía:
+[`integradores.md`](integradores.md).
+
+**Por qué así**:
+- **Un índice único, no una lectura previa.** Dos solicitudes simultáneas con el mismo ticket y
+  llaves distintas pasarían las dos una lectura previa. Con el índice, Mongo deja entrar solo una.
+  La prueba de integración lo verifica con 8 inserciones simultáneas.
+- **Disperso sobre un solo campo (`ref_unica` = `tenant|rfc|tipo|referencia`) y no un índice
+  parcial.** `migrate` compara cada índice existente con su definición para no borrar ni cambiar
+  nada en silencio (D-008), y el driver expone `sparse` pero no el filtro parcial. Así, un cambio de
+  definición se detecta como conflicto.
+- **El campo solo existe mientras la solicitud está viva.** Al rechazarla el PAC, se guarda sin
+  `ref_unica` y el ticket queda libre para mandar el comprobante corregido. Las pendientes sí
+  bloquean, porque SW pudo haberlas timbrado.
+- **Por tipo de documento.** Un ticket tiene su factura y luego su complemento de pago o su nota de
+  crédito. Si la unicidad fuera solo por ticket, el cliente tendría que inventar referencias para el
+  segundo documento.
+- **Opcional, y la llave sigue mandando.** Los clientes actuales no cambian nada. Un reintento con
+  la misma llave devuelve el mismo resultado, traiga o no la referencia, que tampoco entra en la
+  huella del comprobante.
+- **Header y no campo del JSON.** El cuerpo es el comprobante del Anexo 20 y rechaza llaves
+  desconocidas (D-019); la referencia no es parte del CFDI.
+- **Formato acotado** (`[A-Za-z0-9_.:/#-]`, máximo 64). Admite los folios de ticket comunes y evita
+  que la referencia sirva para inyectar algo en el CSV o en los logs.
+
+**Alternativas descartadas**:
+- **Detectar duplicados comparando el contenido** (receptor, total, conceptos): dos ventas
+  legítimas pueden ser idénticas, así que rechazaría facturas válidas.
+- **Hacer obligatoria la referencia**: rompería a los clientes actuales. Si un cliente lo pide, se
+  agrega como configuración del tenant.
+- **Poner el ticket en el XML** (Addenda): no aceptamos Addendas (D-019) y no hace falta para evitar
+  duplicados.
+
+**De paso**: el contrato `cfdi.openapi.yaml` no pasaba el validador de OpenAPI. Tres descripciones
+con coma sin comillas partían el mapa YAML en dos llaves. Se corrigieron.
+
+**Pendiente de un administrador**: desplegar (`migrate` crea `solicitudes_referencia`,
+`bitacora_llave` y `bitacora_referencia`; no requiere cambios en el bootstrap ni en los usuarios de
+Atlas) y compartir la guía con los integradores.
 ## D-030 — Carga del CSD por el cliente (spec 010)
 
 **Qué**: `POST /v1/emisores/{rfc}/csd` en la API de tenants, con el mismo token `vht_` del timbrado

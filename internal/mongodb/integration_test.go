@@ -71,6 +71,17 @@ func TestApplyIndexesConflict(t *testing.T) {
 	if !errors.As(err, &conflict) {
 		t.Errorf("llaves distintas: err = %v", err)
 	}
+	// Disperso: un índice igual pero sin sparse también es conflicto (y al revés).
+	if _, err := Apply(ctx, db, []Index{{Name: "y", Collection: "c", Keys: []Key{{"r", 1}}, Unique: true, Sparse: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(ctx, db, []Index{{Name: "y", Collection: "c", Keys: []Key{{"r", 1}}, Unique: true, Sparse: true}}); err != nil {
+		t.Errorf("mismo índice disperso: %v", err)
+	}
+	_, err = Apply(ctx, db, []Index{{Name: "y", Collection: "c", Keys: []Key{{"r", 1}}, Unique: true}})
+	if !errors.As(err, &conflict) || conflict.Name != "y" {
+		t.Errorf("sin sparse: err = %v", err)
+	}
 }
 
 func TestTenancyStore(t *testing.T) {

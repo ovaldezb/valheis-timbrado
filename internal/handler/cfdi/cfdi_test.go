@@ -50,6 +50,8 @@ type req struct {
 	query                     map[string]string
 	tenant                    string
 	emisores                  string
+	userAgent                 string
+	referencia                string
 }
 
 func (e env) call(t *testing.T, r req) (int, map[string]any, events.APIGatewayProxyResponse) {
@@ -59,12 +61,17 @@ func (e env) call(t *testing.T, r req) (int, map[string]any, events.APIGatewayPr
 	if r.llave != "" {
 		ev.Headers["Idempotency-Key"] = r.llave
 	}
+	if r.referencia != "" {
+		ev.Headers[stamping.HeaderReferencia] = r.referencia
+	}
 	if r.tenant == "" {
 		r.tenant, r.emisores = "t1", rfc
 	}
 	if r.tenant != "-" {
-		ev.RequestContext.Authorizer = map[string]any{"tenantId": r.tenant, "emisores": r.emisores}
+		ev.RequestContext.Authorizer = map[string]any{"tenantId": r.tenant, "emisores": r.emisores, "last4": "x9Qa"}
 	}
+	ev.RequestContext.Identity.SourceIP = "203.0.113.7"
+	ev.RequestContext.Identity.UserAgent = r.userAgent
 	resp, err := e.h.Handle(context.Background(), ev)
 	if err != nil {
 		t.Fatal(err)
@@ -273,5 +280,70 @@ func TestBitacoraYUso(t *testing.T) {
 	e.mem.Bitacora.Eventos = nil
 	if st, got, _ := e.call(t, req{method: "GET", path: "/v1/uso", query: rango}); st != 200 || len(got["items"].([]any)) != 0 {
 		t.Errorf("uso vacío: %d %v", st, got)
+	}
+}
+
+func TestRastreoDeLaSolicitud(t *testing.T) {
+	e := newEnv(t)
+	largo := strings.Repeat("a", 300) + "\xff"
+	r := req{method: "POST", path: "/v1/emisores/EKU9003173C9/cfdi/ingreso", body: vector(t, "ingreso.json"), llave: "k-1",
+		userAgent: largo}
+	if st, out, _ := e.call(t, r); st != 201 {
+		t.Fatalf("%d %v", st, out)
+	}
+	ev := e.mem.Bitacora.Eventos[0]
+	if ev.TokenLast4 != "x9Qa" || ev.Origen == nil || ev.Origen.IP != "203.0.113.7" ||
+		len(ev.Origen.UserAgent) != maxUserAgent || ev.CorrelationID != "cid-1" {
+		t.Fatalf("evento = %+v %+v", ev, ev.Origen)
+	}
+}
+
+func TestOrigenVacio(t *testing.T) {
+	if o := origen(events.APIGatewayProxyRequest{}); o != nil {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestReferenciaDelCliente(t *testing.T) {
+	e := newEnv(t)
+	timbrar := func(llave, ref string) (int, map[string]any) {
+		st, out, _ := e.call(t, req{method: "POST", path: "/v1/emisores/" + rfc + "/cfdi/ingreso", body: vector(t, "ingreso.json"),
+			llave: llave, referencia: ref})
+		return st, out
+	}
+	st, out := timbrar("k-1", "TK-12345")
+	if st != 201 || out["referencia"] != "TK-12345" || out["idempotency_key"] != "k-1" {
+		t.Fatalf("%d %v", st, out)
+	}
+	uuid := out["uuid"].(string)
+	// El mismo ticket con otra llave: 409 con el UUID original, nada se timbra.
+	if st, out := timbrar("k-2", "TK-12345"); st != 409 || code(out) != "referencia_duplicada" ||
+		!strings.Contains(out["error"].(map[string]any)["message"].(string), uuid) {
+		t.Fatalf("%d %v", st, out)
+	}
+	if st, out := timbrar("k-3", "TK 12345"); st != 422 {
+		t.Fatalf("referencia inválida: %d %v", st, out)
+	}
+
+	consulta := func(q map[string]string) (int, map[string]any) {
+		st, out, _ := e.call(t, req{method: "GET", path: "/v1/emisores/" + rfc + "/cfdi", query: q})
+		return st, out
+	}
+	if st, out := consulta(map[string]string{"referencia": "TK-12345", "tipo": "ingreso"}); st != 200 || out["uuid"] != uuid {
+		t.Fatalf("%d %v", st, out)
+	}
+	if st, _ := consulta(map[string]string{"referencia": "TK-12345", "tipo": "pago"}); st != 404 {
+		t.Fatalf("otro tipo: %d", st)
+	}
+	for name, q := range map[string]map[string]string{
+		"sin tipo":  {"referencia": "TK-12345"},
+		"tipo malo": {"referencia": "TK-12345", "tipo": "factura"},
+		"con llave": {"referencia": "TK-12345", "tipo": "ingreso", "idempotency_key": "k-1"},
+		"con folio": {"referencia": "TK-12345", "tipo": "ingreso", "folio": "1"},
+		"con serie": {"referencia": "TK-12345", "tipo": "ingreso", "serie": "F"},
+	} {
+		if st, out := consulta(q); st != 422 {
+			t.Errorf("%s: %d %v", name, st, out)
+		}
 	}
 }

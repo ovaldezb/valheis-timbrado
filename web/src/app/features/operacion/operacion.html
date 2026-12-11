@@ -1,0 +1,431 @@
+<header class="mb-8 flex flex-wrap items-end justify-between gap-4 motion-safe:animate-entrada">
+  <div>
+    <h1 class="page-title">
+      <i class="ri-pulse-line text-primary" aria-hidden="true"></i> Operación
+    </h1>
+    <p class="mt-1 text-base-content/75">
+      Cada intento de timbrado: quién, cómo, dónde y por qué falló.
+    </p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="join" role="group" aria-label="Periodo del tablero">
+      @for (v of ventanas; track v.clave) {
+        <button
+          type="button"
+          class="btn join-item btn-sm"
+          [class.btn-primary]="ventana() === v.clave"
+          [attr.aria-pressed]="ventana() === v.clave"
+          (click)="elegir(v.clave)"
+        >
+          {{ v.nombre }}
+        </button>
+      }
+    </div>
+    <button
+      type="button"
+      class="btn btn-sm btn-outline btn-primary"
+      (click)="actualizar()"
+      [disabled]="resumen.isLoading()"
+    >
+      <i class="ri-refresh-line" [class.animate-spin]="resumen.isLoading()" aria-hidden="true"></i>
+      Actualizar
+    </button>
+  </div>
+</header>
+
+<app-problem [problem]="resumenProblem()" />
+
+@if (resumen.isLoading() && !resumen.hasValue()) {
+  <div class="mb-8 grid gap-4 md:grid-cols-4" aria-live="polite">
+    <span class="sr-only">Cargando el tablero…</span>
+    @for (i of [1, 2, 3, 4]; track i) {
+      <div class="skeleton h-28"></div>
+    }
+  </div>
+} @else if (resumen.hasValue()) {
+  @let r = resumen.value();
+  <section aria-labelledby="totales" class="mb-8 motion-safe:animate-aparece">
+    <h2 id="totales" class="sr-only">Totales</h2>
+    <div
+      class="stats stats-vertical w-full border border-base-300 bg-base-100 shadow-sm lg:stats-horizontal"
+    >
+      <div class="stat">
+        <div class="stat-figure text-3xl text-primary">
+          <i class="ri-send-plane-line" aria-hidden="true"></i>
+        </div>
+        <div class="stat-title">Solicitudes</div>
+        <div class="stat-value text-secondary">{{ r.solicitudes | number }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-figure text-3xl text-success">
+          <i class="ri-checkbox-circle-line" aria-hidden="true"></i>
+        </div>
+        <div class="stat-title">Timbrados</div>
+        <div class="stat-value text-success">{{ r.timbrados | number }}</div>
+        @if (exito() !== null) {
+          <div class="stat-desc">{{ exito() | percent: '1.0-1' }} de éxito</div>
+        }
+      </div>
+      <div class="stat">
+        <div class="stat-figure text-3xl text-error">
+          <i class="ri-close-circle-line" aria-hidden="true"></i>
+        </div>
+        <div class="stat-title">Fallos</div>
+        <div class="stat-value" [class.text-error]="r.fallos > 0">{{ r.fallos | number }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-figure text-3xl text-accent">
+          <i class="ri-timer-flash-line" aria-hidden="true"></i>
+        </div>
+        <div class="stat-title">Latencia del PAC</div>
+        <div class="stat-value text-secondary">{{ r.latencia_pac.p95_ms | number }} ms</div>
+        <div class="stat-desc">p95 · mediana {{ r.latencia_pac.p50_ms | number }} ms</div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="responsables" class="mb-8 motion-safe:animate-entrada">
+    <h2 id="responsables" class="section-title">
+      <i class="ri-focus-3-line text-primary" aria-hidden="true"></i> Fallos por responsable
+    </h2>
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      @for (x of responsables; track x.clave) {
+        @let n = r.por_responsable[x.clave] ?? 0;
+        <button
+          type="button"
+          class="card lift border border-base-300 bg-base-100 text-left shadow-sm"
+          (click)="filtrar({ responsable: x.clave })"
+          [attr.aria-label]="'Ver los ' + n + ' fallos de ' + x.nombre"
+        >
+          <div class="card-body gap-1 p-5">
+            <div class="flex items-center justify-between">
+              <span class="badge {{ x.badge }} gap-1"
+                ><i [class]="x.icono" aria-hidden="true"></i>{{ x.nombre }}</span
+              >
+              <span
+                class="text-3xl font-semibold"
+                [class.text-error]="n > 0 && (x.clave === 'plataforma' || x.clave === 'pac')"
+                >{{ n | number }}</span
+              >
+            </div>
+            <p class="text-sm text-base-content/75">{{ x.quien }}</p>
+          </div>
+        </button>
+      }
+    </div>
+  </section>
+
+  <div class="mb-8 grid gap-6 xl:grid-cols-2">
+    <section
+      class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+      aria-labelledby="errores"
+    >
+      <div class="card-body">
+        <h2 id="errores" class="section-title">
+          <i class="ri-bug-line text-primary" aria-hidden="true"></i> Errores más frecuentes
+        </h2>
+        <div class="table-box">
+          <table class="table table-sm">
+            <caption class="sr-only">
+              Errores más frecuentes del periodo
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Código</th>
+                <th scope="col">Responsable</th>
+                <th scope="col" class="text-right">Veces</th>
+                <th scope="col">Último</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (e of r.errores; track e.codigo + e.responsable) {
+                <tr class="hover:bg-base-200">
+                  <td>
+                    <button
+                      type="button"
+                      class="link link-primary font-mono text-xs"
+                      (click)="filtrar({ codigo: e.codigo })"
+                    >
+                      {{ e.codigo }}
+                    </button>
+                    <p class="text-xs text-base-content/75">{{ e.mensaje }}</p>
+                  </td>
+                  <td>
+                    <span class="badge badge-sm {{ responsable(e.responsable)?.badge }}">{{
+                      responsable(e.responsable)?.nombre ?? e.responsable
+                    }}</span>
+                  </td>
+                  <td class="text-right font-semibold">{{ e.cantidad | number }}</td>
+                  <td class="text-xs">{{ e.ultimo_at | date: 'short' }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="4" class="text-base-content/75">
+                    <i class="ri-emotion-happy-line" aria-hidden="true"></i> Sin errores en el
+                    periodo.
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section
+      class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+      aria-labelledby="por-tenant"
+    >
+      <div class="card-body">
+        <h2 id="por-tenant" class="section-title">
+          <i class="ri-building-2-line text-primary" aria-hidden="true"></i> Por tenant
+        </h2>
+        <div class="table-box">
+          <table class="table table-sm">
+            <caption class="sr-only">
+              Uso por tenant en el periodo
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Tenant</th>
+                <th scope="col" class="text-right">Solicitudes</th>
+                <th scope="col" class="text-right">Timbrados</th>
+                <th scope="col" class="text-right">Fallos</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (t of r.por_tenant; track t.tenant_id) {
+                <tr class="hover:bg-base-200">
+                  <td>
+                    <button
+                      type="button"
+                      class="link link-primary"
+                      (click)="filtrar({ tenant: t.tenant_id })"
+                    >
+                      {{ t.tenant_id }}
+                    </button>
+                  </td>
+                  <td class="text-right">{{ t.solicitudes | number }}</td>
+                  <td class="text-right text-success">{{ t.timbrados | number }}</td>
+                  <td class="text-right" [class.text-error]="t.fallos > 0">
+                    {{ t.fallos | number }}
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="4" class="text-base-content/75">Sin solicitudes en el periodo.</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+}
+
+<section
+  class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+  aria-labelledby="bitacora"
+>
+  <div class="card-body">
+    <h2 id="bitacora" class="section-title scroll-mt-24">
+      <i class="ri-file-search-line text-primary" aria-hidden="true"></i> Bitácora de timbrado
+    </h2>
+    <form [formRoot]="filtros" novalidate class="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
+      <div>
+        <label class="field-label" for="o-tenant">Tenant</label>
+        <input class="input w-full" id="o-tenant" [formField]="filtros.tenant" />
+      </div>
+      <div>
+        <label class="field-label" for="o-emisor">RFC emisor</label>
+        <input class="input w-full uppercase" id="o-emisor" [formField]="filtros.emisor" />
+      </div>
+      <div>
+        <label class="field-label" for="o-resp">Responsable</label>
+        <select class="select w-full" id="o-resp" [formField]="filtros.responsable">
+          <option value="">Todos</option>
+          @for (x of responsables; track x.clave) {
+            <option [value]="x.clave">{{ x.nombre }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="o-codigo">Código de error</label>
+        <input
+          class="input w-full font-mono"
+          id="o-codigo"
+          placeholder="pac_unavailable"
+          [formField]="filtros.codigo"
+        />
+      </div>
+      <div>
+        <label class="field-label" for="o-uuid">UUID</label>
+        <input class="input w-full font-mono" id="o-uuid" [formField]="filtros.uuid" />
+      </div>
+      <div>
+        <label class="field-label" for="o-cid">Id de la solicitud</label>
+        <input
+          class="input w-full font-mono"
+          id="o-cid"
+          placeholder="X-Correlation-Id"
+          [formField]="filtros.correlation_id"
+        />
+      </div>
+      <div>
+        <label class="field-label" for="o-referencia">Referencia del cliente</label>
+        <input
+          class="input w-full font-mono"
+          id="o-referencia"
+          placeholder="Ticket o pedido (X-Referencia)"
+          [formField]="filtros.referencia"
+        />
+      </div>
+      <div>
+        <label class="field-label" for="o-llave">Idempotency-Key</label>
+        <input class="input w-full font-mono" id="o-llave" [formField]="filtros.llave" />
+      </div>
+      <div>
+        <label class="field-label" for="o-from">Desde</label>
+        <input class="input w-full" id="o-from" type="datetime-local" [formField]="filtros.from" />
+      </div>
+      <div>
+        <label class="field-label" for="o-to">Hasta</label>
+        <input class="input w-full" id="o-to" type="datetime-local" [formField]="filtros.to" />
+      </div>
+      <div class="flex items-end gap-2 md:col-span-3 xl:col-span-4">
+        <button type="submit" class="btn btn-primary">
+          <i class="ri-search-line" aria-hidden="true"></i> Buscar
+        </button>
+        <button type="button" class="btn btn-ghost" (click)="limpiar()">Limpiar</button>
+      </div>
+    </form>
+
+    <ul class="mt-4 space-y-2" aria-label="Eventos, del más reciente al más antiguo">
+      @for (e of pager.items(); track $index) {
+        @let resp = responsable(e.responsable);
+        <li class="motion-safe:animate-aparece">
+          <details class="collapse-arrow collapse rounded-box border border-base-300 bg-base-100">
+            <summary class="collapse-title flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <span
+                class="badge badge-sm"
+                [class.badge-success]="e.estatus === 'exito'"
+                [class.badge-error]="e.estatus === 'error'"
+                [class.badge-warning]="e.estatus === 'pendiente'"
+                >{{ e.estatus }}</span
+              >
+              <span class="font-mono text-xs">{{ e.solicitada_at | date: 'medium' }}</span>
+              <span class="font-medium">{{ e.tenant_id }}</span>
+              @if (e.referencia) {
+                <span class="badge badge-sm badge-outline gap-1"
+                  ><i class="ri-coupon-3-line" aria-hidden="true"></i>{{ e.referencia }}</span
+                >
+              }
+              <span>{{ e.evento }}{{ e.tipo ? ' · ' + e.tipo : '' }}</span>
+              @if (e.error?.codigo) {
+                <code class="text-error">{{ e.error?.codigo }}</code>
+              }
+              @if (resp) {
+                <span class="badge badge-sm {{ resp.badge }} gap-1"
+                  ><i [class]="resp.icono" aria-hidden="true"></i>{{ resp.nombre }}</span
+                >
+              }
+            </summary>
+            <div class="collapse-content">
+              <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <dt class="field-label">Quién</dt>
+                  <dd>
+                    {{ e.tenant_id }} · token …<code>{{ e.token_last4 || '—' }}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt class="field-label">Desde dónde</dt>
+                  <dd>
+                    <code>{{ e.origen?.ip || '—' }}</code>
+                  </dd>
+                </div>
+                <div class="sm:col-span-2 lg:col-span-1">
+                  <dt class="field-label">Cliente HTTP</dt>
+                  <dd class="break-all text-xs">{{ e.origen?.user_agent || '—' }}</dd>
+                </div>
+                <div>
+                  <dt class="field-label">Emisor → receptor</dt>
+                  <dd class="font-mono text-xs">
+                    {{ e.rfc_emisor || '—' }} → {{ e.rfc_receptor || '—' }}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="field-label">Serie y folio</dt>
+                  <dd>{{ e.serie || '—' }} {{ e.folio ?? '' }}</dd>
+                </div>
+                <div>
+                  <dt class="field-label">UUID</dt>
+                  <dd class="font-mono text-xs break-all">{{ e.uuid || '—' }}</dd>
+                </div>
+                <div>
+                  <dt class="field-label">Duración total</dt>
+                  <dd>{{ e.duracion_ms ?? '—' }} ms</dd>
+                </div>
+                <div>
+                  <dt class="field-label">Latencia del PAC</dt>
+                  <dd>{{ e.latencia_pac_ms ?? '—' }} ms</dd>
+                </div>
+                <div>
+                  <dt class="field-label">Id de la solicitud</dt>
+                  <dd class="font-mono text-xs select-all break-all">
+                    {{ e.correlation_id || '—' }}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="field-label">Referencia del cliente</dt>
+                  <dd class="font-mono text-xs break-all select-all">{{ e.referencia || '—' }}</dd>
+                </div>
+                <div>
+                  <dt class="field-label">Idempotency-Key</dt>
+                  <dd class="font-mono text-xs break-all select-all">{{ e.llave || '—' }}</dd>
+                </div>
+              </dl>
+              @if (e.error) {
+                <div
+                  class="alert mt-4 items-start"
+                  [class.alert-error]="e.responsable === 'plataforma'"
+                  role="note"
+                >
+                  <i class="ri-information-line text-xl" aria-hidden="true"></i>
+                  <div class="space-y-1 text-sm">
+                    <p class="font-medium">Por qué: {{ e.error.mensaje }}</p>
+                    @if (e.error.detalle) {
+                      <p>{{ e.error.detalle }}</p>
+                    }
+                    <p class="text-xs">
+                      Origen: {{ e.error.origen || '—' }} · tipo {{ e.error.tipo || '—'
+                      }}{{ resp ? ' · ' + resp.quien : '' }}
+                    </p>
+                  </div>
+                </div>
+              }
+            </div>
+          </details>
+        </li>
+      } @empty {
+        @if (!pager.loading()) {
+          <li class="text-base-content/75">Sin eventos con esos filtros.</li>
+        }
+      }
+    </ul>
+    <app-problem [problem]="pager.problem()" />
+    @if (pager.loading()) {
+      <div class="space-y-2" aria-live="polite">
+        <span class="sr-only">Cargando…</span>
+        <div class="skeleton h-12 w-full"></div>
+        <div class="skeleton h-12 w-full"></div>
+      </div>
+    }
+    @if (pager.hasMore()) {
+      <button type="button" class="btn btn-outline btn-primary btn-sm" (click)="pager.more()">
+        Cargar más
+      </button>
+    }
+  </div>
+</section>

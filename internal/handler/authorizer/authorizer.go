@@ -82,7 +82,8 @@ func (h Handler) Handle(ctx context.Context, req events.APIGatewayCustomAuthoriz
 	return policy(tenant.ID, "Allow", res, map[string]any{
 		"tenantId": tenant.ID,
 		"emisores": strings.Join(tenant.Emisores, ","),
-		// Para la auditoría de la carga de CSD por el cliente (D-030). No es secreto: ya va en los logs.
+		// Qué token hizo la solicitud: bitácora del timbrado (spec 007) y auditoría de la carga de
+		// CSD por el cliente (D-030). No es secreto: ya va en los logs.
 		"last4": last4,
 	}), nil
 }

@@ -183,3 +183,147 @@ export interface FieldError {
   readonly reason: string;
   readonly expected?: string;
 }
+
+// --- Spec 007: control de operación y facturación ---
+
+export type Responsable = 'cliente' | 'configuracion' | 'pac' | 'plataforma';
+
+export interface Evento {
+  readonly tenant_id: string;
+  readonly evento: string;
+  readonly estatus: 'exito' | 'error' | 'pendiente';
+  readonly solicitada_at: string;
+  readonly timbrada_at?: string;
+  readonly rfc_emisor?: string;
+  readonly rfc_receptor?: string;
+  readonly tipo?: string;
+  readonly serie?: string;
+  readonly folio?: number;
+  readonly uuid?: string;
+  readonly total?: string;
+  readonly moneda?: string;
+  readonly correlation_id?: string;
+  readonly llave?: string;
+  readonly referencia?: string;
+  readonly latencia_pac_ms?: number;
+  readonly duracion_ms?: number;
+  readonly token_last4?: string;
+  readonly origen?: { readonly ip?: string; readonly user_agent?: string };
+  readonly responsable?: Responsable;
+  readonly error?: {
+    readonly origen?: string;
+    readonly tipo?: string;
+    readonly codigo?: string;
+    readonly mensaje?: string;
+    readonly detalle?: string;
+  };
+}
+
+export interface EventosQuery {
+  tenant?: string;
+  emisor?: string;
+  evento?: string;
+  responsable?: Responsable;
+  codigo?: string;
+  uuid?: string;
+  correlation_id?: string;
+  llave?: string;
+  referencia?: string;
+  from?: string;
+  to?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ResumenOperacion {
+  readonly desde: string;
+  readonly hasta: string;
+  readonly solicitudes: number;
+  readonly timbrados: number;
+  readonly fallos: number;
+  readonly por_responsable: Readonly<Record<string, number>>;
+  readonly latencia_pac: { readonly p50_ms: number; readonly p95_ms: number };
+  readonly errores: readonly {
+    readonly codigo: string;
+    readonly responsable: Responsable;
+    readonly mensaje: string;
+    readonly cantidad: number;
+    readonly ultimo_at: string;
+  }[];
+  readonly por_tenant: readonly {
+    readonly tenant_id: string;
+    readonly solicitudes: number;
+    readonly timbrados: number;
+    readonly fallos: number;
+  }[];
+}
+
+export interface Tarifa {
+  readonly tenant_id: string;
+  readonly vigente_desde: string;
+  readonly precio_unitario: string;
+  readonly iva_tasa: string;
+  readonly actor: string;
+  readonly created_at: string;
+}
+
+export interface TarifaInput {
+  vigente_desde: string;
+  precio_unitario: string;
+  iva_tasa?: string;
+}
+
+export interface CuentaTenant {
+  readonly tenant_id: string;
+  readonly nombre: string;
+  readonly timbres: number;
+  readonly tarifa: {
+    readonly vigente_desde: string;
+    readonly precio_unitario: string;
+    readonly iva_tasa: string;
+  } | null;
+  readonly subtotal: string;
+  readonly iva: string;
+  readonly total: string;
+  readonly avisos: readonly string[];
+  readonly desglose: readonly {
+    readonly emisor: string;
+    readonly tipo: string;
+    readonly cantidad: number;
+  }[];
+}
+
+export interface EstadoCuenta {
+  readonly periodo: string;
+  readonly desde: string;
+  readonly hasta: string;
+  readonly moneda: 'MXN';
+  readonly tenants: readonly CuentaTenant[];
+  readonly totales: {
+    readonly timbres: number;
+    readonly subtotal: string;
+    readonly iva: string;
+    readonly total: string;
+  };
+  readonly conciliacion?: {
+    readonly facturables: number;
+    readonly consumidos_pac: number | null;
+    readonly diferencia: number | null;
+    readonly lecturas: string;
+    readonly nota: string;
+  };
+  readonly cierre: {
+    readonly cerrado_at: string;
+    readonly actor: string;
+    readonly sha256: string;
+  } | null;
+  readonly diferencias: readonly string[];
+  readonly calculado_at: string;
+}
+
+export interface Corte {
+  readonly periodo: string;
+  readonly sha256: string;
+  readonly actor: string;
+  readonly cerrado_at: string;
+}

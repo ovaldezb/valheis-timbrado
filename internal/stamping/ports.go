@@ -62,29 +62,37 @@ func (e ErrorInfo) Err() *apperr.Error {
 
 // Solicitud es el estado de una llave de idempotencia (tenant + emisor + llave).
 type Solicitud struct {
-	ID         string         `bson:"_id"` // customid
-	TenantID   string         `bson:"tenant_id"`
-	RFC        string         `bson:"rfc"`
-	Llave      string         `bson:"llave"`
-	Tipo       emisor.TipoDoc `bson:"tipo"`
-	Huella     string         `bson:"huella"`
-	Estado     Estado         `bson:"estado"`
-	LeaseHasta time.Time      `bson:"lease_hasta"`
-	Historial  []Paso         `bson:"historial"`
-	Serie      string         `bson:"serie,omitempty"`
-	Folio      int64          `bson:"folio,omitempty"`
-	XMLEnviado string         `bson:"xml_enviado,omitempty"`
-	UUID       string         `bson:"uuid,omitempty"`
-	Error      *ErrorInfo     `bson:"error,omitempty"`
-	CreatedAt  time.Time      `bson:"created_at"`
-	UpdatedAt  time.Time      `bson:"updated_at"`
+	ID       string         `bson:"_id"` // customid
+	TenantID string         `bson:"tenant_id"`
+	RFC      string         `bson:"rfc"`
+	Llave    string         `bson:"llave"`
+	Tipo     emisor.TipoDoc `bson:"tipo"`
+	// Referencia es el identificador del cliente para el documento (ticket, pedido); opcional.
+	Referencia string `bson:"referencia,omitempty"`
+	// RefUnica existe solo mientras la solicitud no está rechazada: un índice único disperso la
+	// usa para que la misma referencia no se timbre dos veces con llaves distintas (spec 008).
+	RefUnica   string     `bson:"ref_unica,omitempty"`
+	Huella     string     `bson:"huella"`
+	Estado     Estado     `bson:"estado"`
+	LeaseHasta time.Time  `bson:"lease_hasta"`
+	Historial  []Paso     `bson:"historial"`
+	Serie      string     `bson:"serie,omitempty"`
+	Folio      int64      `bson:"folio,omitempty"`
+	XMLEnviado string     `bson:"xml_enviado,omitempty"`
+	UUID       string     `bson:"uuid,omitempty"`
+	Error      *ErrorInfo `bson:"error,omitempty"`
+	CreatedAt  time.Time  `bson:"created_at"`
+	UpdatedAt  time.Time  `bson:"updated_at"`
 }
 
 // SolicitudRepo guarda el estado de idempotencia.
 type SolicitudRepo interface {
-	// Crear inserta la solicitud; ErrExists si la llave ya existe.
+	// Crear inserta la solicitud; ErrExists si la llave ya existe y ErrReferenciaExiste si otra
+	// solicitud activa tiene la misma RefUnica.
 	Crear(ctx context.Context, s Solicitud) error
 	Obtener(ctx context.Context, id string) (Solicitud, error)
+	// PorReferencia devuelve la solicitud activa con esa RefUnica; ErrNotFound si no hay.
+	PorReferencia(ctx context.Context, refUnica string) (Solicitud, error)
 	// Tomar adquiere la solicitud para procesarla si no está timbrada ni rechazada y su lease
 	// venció; devuelve false si otro proceso la tiene.
 	Tomar(ctx context.Context, id string, now, hasta time.Time) (Solicitud, bool, error)
@@ -118,6 +126,7 @@ type Comprobante struct {
 	PDFKey         string         `bson:"pdf_key,omitempty"`
 	SolicitudID    string         `bson:"solicitud_id"`
 	Llave          string         `bson:"llave"`
+	Referencia     string         `bson:"referencia,omitempty"`
 	CreatedAt      time.Time      `bson:"created_at"`
 }
 
@@ -196,9 +205,21 @@ type Evento struct {
 	Total         string     `bson:"total,omitempty" json:"total,omitempty"`
 	Moneda        string     `bson:"moneda,omitempty" json:"moneda,omitempty"`
 	Llave         string     `bson:"llave,omitempty" json:"llave,omitempty"`
+	Referencia    string     `bson:"referencia,omitempty" json:"referencia,omitempty"`
 	CorrelationID string     `bson:"correlation_id" json:"correlation_id"`
 	LatenciaPACms int64      `bson:"latencia_pac_ms,omitempty" json:"latencia_pac_ms,omitempty"`
 	Error         *ErrorInfo `bson:"error,omitempty" json:"error,omitempty"`
+	// Spec 007: quién, dónde, cómo y por qué.
+	TokenLast4  string  `bson:"token_last4,omitempty" json:"token_last4,omitempty"`
+	Origen      *Origen `bson:"origen,omitempty" json:"origen,omitempty"`
+	DuracionMs  int64   `bson:"duracion_ms" json:"duracion_ms"`
+	Responsable string  `bson:"responsable,omitempty" json:"responsable,omitempty"`
+}
+
+// Origen es de dónde llegó la solicitud.
+type Origen struct {
+	IP        string `bson:"ip,omitempty" json:"ip,omitempty"`
+	UserAgent string `bson:"user_agent,omitempty" json:"user_agent,omitempty"`
 }
 
 // Eventos de la bitácora.
@@ -211,6 +232,8 @@ const (
 	EvSolicitudIncompleta = "solicitud_incompleta"
 	EvEmisorNoAutorizado  = "emisor_no_autorizado"
 	EvPendienteResuelto   = "pendiente_resuelto"
+	EvFallaPlataforma     = "falla_plataforma"
+	EvEnProceso           = "en_proceso"
 	EstatusExito          = "exito"
 	EstatusError          = "error"
 	EstatusPendiente      = "pendiente"
