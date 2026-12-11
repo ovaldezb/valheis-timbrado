@@ -141,16 +141,6 @@ func (s ComprobanteStore) uno(ctx context.Context, filter bson.D) (stamping.Comp
 	return comp, stampingFind(c.FindOne(ctx, filter).Decode(&comp))
 }
 
-// ActualizarPDF implementa stamping.ComprobanteRepo.
-func (s ComprobanteStore) ActualizarPDF(ctx context.Context, uuid, key string) error {
-	c, err := s.DB.coll(ctx, "comprobantes")
-	if err != nil {
-		return err
-	}
-	_, err = c.UpdateOne(ctx, byID(uuid), bson.D{{Key: "$set", Value: bson.D{{Key: "pdf_key", Value: key}}}})
-	return err
-}
-
 // FolioCounter implementa stamping.FolioRepo sobre `folios` (el mismo contador que administra
 // admin.FolioRepo).
 type FolioCounter struct{ DB DBFunc }

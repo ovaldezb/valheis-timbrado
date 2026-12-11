@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"strconv"
 	"sync"
 	"time"
 
@@ -129,6 +128,7 @@ func (m *MemComprobantes) Guardar(_ context.Context, c Comprobante) error {
 	if m.M == nil {
 		m.M = map[string]Comprobante{}
 	}
+	c.XML = bytes.Clone(c.XML)
 	m.M[c.UUID] = c
 	return nil
 }
@@ -158,15 +158,6 @@ func (m *MemComprobantes) PorSerieFolio(_ context.Context, rfc, serie string, fo
 		}
 	}
 	return Comprobante{}, ErrNotFound
-}
-
-func (m *MemComprobantes) ActualizarPDF(_ context.Context, uuid, key string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	c := m.M[uuid]
-	c.PDFKey = key
-	m.M[uuid] = c
-	return nil
 }
 
 // MemFolios implementa FolioRepo.
@@ -347,62 +338,6 @@ func (p *FakePAC) Recuperar(_ context.Context, uuid string) (Timbre, bool, error
 	return Timbre{}, false, nil
 }
 
-// FakeImpresor implementa Impresor.
-type FakeImpresor struct {
-	Fail     error
-	Llamadas int
-}
-
-func (f *FakeImpresor) PDF(_ context.Context, xml []byte, tipo emisor.TipoDoc) ([]byte, error) {
-	f.Llamadas++
-	if f.Fail != nil {
-		return nil, f.Fail
-	}
-	return append([]byte("%PDF "+string(tipo)+" "), xml[:min(len(xml), 10)]...), nil
-}
-
-// MemArchivos implementa Archivos.
-type MemArchivos struct {
-	mu                   sync.Mutex
-	M                    map[string][]byte
-	FailGuardar, FailURL error
-	FailLeer             error
-	FailExt              string // si no está vacío, solo falla Guardar con esa extensión
-}
-
-func (m *MemArchivos) Guardar(_ context.Context, key string, data []byte, _ string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.FailGuardar != nil && (m.FailExt == "" || bytes.HasSuffix([]byte(key), []byte(m.FailExt))) {
-		return m.FailGuardar
-	}
-	if m.M == nil {
-		m.M = map[string][]byte{}
-	}
-	m.M[key] = data
-	return nil
-}
-
-func (m *MemArchivos) Leer(_ context.Context, key string) ([]byte, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.FailLeer != nil {
-		return nil, m.FailLeer
-	}
-	b, ok := m.M[key]
-	if !ok {
-		return nil, ErrNotFound
-	}
-	return b, nil
-}
-
-func (m *MemArchivos) URL(_ context.Context, key string, ttl time.Duration) (string, error) {
-	if m.FailURL != nil {
-		return "", m.FailURL
-	}
-	return "https://archivos.test/" + key + "?ttl=" + strconv.Itoa(int(ttl.Seconds())), nil
-}
-
 // InMemory agrupa los dobles.
 type InMemory struct {
 	Solicitudes  *MemSolicitudes
@@ -411,8 +346,6 @@ type InMemory struct {
 	Emisores     *MemEmisores
 	Bitacora     *MemBitacora
 	PAC          *FakePAC
-	Impresor     *FakeImpresor
-	Archivos     *MemArchivos
 }
 
 // NewInMemory crea un Service con dobles en memoria y el validador dado.
@@ -420,9 +353,9 @@ func NewInMemory(v Validador, now func() time.Time, log *slog.Logger) (*Service,
 	m := &InMemory{
 		Solicitudes: &MemSolicitudes{M: map[string]Solicitud{}}, Comprobantes: &MemComprobantes{},
 		Folios: &MemFolios{}, Emisores: &MemEmisores{M: map[string]emisor.Emisor{}}, Bitacora: &MemBitacora{},
-		PAC: &FakePAC{}, Impresor: &FakeImpresor{}, Archivos: &MemArchivos{},
+		PAC: &FakePAC{},
 	}
 	return &Service{Solicitudes: m.Solicitudes, Comprobantes: m.Comprobantes, Folios: m.Folios,
-		Emisores: m.Emisores, Bitacora: m.Bitacora, Validador: v, PAC: m.PAC, Impresor: m.Impresor,
-		Archivos: m.Archivos, Ambiente: "pruebas", Now: now, Log: log}, m
+		Emisores: m.Emisores, Bitacora: m.Bitacora, Validador: v, PAC: m.PAC,
+		Ambiente: "pruebas", Now: now, Log: log}, m
 }

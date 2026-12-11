@@ -49,12 +49,13 @@ vt GET /v1/admin/pac/saldo
 ## 3. Timbrado
 
 La función `cfdi` usa "Emisión Timbrado V4" con el header `customid` (idempotencia del lado de SW),
-la consulta por UUID del almacenamiento de SW (`/datawarehouse/v1/live/{uuid}`) y la generación de
-PDF (`/pdf/v1/api/GeneratePdf`). Plantillas por tipo en `sw.PlantillasPDF`. Cada llamada tiene 10 s.
+y la consulta por UUID del almacenamiento de SW (`/datawarehouse/v1/live/{uuid}`). Cada llamada tiene
+10 s. El adaptador conserva la generación de PDF (`/pdf/v1/api/GeneratePdf`, `sw.PlantillasPDF`), pero
+el timbrado ya no la usa (D-031).
 
 | Respuesta de SW | Qué hace el servicio |
 |---|---|
-| Éxito | Guarda XML y PDF, responde 201 |
+| Éxito | Guarda el comprobante con su XML y responde 201 con el XML en `xml` |
 | CFDI3307 (customid ya timbrado) | Recupera el CFDI por UUID y responde como timbrado |
 | Otro 4xx o `status: error` | 502 `pac_error`; el código original va en `error.detail` y el rechazo queda ligado a la llave |
 | 5xx, timeout o respuesta incompleta | Reintenta una vez; si sigue, 202 `pendiente` |

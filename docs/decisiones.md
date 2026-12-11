@@ -364,7 +364,8 @@ cargado.
 - Una llave en proceso por otra invocación responde `409 in_progress` con `Retry-After: 5`. El
   lease (60 s) es mayor que el timeout de la Lambda, así que nunca hay dos procesos sobre la misma
   llave.
-- Si el PDF falla, el timbrado es exitoso (`pdf_url: null`) y la consulta lo vuelve a intentar.
+- ~~Si el PDF falla, el timbrado es exitoso (`pdf_url: null`) y la consulta lo vuelve a intentar.~~
+  Sin efecto desde D-031: ya no se genera PDF.
 - Los UUID se guardan y buscan en mayúsculas (SW los devuelve en minúsculas en algunos servicios).
 
 **FR-026**: para REP y notas de crédito, los UUID relacionados que este servicio emitió se
@@ -731,3 +732,37 @@ cambios: mismas validaciones, errores, registro del certificado y auditoría.
 
 **Operación**: crear el usuario de Atlas `-csd` antes del primer deploy de cada ambiente
 ([atlas.md](runbooks/atlas.md) §3); sin él la Lambda responde `503`.
+
+## D-031 — La respuesta entrega el XML timbrado; sin archivos en S3 ni PDF (spec 011)
+
+**Qué**: la respuesta del timbrado, de los reintentos y de las consultas (por UUID, serie y folio,
+llave y referencia) trae el XML timbrado completo, tal como lo devolvió SW, en el campo `xml`, en lugar
+de `xml_url` y `pdf_url`. El XML se guarda en el documento del comprobante (`comprobantes.xml`, binario
+con los bytes de SW). Ya no se escribe en S3 ni se pide el PDF a SW.
+
+**Por qué**:
+- **El cliente integra por API**: necesita el CFDI, no enlaces que vencen a los 15 minutos y obligan a
+  una segunda descarga que puede fallar por separado. El PDF no siempre lo usa.
+- **Idempotencia (Principio II)**: la misma llave devuelve el mismo UUID y el mismo XML. Por eso el XML
+  se guarda: `solicitudes.xml_enviado` es el XML sin sellar que se manda a SW (sin `Sello` ni
+  `TimbreFiscalDigital`) y no sirve para entregarlo.
+- **En `comprobantes`** y no en `solicitudes` ni pidiéndolo a SW cada vez: el comprobante ya se escribe
+  en ese momento y las cuatro consultas lo leen de un solo documento, sin depender de SW.
+- **`/v1` sin cambio de versión**: excepción única de la constitución 3.0.0; ningún cliente se había
+  integrado.
+
+**Qué se conserva**: los buckets `valheis-timbrado-<stage>-cfdi-<cuenta>` con su Object Lock (los
+catálogos siguen usando `catalogos/*`); en el adaptador de SW, la generación de PDF y sus plantillas,
+sin uso.
+
+**Qué se retira**: los permisos `s3:GetObject`/`s3:PutObject` sobre `cfdi/*` del rol `cfdi`, la
+variable `CFDI_BUCKET` y el paquete `internal/s3store`.
+
+**Para los clientes**: el emisor conserva el XML 5 años (CFF art. 30); la plataforma no guarda archivos
+ni genera la representación impresa.
+
+**Comprobantes anteriores**: los timbrados en pruebas antes del cambio tienen su XML en S3 y no en la
+base; se consultan sin `xml` y no se migran.
+
+**Operación**: no requiere bootstrap ni cambios en Atlas (el usuario `-cfdi` ya escribe
+`comprobantes`). La cancelación (spec 009) se adapta a este modelo antes de integrarse.

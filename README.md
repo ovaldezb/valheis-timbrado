@@ -1,7 +1,7 @@
 # valheis-timbrado
 
 Plataforma multi-tenant de timbrado de CFDI 4.0 con el PAC SW (Software Sapien). Los clientes (ERP,
-sistemas propios) envían el comprobante en JSON y reciben el XML timbrado y su PDF.
+sistemas propios) envían el comprobante en JSON y reciben el XML timbrado en la misma respuesta.
 
 | Documento | Ruta | Spec |
 |---|---|---|
@@ -21,9 +21,8 @@ sistemas propios) envían el comprobante en JSON y reciben el XML timbrado y su 
 ```
 cliente ──x-api-key──▶ API Gateway (REST) ──autorizador (Go)──▶ Lambda cfdi (Go) ──▶ SW
                               │                                      │
-operador ──firma IAM+MFA──▶ /v1/admin/* ──▶ Lambda admin (Go)        ├──▶ MongoDB Atlas (IAM, sin contraseñas)
-consola (Angular, Cognito+TOTP) ──SigV4──┘
-                                                                     └──▶ S3 (XML/PDF, Object Lock 5 años)
+operador ──firma IAM+MFA──▶ /v1/admin/* ──▶ Lambda admin (Go)        └──▶ MongoDB Atlas (IAM, sin contraseñas;
+consola (Angular, Cognito+TOTP) ──SigV4──┘                                comprobantes con su XML timbrado)
 administrador ──aws lambda invoke──▶ Lambda catalogos (Python + xlrd) ──▶ catálogos del SAT en MongoDB
 EventBridge (cada hora) ──▶ Lambda vigia (Go) ──▶ saldo de SW ──▶ conciliación + alarma de saldo
 ```

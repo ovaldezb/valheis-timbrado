@@ -27,15 +27,16 @@ func TestConsultas(t *testing.T) {
 	r := timbrado(t, e, "k-1")
 
 	got, err := e.svc.PorUUID(ctx, acceso, r.UUID)
-	if err != nil || got.UUID != r.UUID || got.XMLURL == "" || got.PDFURL == nil || got.Total != "5800.00" {
+	// Las consultas devuelven el mismo XML que la respuesta de timbrado (spec 011, FR-007).
+	if err != nil || got.UUID != r.UUID || r.XML == "" || got.XML != r.XML || got.Total != "5800.00" {
 		t.Fatalf("%+v %v", got, err)
 	}
 	got, err = e.svc.PorSerieFolio(ctx, acceso, rfcPrueba, "F", 1)
-	if err != nil || got.UUID != r.UUID {
+	if err != nil || got.UUID != r.UUID || got.XML != r.XML {
 		t.Fatalf("%+v %v", got, err)
 	}
 	got, err = e.svc.PorLlave(ctx, acceso, rfcPrueba, "k-1")
-	if err != nil || got.UUID != r.UUID || len(got.Historial) != 4 {
+	if err != nil || got.UUID != r.UUID || len(got.Historial) != 4 || got.XML != r.XML {
 		t.Fatalf("%+v %v", got, err)
 	}
 
@@ -65,7 +66,7 @@ func TestConsultaPorLlaveNoTimbrada(t *testing.T) {
 	e.mem.PAC.Errores = []error{apperr.New(apperr.Pac, "pac_error", "rechazo")}
 	_, _ = e.svc.Timbrar(ctx, e.entrada(t, emisor.Ingreso, "ingreso.json", "k-1"))
 	got, err := e.svc.PorLlave(ctx, acceso, rfcPrueba, "k-1")
-	if err != nil || got.Estado != Rechazada || got.Error == nil || got.Error.Codigo != "pac_error" || got.Folio != 1 {
+	if err != nil || got.Estado != Rechazada || got.Error == nil || got.Error.Codigo != "pac_error" || got.Folio != 1 || got.XML != "" {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -89,15 +90,6 @@ func TestConsultasConFallas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// PDF pendiente y el XML no se puede leer: responde sin PDF.
-	e = nuevo(t)
-	e.mem.Impresor.Fail = errors.New("pdf")
-	r = timbrado(t, e, "k-1")
-	e.mem.Impresor.Fail = nil
-	e.mem.Archivos.FailLeer = errors.New("s3")
-	if got, err := e.svc.PorUUID(ctx, acceso, r.UUID); err != nil || got.PDFURL != nil {
-		t.Fatalf("%+v %v", got, err)
-	}
 }
 
 func TestBitacoraDelTenant(t *testing.T) {
@@ -145,5 +137,18 @@ func TestUso(t *testing.T) {
 	e.mem.Bitacora.FailLeer = errors.New("x")
 	if _, err := e.svc.Uso(ctx, acceso, ahora.Add(-time.Hour), ahora, true); apperr.As(err).Type != apperr.Unavailable {
 		t.Fatal(err)
+	}
+}
+
+// Un comprobante timbrado antes de la spec 011 no tiene XML guardado: se consulta sin xml.
+func TestConsultaDeComprobanteSinXML(t *testing.T) {
+	e := nuevo(t)
+	r := timbrado(t, e, "k-1")
+	c := e.mem.Comprobantes.M[r.UUID]
+	c.XML = nil
+	e.mem.Comprobantes.M[r.UUID] = c
+	got, err := e.svc.PorUUID(context.Background(), acceso, r.UUID)
+	if err != nil || got.Estado != Timbrada || got.UUID != r.UUID || got.XML != "" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-lambda-go/lambda"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
@@ -19,7 +18,6 @@ import (
 	"github.com/ovaldezb/valheis-timbrado/internal/metricas"
 	"github.com/ovaldezb/valheis-timbrado/internal/mongodb"
 	"github.com/ovaldezb/valheis-timbrado/internal/pac/sw"
-	"github.com/ovaldezb/valheis-timbrado/internal/s3store"
 	"github.com/ovaldezb/valheis-timbrado/internal/secrets"
 	"github.com/ovaldezb/valheis-timbrado/internal/stamping"
 )
@@ -31,11 +29,6 @@ const (
 
 func main() {
 	a := app.MustLoad()
-	bucket := os.Getenv("CFDI_BUCKET")
-	if bucket == "" {
-		a.Log.Error("CFDI_BUCKET no está definida")
-		os.Exit(1)
-	}
 	db := mongodb.DBFunc(func(ctx context.Context) (*mongo.Database, error) { return a.Mongo.Database(ctx) })
 	pac := sw.New(secrets.NewCached(secretsmanager.NewFromConfig(a.AWS), a.Settings.SWSecretID(), secretTTL, nil), a.Settings.SWTestMode())
 	svc := &stamping.Service{
@@ -46,8 +39,6 @@ func main() {
 		Bitacora:     mongodb.BitacoraStore{DB: db},
 		Validador:    &validate.Validator{Catalog: catalog.NewCached(mongodb.CatalogStore{DB: db}, catalogTTL, nil), Now: time.Now},
 		PAC:          pac,
-		Impresor:     pac,
-		Archivos:     s3store.New(s3.NewFromConfig(a.AWS), bucket),
 		Metricas:     &metricas.EMF{W: os.Stdout, Stage: a.Settings.Stage, Now: time.Now},
 		Ambiente:     a.Settings.Stage,
 		Now:          time.Now,

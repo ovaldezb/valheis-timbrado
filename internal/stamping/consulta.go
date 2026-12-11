@@ -43,7 +43,7 @@ func (s *Service) PorUUID(ctx context.Context, a Acceso, uuid string) (Resultado
 	if err != nil {
 		return Resultado{}, err
 	}
-	return s.conPDF(ctx, c), nil
+	return resultado(c, Solicitud{}), nil
 }
 
 // PorSerieFolio consulta por emisor, serie y folio.
@@ -55,7 +55,7 @@ func (s *Service) PorSerieFolio(ctx context.Context, a Acceso, rfc, serie string
 	if err != nil {
 		return Resultado{}, err
 	}
-	return s.conPDF(ctx, c), nil
+	return resultado(c, Solicitud{}), nil
 }
 
 // PorLlave consulta el estado de una solicitud por su llave de idempotencia (aunque no se haya
@@ -76,9 +76,7 @@ func (s *Service) PorLlave(ctx context.Context, a Acceso, rfc, llave string) (Re
 		if err != nil {
 			return Resultado{}, unavailable(err)
 		}
-		r := s.conPDF(ctx, c)
-		r.Historial = sol.Historial
-		return r, nil
+		return resultado(c, sol), nil
 	}
 	return estadoSolicitud(sol), nil
 }
@@ -103,20 +101,6 @@ func (s *Service) PorReferencia(ctx context.Context, a Acceso, rfc string, tipo 
 		return Resultado{}, unavailable(err)
 	}
 	return s.PorLlave(ctx, a, rfc, sol.Llave)
-}
-
-// conPDF arma el resultado y, si el PDF quedó pendiente al timbrar, intenta generarlo ahora.
-func (s *Service) conPDF(ctx context.Context, c Comprobante) Resultado {
-	if c.PDFKey == "" {
-		if xml, err := s.Archivos.Leer(ctx, c.XMLKey); err == nil {
-			if key := s.generarPDF(ctx, c.RFC, c.Tipo, Timbre{UUID: c.UUID, FechaTimbrado: c.FechaTimbrado, XML: xml}); key != "" {
-				if err := s.Comprobantes.ActualizarPDF(ctx, c.UUID, key); err == nil {
-					c.PDFKey = key
-				}
-			}
-		}
-	}
-	return s.resultado(ctx, c, Solicitud{})
 }
 
 // ConsultarBitacora consulta la bitácora del tenant (FR-030). El tenant sale del acceso, nunca
