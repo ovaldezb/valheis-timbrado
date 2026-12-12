@@ -172,3 +172,28 @@ func TestCelda(t *testing.T) {
 		}
 	}
 }
+
+func TestTendenciaRuta(t *testing.T) {
+	e := newEnv()
+	e.mem.Eventos.E = []stamping.Evento{timbreEv("acme", "F", "100.00", now.Add(-time.Hour))}
+	const ruta = "/v1/admin/operacion/tendencia"
+	q := map[string]string{"from": now.Add(-48 * time.Hour).Format(time.RFC3339), "to": now.Format(time.RFC3339)}
+	code, out, _ := e.call(t, operator, "GET", ruta, "", q)
+	ps, _ := out["puntos"].([]any)
+	if code != 200 || out["por"] != "dia" || len(ps) != 3 || ps[2].(map[string]any)["timbrados"] != 1.0 {
+		t.Fatalf("%d %v", code, out)
+	}
+	q["por"] = "hora"
+	if code, out, _ := e.call(t, operator, "GET", ruta, "", q); code != 200 || len(out["puntos"].([]any)) != 48 {
+		t.Fatalf("%d %v", code, out)
+	}
+	q["por"] = "semana"
+	if code, out, _ := e.call(t, operator, "GET", ruta, "", q); code != 422 || errCode(out) != "invalid_field" {
+		t.Fatalf("%d %v", code, out)
+	}
+	for _, q := range []map[string]string{nil, {"from": "ayer"}, {"to": "hoy"}} {
+		if code, _, _ := e.call(t, operator, "GET", ruta, "", q); code != 422 {
+			t.Fatalf("%v: %d", q, code)
+		}
+	}
+}

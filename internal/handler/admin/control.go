@@ -39,6 +39,29 @@ func (h *Handler) resumenOperacion(w http.ResponseWriter, r *http.Request) error
 	return ok(w, http.StatusOK, res)
 }
 
+func (h *Handler) tendencia(w http.ResponseWriter, r *http.Request) error {
+	desde, err := timeParam(r, "from")
+	if err != nil {
+		return err
+	}
+	hasta, err := timeParam(r, "to")
+	if err != nil {
+		return err
+	}
+	if desde == nil || hasta == nil {
+		return apperr.Invalid("from", "from y to son obligatorios", "RFC 3339")
+	}
+	por := core.Granularidad(r.URL.Query().Get("por"))
+	if por == "" {
+		por = core.PorDia
+	}
+	t, err := h.Svc.Tendencia(r.Context(), *desde, *hasta, por)
+	if err != nil {
+		return err
+	}
+	return ok(w, http.StatusOK, t)
+}
+
 func (h *Handler) buscarEventos(w http.ResponseWriter, r *http.Request) error {
 	p, err := page(r)
 	if err != nil {

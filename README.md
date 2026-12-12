@@ -76,7 +76,8 @@ Catálogos del SAT en el mongo local y validación de los vectores contra ellos:
 
 `specs/001-infra-cicd` (infraestructura y CI/CD) · `002-cfdi-stamping-api` (timbrado) ·
 `003-admin-api` (administración) · `004-nomina` · `005-catalogos` · `006-consola` ·
-`007-control` (operación, fallos y facturación) · `008-referencia` (duplicados por ticket). Cada una con `spec.md`,
+`007-control` (operación, fallos y facturación) · `008-referencia` (duplicados por ticket) ·
+`010-csd-cliente` · `011-entrega-xml` · `012-tendencias` (gráficas y proyección). Cada una con `spec.md`,
 `plan.md`, `tasks.md` y su quickstart.
 
 **Datos de clientes**: nunca en el repositorio (es público). Las pruebas usan los RFC de prueba

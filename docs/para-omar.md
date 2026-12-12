@@ -187,7 +187,7 @@ Pedido: "un control de fallos, billing, quién, cómo, dónde y por qué, de pri
   que cobramos contra lo que SW nos descontó, y se detecta si alguien timbra con nuestra cuenta por
   fuera de la plataforma.
 
-### 3.11 Facturas duplicadas por ticket (D-028, la más reciente)
+### 3.11 Facturas duplicadas por ticket (D-028)
 Un cliente que factura tickets preguntó si teníamos algo para no timbrar dos veces lo mismo. Ya lo
 teníamos: el `Idempotency-Key` (§3.4). Pero solo protege si el cliente repite **la misma llave**. Si
 su sistema genera una llave aleatoria por intento, el ticket sale dos veces.
@@ -204,7 +204,13 @@ su sistema genera una llave aleatoria por intento, el ticket sale dos veces.
 - **Guía para integradores:** [`integradores.md`](integradores.md) es lo que hay que mandarle a cada
   cliente. Explica qué llave usar, qué hacer con cada respuesta y la convención de prefijos.
 
-### 3.12 Cómo está organizado el código (SOLID, en todo el repo)
+### 3.12 Tendencias en la consola (D-032, spec 012)
+
+Inicio muestra los timbres por día con su tendencia, 14 días proyectados, el cierre estimado del mes y
+hasta qué fecha alcanza el saldo del PAC. Operación muestra timbrados y fallos por hora o por día. Para
+verla sin usuario ni AWS: `cd web && pnpm install && pnpm demo`.
+
+### 3.13 Cómo está organizado el código (SOLID, en todo el repo)
 - **El dominio no conoce la infraestructura.** Paquetes como `internal/admin` o
   `internal/stamping` declaran interfaces (puertos). Mongo, SW, S3 y EMF son adaptadores.
 - **Un solo lugar arma las piezas.** Los adaptadores reales se eligen solo en `cmd/<función>/main.go`.

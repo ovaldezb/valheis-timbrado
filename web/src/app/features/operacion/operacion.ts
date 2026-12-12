@@ -5,7 +5,10 @@ import { FormField, FormRoot, form } from '@angular/forms/signals';
 import { AdminApi } from '../../core/api/admin-api';
 import type { Evento, EventosQuery, Responsable } from '../../core/api/models';
 import { RESPONSABLES, responsable } from '../../shared/control';
+import { Contador } from '../../shared/contador';
+import { conservar } from '../../shared/conservar';
 import { ErrorReporter } from '../../shared/error-reporter';
+import { GraficaBarras } from '../../shared/graficas/grafica-barras';
 import { Pager } from '../../shared/pager';
 import { ProblemBox } from '../../shared/problem-box';
 import { toIso } from '../auditoria/auditoria';
@@ -15,7 +18,16 @@ type Ventana = keyof typeof VENTANAS;
 
 @Component({
   selector: 'app-operacion',
-  imports: [DatePipe, DecimalPipe, PercentPipe, FormField, FormRoot, ProblemBox],
+  imports: [
+    Contador,
+    DatePipe,
+    GraficaBarras,
+    DecimalPipe,
+    PercentPipe,
+    FormField,
+    FormRoot,
+    ProblemBox,
+  ],
   templateUrl: './operacion.html',
 })
 export class Operacion {
@@ -40,11 +52,23 @@ export class Operacion {
       return this.api.getResumenOperacion(from.toISOString(), to.toISOString());
     },
   });
+  protected readonly tablero = conservar(this.resumen);
   protected readonly resumenProblem = this.errors.watch(this.resumen.error);
+  /** Las 24 horas se ven por hora; lo demás, por día. */
+  protected readonly serie = resource({
+    params: () => ({ v: this.ventana(), n: this.refresco() }),
+    loader: ({ params }) => {
+      const to = new Date();
+      const from = new Date(to.getTime() - VENTANAS[params.v] * 3_600_000);
+      const por = params.v === '24h' ? 'hora' : 'dia';
+      return this.api.getTendencia(from.toISOString(), to.toISOString(), por);
+    },
+  });
+  protected readonly ritmo = conservar(this.serie);
+  protected readonly serieProblem = this.errors.watch(this.serie.error);
   protected readonly exito = computed(() => {
-    if (!this.resumen.hasValue()) return null;
-    const r = this.resumen.value();
-    return r.solicitudes ? r.timbrados / r.solicitudes : null;
+    const r = this.tablero();
+    return r?.solicitudes ? r.timbrados / r.solicitudes : null;
   });
 
   private query: EventosQuery = {};

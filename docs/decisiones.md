@@ -771,3 +771,25 @@ base; se consultan sin `xml` y no se migran.
 
 **Operación**: no requiere bootstrap ni cambios en Atlas (el usuario `-cfdi` ya escribe
 `comprobantes`). La cancelación (spec 009) se adapta a este modelo antes de integrarse.
+
+## D-032 — Tendencias: la API entrega la serie y la consola calcula la regresión (spec 012)
+
+**Qué**: `GET /v1/admin/operacion/tendencia` entrega los conteos por día o por hora. La consola ajusta
+una regresión lineal y muestra tendencia, proyección de 14 días, cierre estimado del mes y alcance del
+saldo del PAC.
+
+**Por qué**:
+- **Regresión en la consola**: cambiar de 4 a 12 semanas no vuelve a consultar, y la API entrega hechos,
+  no estimaciones.
+- **Con efecto del día de la semana**: en fin de semana se timbra poco. Una recta simple toma ese vaivén
+  como ruido y esconde la tendencia.
+- **Solo si es significativa (95 %)**: si la pendiente no se distingue de cero se dice "sin tendencia
+  clara" y se proyecta el promedio de cada día.
+- **Fallos en porcentaje**: en cantidad suben cuando sube el volumen, y eso no es un problema.
+- **SVG propio**: son dos formas de gráfica; una librería agrega peso y su propio estilo
+  por poco.
+
+**Límites**: no conoce días inhábiles ni cierres de mes, y supone que el ritmo sigue igual. Sirve para
+anticipar la compra de timbres, no para facturar: eso sale de la bitácora (D-027).
+
+**Operación**: sin cambios de infraestructura, de permisos ni de Atlas.

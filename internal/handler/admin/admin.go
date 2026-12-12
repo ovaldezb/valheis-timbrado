@@ -53,6 +53,7 @@ func New(svc *core.Service, access Access, log *slog.Logger) *Handler {
 		"GET /v1/admin/pac/saldo":                                   h.saldo,
 		// spec 007
 		"GET /v1/admin/operacion/resumen":                          h.resumenOperacion,
+		"GET /v1/admin/operacion/tendencia":                        h.tendencia, // spec 012
 		"GET /v1/admin/operacion/eventos":                          h.buscarEventos,
 		"GET /v1/admin/tenants/{id}/tarifas":                       h.listarTarifas,
 		"PUT /v1/admin/tenants/{id}/tarifas":                       h.guardarTarifa,

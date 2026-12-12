@@ -66,6 +66,12 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "demo": {
+              "browser": "src/demo/main.ts",
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
             }
           },
           "defaultConfiguration": "production"
@@ -78,6 +84,9 @@
             },
             "development": {
               "buildTarget": "consola:build:development"
+            },
+            "demo": {
+              "buildTarget": "consola:build:demo"
             }
           },
           "defaultConfiguration": "development"

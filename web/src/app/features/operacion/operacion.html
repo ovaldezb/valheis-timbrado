@@ -35,15 +35,14 @@
 
 <app-problem [problem]="resumenProblem()" />
 
-@if (resumen.isLoading() && !resumen.hasValue()) {
+@if (resumen.isLoading() && !tablero()) {
   <div class="mb-8 grid gap-4 md:grid-cols-4" aria-live="polite">
     <span class="sr-only">Cargando el tablero…</span>
     @for (i of [1, 2, 3, 4]; track i) {
       <div class="skeleton h-28"></div>
     }
   </div>
-} @else if (resumen.hasValue()) {
-  @let r = resumen.value();
+} @else if (tablero(); as r) {
   <section aria-labelledby="totales" class="mb-8 motion-safe:animate-aparece">
     <h2 id="totales" class="sr-only">Totales</h2>
     <div
@@ -54,14 +53,14 @@
           <i class="ri-send-plane-line" aria-hidden="true"></i>
         </div>
         <div class="stat-title">Solicitudes</div>
-        <div class="stat-value text-secondary">{{ r.solicitudes | number }}</div>
+        <div class="stat-value text-secondary"><app-contador [valor]="r.solicitudes" /></div>
       </div>
       <div class="stat">
         <div class="stat-figure text-3xl text-success">
           <i class="ri-checkbox-circle-line" aria-hidden="true"></i>
         </div>
         <div class="stat-title">Timbrados</div>
-        <div class="stat-value text-success">{{ r.timbrados | number }}</div>
+        <div class="stat-value text-success"><app-contador [valor]="r.timbrados" /></div>
         @if (exito() !== null) {
           <div class="stat-desc">{{ exito() | percent: '1.0-1' }} de éxito</div>
         }
@@ -71,16 +70,43 @@
           <i class="ri-close-circle-line" aria-hidden="true"></i>
         </div>
         <div class="stat-title">Fallos</div>
-        <div class="stat-value" [class.text-error]="r.fallos > 0">{{ r.fallos | number }}</div>
+        <div class="stat-value" [class.text-error]="r.fallos > 0">
+          <app-contador [valor]="r.fallos" />
+        </div>
       </div>
       <div class="stat">
         <div class="stat-figure text-3xl text-accent">
           <i class="ri-timer-flash-line" aria-hidden="true"></i>
         </div>
         <div class="stat-title">Latencia del PAC</div>
-        <div class="stat-value text-secondary">{{ r.latencia_pac.p95_ms | number }} ms</div>
+        <div class="stat-value text-secondary">
+          <app-contador [valor]="r.latencia_pac.p95_ms" /> ms
+        </div>
         <div class="stat-desc">p95 · mediana {{ r.latencia_pac.p50_ms | number }} ms</div>
       </div>
+    </div>
+  </section>
+
+  <section class="card mb-8 border border-base-300 bg-base-100 shadow-sm" aria-labelledby="ritmo">
+    <div class="card-body">
+      <h2 id="ritmo" class="section-title">
+        <i class="ri-bar-chart-2-line text-primary" aria-hidden="true"></i>
+        Timbrados y fallos por {{ ventana() === '24h' ? 'hora' : 'día' }}
+      </h2>
+      @if (ritmo(); as s) {
+        <div class="transition-opacity" [class.opacity-60]="serie.isLoading()">
+          <app-grafica-barras
+            [titulo]="'Timbrados y fallos por ' + (s.por === 'hora' ? 'hora' : 'día')"
+            [puntos]="s.puntos"
+            [por]="s.por"
+          />
+        </div>
+      } @else if (serie.isLoading()) {
+        <div class="skeleton h-56 w-full" aria-live="polite">
+          <span class="sr-only">Cargando la gráfica…</span>
+        </div>
+      }
+      <app-problem [problem]="serieProblem()" />
     </div>
   </section>
 

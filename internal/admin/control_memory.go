@@ -121,6 +121,37 @@ func (r *MemEventos) Resumen(_ context.Context, desde, hasta time.Time) (Resumen
 	return res, nil
 }
 
+func (r *MemEventos) Serie(_ context.Context, desde, hasta time.Time, por Granularidad) ([]PuntoTendencia, error) {
+	if r.Fail != nil {
+		return nil, r.Fail
+	}
+	m := map[time.Time]*PuntoTendencia{}
+	for _, e := range r.E {
+		if !enRango(e.SolicitadaAt, desde, hasta) {
+			continue
+		}
+		k := por.Trunca(e.SolicitadaAt)
+		if m[k] == nil {
+			m[k] = &PuntoTendencia{Inicio: k}
+		}
+		m[k].Solicitudes++
+		if facturable(e) {
+			m[k].Timbrados++
+		}
+		if e.Estatus == stamping.EstatusError || e.Estatus == stamping.EstatusPendiente {
+			m[k].Fallos++
+		}
+		if l := e.LatenciaPACms; l > 0 && (m[k].LatenciaP95 == nil || l > *m[k].LatenciaP95) {
+			m[k].LatenciaP95 = &l
+		}
+	}
+	out := make([]PuntoTendencia, 0, len(m))
+	for _, p := range m {
+		out = append(out, *p)
+	}
+	return out, nil
+}
+
 func (r *MemEventos) Facturables(_ context.Context, desde, hasta time.Time) ([]ConteoFacturable, error) {
 	if r.Fail != nil {
 		return nil, r.Fail

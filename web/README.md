@@ -28,6 +28,15 @@ pnpm build             # dist/consola/browser
   transiciones entre rutas. Se apagan con `prefers-reduced-motion`.
 - Sin estilos por componente: todo con clases en el template.
 
+## Verla sin AWS
+
+```bash
+pnpm demo              # http://localhost:4200, con datos simulados
+```
+
+Entra por `src/demo/main.ts`, que cambia Cognito y la API por dobles con datos inventados. No pide
+usuario, no sale a la red y no guarda cambios. No forma parte del build de producción.
+
 ## Desarrollo local contra pruebas
 
 La app lee `/config.json` al arrancar (el despliegue lo genera con los outputs del stack). Para
@@ -49,4 +58,7 @@ local; el inicio de sesión con Cognito sí funciona. Para probar la API, usa la
 - `core/auth/`: `AuthGateway` (puerto) + `AmplifyAuthGateway` (Cognito) + `AuthStore` (estado) + guards.
 - `core/api/`: `SignedHttp` (puerto) + `Aws4SignedHttp` (SigV4) + `AdminApi` (una función por operación).
 - `features/`: una carpeta por pantalla. `shared/`: errores, paginación y utilidades.
+- `shared/graficas/`: `app-grafica-linea` y `app-grafica-barras` (SVG propio, con teclado y tabla),
+  `regresion.ts` (mínimos cuadrados con efecto del día de la semana) y `pronostico.ts` (cierre del mes
+  y alcance del saldo). Ver D-032.
 - Las implementaciones concretas solo se eligen en `app.config.ts`.

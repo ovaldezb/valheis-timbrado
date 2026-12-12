@@ -1,0 +1,213 @@
+<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <h1 class="page-title">
+      <i class="ri-dashboard-3-line text-primary" aria-hidden="true"></i> Inicio
+    </h1>
+    <p class="mt-1 text-base-content/75">
+      Cuánto se timbra, hacia dónde va y hasta cuándo alcanza.
+    </p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="join" role="group" aria-label="Periodo de las gráficas">
+      @for (s of opciones; track s) {
+        <button
+          type="button"
+          class="btn join-item btn-sm"
+          [class.btn-primary]="semanas() === s"
+          [attr.aria-pressed]="semanas() === s"
+          (click)="semanas.set(s)"
+        >
+          {{ s }} semanas
+        </button>
+      }
+    </div>
+    <button
+      type="button"
+      class="btn btn-sm btn-outline btn-primary"
+      (click)="actualizar()"
+      [disabled]="serie.isLoading() || saldo.isLoading()"
+    >
+      <i
+        class="ri-refresh-line"
+        [class.animate-spin]="serie.isLoading() || saldo.isLoading()"
+        aria-hidden="true"
+      ></i>
+      Actualizar
+    </button>
+  </div>
+</header>
+
+<app-problem [problem]="serieProblem()" />
+
+@if (vacia()) {
+  <section class="card mb-6 border border-base-300 bg-base-100" aria-labelledby="vacio">
+    <div class="card-body items-start">
+      <h2 id="vacio" class="section-title">Todavía no hay timbrado en este ambiente</h2>
+      <p class="text-base-content/75">
+        Las gráficas aparecen con la primera solicitud. Para empezar, da de alta un emisor y un
+        tenant con su token.
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <a routerLink="/emisores" class="btn btn-sm btn-primary">Ir a Emisores</a>
+        <a routerLink="/tenants" class="btn btn-sm btn-outline btn-primary">Ir a Tenants</a>
+      </div>
+    </div>
+  </section>
+} @else if (!serieProblem()) {
+  <section class="card mb-6 border border-base-300 bg-base-100" aria-labelledby="timbres-titulo">
+    <div class="card-body">
+      @if (serie.hasValue()) {
+        @let t = timbres();
+        <div class="transition-opacity" [class.opacity-60]="serie.isLoading()">
+          <div class="mb-4 flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
+            <div>
+              <h2 id="timbres-titulo" class="section-title">Timbres por día</h2>
+              <p class="mt-1 flex items-center gap-2">
+                <i [class]="t.lectura.icono + ' text-xl text-primary'" aria-hidden="true"></i>
+                <span
+                  ><strong class="text-secondary">{{ t.lectura.titulo }}.</strong>
+                  {{ t.lectura.texto }}</span
+                >
+              </p>
+            </div>
+            @if (t.cierre; as c) {
+              <div class="sm:text-right" data-prueba="cierre">
+                <p class="text-sm text-base-content/75">Cierre estimado de {{ c.mes }}</p>
+                <p class="text-4xl font-semibold text-secondary">
+                  <app-contador [valor]="redondo(c.estimado.valor)" />
+                </p>
+                <p class="text-sm text-base-content/75">
+                  Entre {{ c.estimado.min | number: '1.0-0' }} y
+                  {{ c.estimado.max | number: '1.0-0' }}. Van {{ c.llevan | number }}.
+                </p>
+              </div>
+            }
+          </div>
+          <app-grafica-linea
+            titulo="Timbres por día"
+            leyenda="Timbres"
+            unidad="timbres"
+            [puntos]="t.puntos"
+            [modelo]="t.modelo"
+            [proyectar]="14"
+            [alto]="300"
+          />
+        </div>
+      } @else {
+        <h2 id="timbres-titulo" class="section-title">Timbres por día</h2>
+        <div class="skeleton h-80 w-full" aria-live="polite">
+          <span class="sr-only">Cargando la serie…</span>
+        </div>
+      }
+    </div>
+  </section>
+}
+
+<div class="grid gap-6 lg:grid-cols-3">
+  <section class="card border border-base-300 bg-base-100" aria-labelledby="saldo-titulo">
+    <div class="card-body">
+      <h2 id="saldo-titulo" class="section-title">Timbres del PAC</h2>
+      @if (saldo.hasValue()) {
+        @let s = saldo.value();
+        @if (s.ilimitado) {
+          <p class="grow-0 text-4xl font-semibold text-secondary">Ilimitados</p>
+        } @else {
+          <p
+            class="metric grow-0 text-4xl font-semibold"
+            [class.metric-warn]="s.timbres_disponibles < 100"
+            [class.text-error]="s.timbres_disponibles < 100"
+            [class.text-secondary]="s.timbres_disponibles >= 100"
+          >
+            <app-contador [valor]="s.timbres_disponibles" />
+          </p>
+          @if (s.timbres_disponibles < 100) {
+            <p class="flex grow-0 items-center gap-2 font-medium text-error">
+              <i class="ri-alert-line" aria-hidden="true"></i> Quedan pocos: recarga con SW
+            </p>
+          }
+          @if (alcance(); as a) {
+            <p class="grow-0" data-prueba="alcance">
+              @if (a.dia; as d) {
+                Al ritmo proyectado alcanzan hasta el
+                <strong class="text-secondary">{{ d.fecha | date: "d 'de' MMMM" }}</strong>{{
+                  d.dias === 0 ? ' (hoy)' : d.dias === 1 ? ' (1 día)' : ' (' + d.dias + ' días)'
+                }}.
+              } @else {
+                Al ritmo proyectado alcanzan para más de 6 meses.
+              }
+            </p>
+          }
+        }
+        <p class="mt-auto grow-0 text-xs text-base-content/75">
+          @if (s.timbres_usados !== undefined) {
+            {{ s.timbres_usados | number }} usados.
+          }
+          Consultado {{ s.consultado_at | date: 'medium' }}
+        </p>
+      } @else if (saldo.isLoading()) {
+        <div class="skeleton h-20 w-48" aria-live="polite">
+          <span class="sr-only">Consultando a SW…</span>
+        </div>
+      }
+      <app-problem [problem]="problem()" />
+    </div>
+  </section>
+
+  @if (serie.hasValue() && !vacia()) {
+    @for (
+      g of [
+        {
+          id: 'fallos',
+          titulo: 'Solicitudes con fallo',
+          leyenda: 'Con fallo',
+          unidad: 'con fallo',
+          tono: 'error',
+          formato: porcentaje,
+          d: fallos(),
+        },
+        {
+          id: 'latencia',
+          titulo: 'Respuesta del PAC (p95)',
+          leyenda: 'Milisegundos',
+          unidad: 'ms',
+          tono: 'primary',
+          formato: milisegundos,
+          d: latencia(),
+        },
+      ];
+      track g.id
+    ) {
+      <section
+        class="card border border-base-300 bg-base-100 transition-opacity"
+        [class.opacity-60]="serie.isLoading()"
+        [attr.aria-labelledby]="g.id + '-titulo'"
+      >
+        <div class="card-body">
+          <h2 [id]="g.id + '-titulo'" class="section-title">{{ g.titulo }}</h2>
+          <p class="flex min-h-10 grow-0 items-start gap-2 text-sm">
+            <i
+              [class]="g.d.lectura.icono + ' text-lg leading-5'"
+              [class.text-error]="g.d.alerta"
+              [class.text-primary]="!g.d.alerta"
+              aria-hidden="true"
+            ></i>
+            <span
+              ><strong class="text-secondary">{{ g.d.lectura.titulo }}.</strong>
+              {{ g.d.lectura.texto }}</span
+            >
+          </p>
+          <app-grafica-linea
+            [titulo]="g.titulo"
+            [leyenda]="g.leyenda"
+            [unidad]="g.unidad"
+            [tono]="g.tono === 'error' ? 'error' : 'primary'"
+            [puntos]="g.d.puntos"
+            [modelo]="g.d.modelo"
+            [formato]="g.formato"
+            [alto]="160"
+          />
+        </div>
+      </section>
+    }
+  }
+</div>
