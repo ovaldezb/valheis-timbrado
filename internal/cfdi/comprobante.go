@@ -31,10 +31,15 @@ type NoSoportado struct{}
 
 // Comprobante es el nodo raíz cfdi:Comprobante.
 type Comprobante struct {
-	XMLName        xml.Name `xml:"cfdi:Comprobante"`
-	XmlnsCfdi      string   `xml:"xmlns:cfdi,attr"`
-	XmlnsXsi       string   `xml:"xmlns:xsi,attr"`
-	SchemaLocation string   `xml:"xsi:schemaLocation,attr"`
+	XMLName   xml.Name `xml:"cfdi:Comprobante"`
+	XmlnsCfdi string   `xml:"xmlns:cfdi,attr"`
+	XmlnsXsi  string   `xml:"xmlns:xsi,attr"`
+	// Los namespaces de los complementos van en el nodo raíz: SW rechaza con CO1002 los que se
+	// declaran en el propio complemento.
+	XmlnsCartaPorte string `xml:"xmlns:cartaporte31,attr,omitempty"`
+	XmlnsPagos      string `xml:"xmlns:pago20,attr,omitempty"`
+	XmlnsNomina     string `xml:"xmlns:nomina12,attr,omitempty"`
+	SchemaLocation  string `xml:"xsi:schemaLocation,attr"`
 
 	Version           string `xml:"Version,attr"`
 	Serie             string `xml:"Serie,attr,omitempty"`

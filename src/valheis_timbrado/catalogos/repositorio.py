@@ -9,7 +9,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any, Protocol
 
 from pymongo import ReplaceOne
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import AutoReconnect, DuplicateKeyError
 
 from valheis_timbrado.catalogos.extraccion import Renglon
 
@@ -20,6 +20,7 @@ CATALOGOS = "catalogos"
 META = "catalogos_meta"
 CARGAS = "catalogos_cargas"  # candados: una carga a la vez por catálogo
 _LOTE = 1000
+_INTENTOS = 3  # por lote, ante una conexión caída (AutoReconnect)
 
 
 @dataclass(frozen=True)
@@ -95,15 +96,24 @@ class MongoRepositorio:
         meta = self._meta.find_one({"_id": catalogo}, {"filas": 1})
         return None if meta is None else int(meta.get("filas", 0))
 
+    def _escribir_lote(self, ops: list[ReplaceOne[dict[str, Any]]]) -> None:
+        """Escribe un lote; si la conexión se cae, lo repite. Es seguro: cada operación reemplaza
+        un documento por su _id, así que repetirla deja el mismo resultado."""
+        for intento in range(1, _INTENTOS + 1):
+            try:
+                self._renglones.bulk_write(ops, ordered=False)
+                return
+            except AutoReconnect:
+                if intento == _INTENTOS:
+                    raise
+
     def reemplazar(self, renglones: Sequence[Renglon], meta: Meta) -> None:
         for lote in batched(renglones, _LOTE, strict=False):
-            self._renglones.bulk_write(
-                [
-                    ReplaceOne({"_id": d["_id"]}, d, upsert=True)
-                    for d in (documento(meta.catalogo, meta.carga, r) for r in lote)
-                ],
-                ordered=False,
-            )
+            ops = [
+                ReplaceOne({"_id": d["_id"]}, d, upsert=True)
+                for d in (documento(meta.catalogo, meta.carga, r) for r in lote)
+            ]
+            self._escribir_lote(ops)
         self._renglones.delete_many({"catalogo": meta.catalogo, "carga": {"$ne": meta.carga}})
         self._meta.replace_one(
             {"_id": meta.catalogo},

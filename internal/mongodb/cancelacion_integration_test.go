@@ -131,7 +131,7 @@ func TestCancelacionTomarYSeguir(t *testing.T) {
 
 func TestComprobanteActualizarCancelacion(t *testing.T) {
 	s := ComprobanteStore{DB: dbFunc(t)}
-	r := stamping.ResumenCancelacion{Estado: stamping.CancEnProceso, Motivo: "02", Llave: "c", SolicitadaAt: now, AcuseKey: "k"}
+	r := stamping.ResumenCancelacion{Estado: stamping.CancEnProceso, Motivo: "02", Llave: "c", SolicitadaAt: now, Acuse: "<Acuse/>"}
 	if err := s.ActualizarCancelacion(ictx, uuidCanc, r); !errors.Is(err, stamping.ErrNotFound) {
 		t.Fatalf("inexistente: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestComprobanteActualizarCancelacion(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := s.PorUUID(ictx, uuidCanc)
-	if err != nil || c.Cancelacion == nil || c.Cancelacion.Estado != stamping.CancEnProceso || c.Cancelacion.AcuseKey != "k" {
+	if err != nil || c.Cancelacion == nil || c.Cancelacion.Estado != stamping.CancEnProceso || c.Cancelacion.Acuse != "<Acuse/>" {
 		t.Fatalf("%+v %v", c.Cancelacion, err)
 	}
 }

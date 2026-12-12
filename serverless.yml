@@ -168,17 +168,14 @@ functions:
           rate: rate(1 hour)
 
   # Seguimiento de cancelaciones (spec 009): cada 15 minutos consulta al SAT las cancelaciones en
-  # proceso y reintenta las pendientes. Comparte el rol de la API de timbrado (misma base, mismo
-  # secreto de SW y el prefijo cfdi/ del bucket para los acuses); el rol solo agrega su grupo de
-  # logs. Se detiene antes de su timeout, y el lease de cada cancelación evita procesarla dos veces.
+  # proceso y reintenta las pendientes. Comparte el rol de la API de timbrado (misma base y mismo
+  # secreto de SW); el rol solo agrega su grupo de logs. Se detiene antes de su timeout, y el lease de cada cancelación evita procesarla dos veces.
   seguimiento:
     handler: bootstrap
     role: CfdiRole
     timeout: 300
     package:
       artifact: bin/seguimiento.zip
-    environment:
-      CFDI_BUCKET: !Ref CfdiBucket
     events:
       - schedule:
           name: valheis-timbrado-${sls:stage}-seguimiento
@@ -193,8 +190,6 @@ functions:
     memorySize: 512
     package:
       artifact: bin/cfdi.zip
-    environment:
-      CFDI_BUCKET: !Ref CfdiBucket
     events:
       - http:
           method: post
@@ -230,6 +225,21 @@ functions:
       - http:
           method: get
           path: /v1/uso
+          private: true
+          authorizer: *tenantAuthorizer
+
+  # Carga de CSD por el cliente (spec 010, D-030): misma lógica que la del operador, con el token del
+  # tenant y solo para sus RFC autorizados. Rol y usuario de Atlas propios (emisores y auditoría).
+  csd:
+    handler: bootstrap
+    role: CsdRole
+    timeout: 29
+    package:
+      artifact: bin/csd.zip
+    events:
+      - http:
+          method: post
+          path: /v1/emisores/{rfc}/csd
           private: true
           authorizer: *tenantAuthorizer
 
@@ -430,8 +440,8 @@ resources:
                   Action: apigateway:POST
                   Resource: arn:aws:apigateway:${aws:region}::/usageplans/*/keys
 
-    # Lambda de timbrado: base, cuenta de SW y los archivos de comprobantes (solo leer y escribir;
-    # el bucket tiene Object Lock, nadie borra).
+    # Lambda de timbrado: base y cuenta de SW. Sin S3: el XML timbrado se guarda con el comprobante
+    # en MongoDB (spec 011, D-031).
     CfdiRole:
       Type: AWS::IAM::Role
       Properties:
@@ -463,11 +473,36 @@ resources:
                 - Effect: Allow
                   Action: secretsmanager:GetSecretValue
                   Resource: arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/sw-*
+
+    # Carga de CSD por el cliente: base (usuario de Atlas -csd: emisores y admin_audit) y cuenta de SW.
+    CsdRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: valheis-timbrado-${sls:stage}-csd
+        PermissionsBoundary: arn:aws:iam::${aws:accountId}:policy/valheis-timbrado-boundary-${sls:stage}
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: lambda.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: csd
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
                 - Effect: Allow
                   Action:
-                    - s3:GetObject
-                    - s3:PutObject
-                  Resource: arn:aws:s3:::valheis-timbrado-${sls:stage}-cfdi-${aws:accountId}/cfdi/*
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/valheis-timbrado-${sls:stage}-csd:*
+                - Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/valheis-timbrado/${sls:stage}/mongodb/uri
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: arn:aws:secretsmanager:${aws:region}:${aws:accountId}:secret:valheis-timbrado/${sls:stage}/sw-*
 
     # Catálogos: base (usuario de Atlas -catalogos), y solo catalogos/ del bucket (lee lo que subió
     # un administrador y guarda la copia de cada archivo cargado). Todo cabe en la boundary actual.
@@ -714,7 +749,8 @@ resources:
               ResponsePagePath: /index.html
               ErrorCachingMinTTL: 0
 
-    # --- Comprobantes: XML y PDF con retención de 5 años (CFF art. 30) ---
+    # --- Bucket de comprobantes (Object Lock, 5 años). Desde la spec 011 (D-031) el timbrado ya no
+    # guarda XML ni PDF aquí; se conserva con su configuración y lo usan los catálogos (catalogos/*). ---
     CfdiBucket:
       Type: AWS::S3::Bucket
       DeletionPolicy: Retain
@@ -928,7 +964,7 @@ resources:
       DependsOn: CfdiLogGroup
       Properties:
         LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-cfdi
-        FilterPattern: '{ ($.event = "bitacora_write_failed") || ($.event = "state_write_failed") || ($.event = "acuse_write_failed") }'
+        FilterPattern: '{ ($.event = "bitacora_write_failed") || ($.event = "state_write_failed") }'
         MetricTransformations:
           - MetricNamespace: valheis-timbrado/${sls:stage}
             MetricName: CfdiIncidents
@@ -1071,14 +1107,14 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions: [!Ref AlarmsTopic]
 
-    # Cancelaciones que el SAT no confirma después de 7 días, y estados o acuses que no se pudieron
+    # Cancelaciones que el SAT no confirma después de 7 días, y estados que no se pudieron
     # escribir: requieren revisión manual (docs/runbooks/timbrado.md).
     SeguimientoIncidentsFilter:
       Type: AWS::Logs::MetricFilter
       DependsOn: SeguimientoLogGroup
       Properties:
         LogGroupName: /aws/lambda/valheis-timbrado-${sls:stage}-seguimiento
-        FilterPattern: '{ ($.event = "cancelacion_sin_confirmar") || ($.event = "state_write_failed") || ($.event = "acuse_write_failed") || ($.event = "bitacora_write_failed") }'
+        FilterPattern: '{ ($.event = "cancelacion_sin_confirmar") || ($.event = "state_write_failed") || ($.event = "bitacora_write_failed") }'
         MetricTransformations:
           - MetricNamespace: valheis-timbrado/${sls:stage}
             MetricName: CancelacionIncidents
@@ -1176,7 +1212,7 @@ resources:
         AlarmActions: [!Ref AlarmsTopic]
         Metrics:
           - Id: rate
-            Expression: errors / MAX([requests, 1])
+            Expression: IF(requests > 0, errors / requests, 0) # MAX no acepta serie + escalar
             ReturnData: true
           - Id: errors
             ReturnData: false

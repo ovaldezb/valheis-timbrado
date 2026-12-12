@@ -56,7 +56,7 @@ Formato:
 
 | Respuesta | Qué significa | Qué hacer |
 |---|---|---|
-| `201` | Timbrado | Guarda el UUID, el XML y el PDF |
+| `201` | Timbrado | Guarda el UUID y el XML timbrado (campo `xml`) |
 | `200` | Ya estaba timbrado con esa llave | Igual que `201`: es la misma factura |
 | `202` (`estado: pendiente`) | SW no confirmó a tiempo; puede que sí lo haya timbrado | **Reintenta con la misma llave** en unos minutos. Nunca con una llave nueva |
 | `409 in_progress` | Ese intento se está procesando ahora | Espera lo que diga `Retry-After` y reintenta con la misma llave |
@@ -66,6 +66,23 @@ Formato:
 | `502` | El SAT o SW rechazaron el comprobante | Corrige y reintenta con **una llave nueva**. La referencia ya quedó libre |
 | `503` | Falla temporal de la plataforma | Reintenta con la misma llave |
 | Timeout o error de red | No sabes si llegó | Reintenta con la misma llave: nunca duplica |
+
+## El XML timbrado
+
+La respuesta `201` (y la `200` de un reintento) trae el CFDI completo, tal como lo timbró el SAT, en el
+campo `xml`, junto con `estado`, `uuid`, `serie`, `folio`, `fecha_timbrado` y los demás datos:
+
+```json
+{ "estado": "timbrada", "uuid": "…", "serie": "F", "folio": 1501, "xml": "<?xml version=\"1.0\" …</cfdi:Comprobante>" }
+```
+
+- **Es texto dentro del JSON** (con el escapado normal de JSON). Guárdalo tal cual: no lo reformatees,
+  porque el sello depende de su contenido.
+- **No hay PDF ni enlaces de descarga.** La representación impresa la genera tu sistema.
+- **Reintentos y consultas devuelven el mismo XML**, byte a byte. Solo viene cuando el `estado` es
+  `timbrada`; una respuesta pendiente o rechazada no lo trae.
+- **Tú lo conservas**: como emisor debes guardar el XML 5 años (CFF art. 30). La plataforma no guarda
+  archivos para ti.
 
 ## Consultar el estado de un ticket
 
@@ -102,12 +119,15 @@ Content-Type: application/json
 | `03` | La operación no se llevó a cabo | No se envía |
 | `04` | Operación nominativa incluida en una factura global | No se envía |
 
+Solo puedes cancelar los CFDI que timbraste con tu cuenta. Si el mismo RFC emisor está en otra cuenta,
+los que timbró esa cuenta responden `404` al cancelarlos, aunque los puedas consultar.
+
 La llave funciona igual que al timbrar: una por cancelación, estable entre reintentos. Lo más
 simple es `canc-<uuid>`.
 
 | Respuesta | Qué significa | Qué hacer |
 |---|---|---|
-| `200` (`cancelada`) | El SAT ya lo reporta cancelado | Guarda el acuse (`acuse_url`, válida 15 min) |
+| `200` (`cancelada`) | El SAT ya lo reporta cancelado | Guarda el acuse: es el XML del campo `acuse` |
 | `202` (`en_proceso`) | El SAT recibió la solicitud y espera la respuesta del receptor (hasta 72 h) | Nada: la plataforma la sigue sola. Consulta `GET /v1/cfdi/{uuid}` para ver cómo va |
 | `202` (`pendiente`) | SW no confirmó, o el SAT aún no registra el CFDI (recién timbrado) | Nada: se reintenta sola. Puedes reintentar con la misma llave |
 | `409 no_cancelable` | Hay CFDI vigentes que lo relacionan (pagos, notas de crédito); vienen en `detail` | Cancela primero esos y reintenta con **la misma llave** |
@@ -117,7 +137,8 @@ simple es `canc-<uuid>`.
 | `502` | El SAT rechazó la solicitud (código en `detail`) | Corrige y usa **una llave nueva** |
 
 `GET /v1/cfdi/{uuid}/estatus-sat` te dice lo que el SAT reporta en ese momento: `Vigente` o
-`Cancelado`, y si se puede cancelar con o sin aceptación.
+`Cancelado`, y si se puede cancelar con o sin aceptación. El acuse también viene en `cancelacion.acuse`
+al consultar el CFDI; consérvalo junto con el XML.
 
 ## Soporte
 

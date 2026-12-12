@@ -2,8 +2,6 @@ package cfdi
 
 // Pagos es el complemento de recepción de pagos 2.0 (REP).
 type Pagos struct {
-	Xmlns string `xml:"xmlns:pago20,attr"`
-
 	Version string `xml:"Version,attr"`
 
 	Totales *Totales `xml:"pago20:Totales"`

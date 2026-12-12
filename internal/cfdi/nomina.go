@@ -2,8 +2,6 @@ package cfdi
 
 // Nomina es el complemento de recibo de nómina 1.2. El orden de los campos sigue nomina12.xsd.
 type Nomina struct {
-	Xmlns string `xml:"xmlns:nomina12,attr"`
-
 	Version           string `xml:"Version,attr"`
 	TipoNomina        string `xml:"TipoNomina,attr"`
 	FechaPago         string `xml:"FechaPago,attr"`

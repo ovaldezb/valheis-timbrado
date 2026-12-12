@@ -4,7 +4,7 @@
 
 ```
 POST /v1/cfdi/{uuid}/cancelacion ─▶ handler cfdi ─▶ Service.Cancelar
-  validar uuid, llave y cuerpo (422) → comprobante propio y emisor autorizado (404)
+  validar uuid, llave y cuerpo (422) → comprobante del mismo tenant y emisor autorizado (404)
   → llave existente? → reintento / conflicto / tomar y reanudar
   → folio de sustitución propio (422)
   → consulta previa al SAT: No cancelable → 409 no_cancelable (+ relacionados de SW)
@@ -15,7 +15,7 @@ POST /v1/cfdi/{uuid}/cancelacion ─▶ handler cfdi ─▶ Service.Cancelar
         201 → consulta SAT → cancelada | en_proceso (proxima_consulta)
         202 → cancelada          205 → pendiente (+6 h)
         otro → rechazada (502)   sin respuesta → pendiente (+15 min)
-  → acuse a S3, resumen en el comprobante, evento en la bitácora
+  → acuse en la cancelación, resumen (con acuse) en el comprobante, evento en la bitácora
 
 seguimiento (EventBridge, 15 min) ─▶ Service.SeguirCancelaciones
   PorSeguir(now) → Tomar (lease) → en_proceso: consultar SAT | pendiente: reanudar
@@ -28,9 +28,8 @@ seguimiento (EventBridge, 15 min) ─▶ Service.SeguirCancelaciones
   cancelación está viva o cancelada, y desaparece al rechazarse.
 - **`Tomar` solo cambia el lease**: el estado (`pendiente` o `en_proceso`) lo decide quien la toma.
   Así el cliente que reintenta y el seguimiento nunca procesan la misma cancelación a la vez.
-- **`sello8` se guarda al crear**: el seguimiento consulta al SAT sin volver a leer el XML de S3.
-- **El seguimiento comparte el rol `cfdi`**: necesita la misma base, el mismo secreto de SW y el
-  prefijo `cfdi/` del bucket. El rol solo agrega su grupo de logs, como `vigia` con el de admin.
+- **`sello8` se guarda al crear**: el seguimiento consulta al SAT sin volver a leer el XML.
+- **El seguimiento comparte el rol `cfdi`**: necesita la misma base y el mismo secreto de SW. El rol solo agrega su grupo de logs, como `vigia` con el de admin.
 
 ## Piezas
 
@@ -50,8 +49,8 @@ seguimiento (EventBridge, 15 min) ─▶ Service.SeguirCancelaciones
 - **Dominio** (dobles en memoria): sin aceptación, con aceptación y seguimiento, rechazo del
   receptor (libera el CFDI), no cancelable (no liga la llave), validaciones, sustitución, idempotencia
   y conflictos, códigos 201/202/205/203/305, rechazo sin código, ambiguo resuelto por el seguimiento
-  sin reenviar, pendiente reenviado, ya cancelado ante el SAT, sin sello o con el SAT caído, acuse
-  sin S3, fallas de la base, lease, `EstatusSATDe`, `Sello8`, uso.
+  sin reenviar, pendiente reenviado, ya cancelado ante el SAT, sin sello o con el SAT caído, otro
+  tenant con el mismo emisor, fallas de la base, lease, `EstatusSATDe`, `Sello8`, uso.
 - **SW** (`httptest`, respuestas de la documentación): 202 con acuse, V2 con objeto, código solo en
   el acuse, `CA205`, rechazo sin código, 5xx, éxito sin código; relacionados (con y sin, el propio
   UUID excluido); SOAP: petición exacta (CDATA, `&amp;`, SOAPAction, sin token), 602, 601, HTML,

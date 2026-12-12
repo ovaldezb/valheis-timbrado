@@ -14,8 +14,7 @@ operación del día a día está en [`runbooks/`](runbooks).
 
 ```
 ERP del cliente ──x-api-key──▶ API Gateway ──autorizador──▶ Lambda cfdi ──▶ SW (sella y timbra)
-                                                               ├──▶ MongoDB Atlas (sin contraseñas, IAM)
-                                                               └──▶ S3 (XML y PDF, Object Lock 5 años)
+                                                               └──▶ MongoDB Atlas (sin contraseñas, IAM; el XML timbrado va con el comprobante, D-031)
 operador (CLI, firma IAM + MFA) ──┐
 consola web (Cognito + TOTP) ─────┴──▶ /v1/admin/* ──▶ Lambda admin
 EventBridge cada hora ──▶ Lambda vigia ──▶ saldo de SW (conciliación y alarma)
@@ -223,7 +222,9 @@ La constitución pedía cancelar y no lo hacíamos. Antes de diseñar revisé la
 - **Función `seguimiento` cada 15 min**: lleva las `en_proceso` (esperando al receptor) hasta
   `cancelada` o `rechazada`, y reintenta las `pendiente` (SW no respondió, o 205) consultando primero
   al SAT para no reenviar de más. Alarma si a los 7 días el SAT no confirma.
-- **Acuse en S3** junto al XML, con el mismo Object Lock. La bitácora marca todo con
+- **Solo cancela el tenant que timbró** (tu observación en el #11): otro tenant con el mismo emisor
+  puede consultar el CFDI, pero al cancelarlo recibe 404.
+- **Acuse en la respuesta** (`acuse`) y guardado en la base, igual que el XML de la spec 011. La bitácora marca todo con
   `operacion: "cancelacion"`; no se factura, y `/v1/uso` cuenta `cancelados` aparte.
 - **Fuera por ahora:** aceptar o rechazar cancelaciones como receptor, cancelación masiva (requiere
   firmar con el CSD) y la conciliación diaria de todos los CFDI contra el SAT.
@@ -266,7 +267,7 @@ ni guardamos credenciales reales en él.
 |---|---|
 | Cargar los catálogos oficiales del SAT en pruebas (005, T007b) | Ya se validaron en local con los archivos reales (46 de 46 catálogos). Falta en AWS |
 | Timbrar los cuatro tipos con `EKU9003173C9` (002, T014) | Hay que confirmar que SW acepta el XML con los atributos de sello vacíos (D-020). Solo se puede confirmar contra SW real |
-| Timbrar `testdata/cfdi/nomina.json` y confirmar la plantilla de PDF `nomina12` (004, T007, D-023) | Igual: requiere SW real |
+| Timbrar `testdata/cfdi/nomina.json` y revisar el XML de la respuesta (004, T007, D-023; sin PDF desde D-031) | Igual: requiere SW real |
 | Quickstart de administración en pruebas (003, T023) | Requiere el ambiente desplegado |
 | Validar la regla FIEL contra CSD con certificados reales del SAT (D-013) | Las pruebas usan certificados sintéticos |
 | Escenarios de despliegue, alarmas por correo y verificación de Atlas sin contraseñas (001: T026, T029, T045, T059, T064) | Requieren AWS, Atlas y el correo de alarmas |

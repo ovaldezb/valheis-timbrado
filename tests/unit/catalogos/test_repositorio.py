@@ -97,3 +97,36 @@ def test_candado(db: Any) -> None:
     # Un candado vencido (carga que murió) se puede tomar
     db["catalogos_cargas"].update_one({"_id": "c_Pais"}, {"$set": {"hasta": AHORA}})
     assert repo.tomar("c_Pais", "k3", luego)
+
+
+def test_reintenta_el_lote_si_se_cae_la_conexion() -> None:
+    from pymongo.errors import AutoReconnect
+
+    db = MagicMock()
+    catalogos = MagicMock()
+    tablas = {
+        "catalogos": catalogos,
+        "catalogos_meta": MagicMock(),
+        "catalogos_cargas": MagicMock(),
+    }
+    db.__getitem__.side_effect = lambda n: tablas[n]
+    catalogos.bulk_write.side_effect = [AutoReconnect("operation cancelled"), None, None]
+
+    MongoRepositorio(db).reemplazar([renglon(str(i)) for i in range(1500)], meta("c_X", "k", 1500))
+    tamanos = [len(c.args[0]) for c in catalogos.bulk_write.call_args_list]
+    assert tamanos == [1000, 1000, 500]  # el primer lote se repitió completo
+
+
+def test_se_rinde_tras_tres_intentos() -> None:
+    from pymongo.errors import AutoReconnect
+
+    db = MagicMock()
+    catalogos, metas = MagicMock(), MagicMock()
+    tablas = {"catalogos": catalogos, "catalogos_meta": metas, "catalogos_cargas": MagicMock()}
+    db.__getitem__.side_effect = lambda n: tablas[n]
+    catalogos.bulk_write.side_effect = AutoReconnect("caída")
+
+    with pytest.raises(AutoReconnect):
+        MongoRepositorio(db).reemplazar([renglon("A")], meta("c_X", "k", 1))
+    assert catalogos.bulk_write.call_count == 3
+    metas.replace_one.assert_not_called()  # la meta anterior se queda

@@ -1,0 +1,65 @@
+openapi: 3.0.3
+info:
+  title: valheis-timbrado — carga de CSD por el cliente (spec 010)
+  version: 1.0.0
+  description: >
+    Ruta de la API de tenants. Autenticación igual que el timbrado: header x-api-key con el token del
+    tenant (API key + autorizador). Errores con el mismo sobre que la spec 002
+    (specs/002-cfdi-stamping-api/contracts/cfdi.openapi.yaml#/components/schemas/Error).
+security:
+  - ApiKey: []
+paths:
+  /v1/emisores/{rfc}/csd:
+    post:
+      summary: Cargar o renovar el CSD de un RFC autorizado del tenant
+      parameters:
+        - name: rfc
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cer_base64, key_base64, password]
+              properties:
+                cer_base64: { type: string, description: "Archivo .cer del CSD en base64" }
+                key_base64: { type: string, description: "Archivo .key del CSD en base64. Solo se envía al PAC" }
+                password: { type: string, description: "Contraseña de la llave. Solo se envía al PAC; nunca se guarda ni se registra" }
+            example:
+              cer_base64: "MIIF+TCCA+GgAwIBAgIUMzAwMDEwMDAwMDA1MDAwMDM0MTYw…"
+              key_base64: "MIIFDjBABgkqhkiG9w0BBQ0wMzAbBgkqhkiG9w0BBQwwDgQI…"
+              password: "<contraseña de la llave>"
+      responses:
+        "201":
+          description: CSD cargado en el PAC y registrado en el emisor (también si ya estaba registrado)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  numero: { type: string, pattern: "^[0-9]{20}$" }
+                  valido_desde: { type: string, format: date-time }
+                  valido_hasta: { type: string, format: date-time }
+                  cargado_at: { type: string, format: date-time }
+              example:
+                numero: "30001000000500003416"
+                valido_desde: "2023-05-18T11:43:51Z"
+                valido_hasta: "2027-05-18T11:43:51Z"
+                cargado_at: "2026-12-10T18:00:00Z"
+        "401": { description: "Falta el token o no es válido (autorizador)" }
+        "403":
+          description: emisor_not_authorized. El RFC no está autorizado para el token (no revela si existe)
+        "404": { description: "not_found: el emisor autorizado no existe (igual que la carga del operador)" }
+        "422":
+          description: >
+            validation_error, igual que la carga del operador. fields[].path: cer_base64 (no es del SAT,
+            no es válido, otro RFC, e.firma, no vigente con su fecha), key_base64, password. No se llama al PAC.
+        "502": { description: "pac_error: el PAC rechazó el CSD (por ejemplo, contraseña incorrecta). detail trae el mensaje del PAC" }
+        "503": { description: "pac_unavailable o storage_unavailable: error temporal; repetir la carga es seguro" }
+components:
+  securitySchemes:
+    ApiKey: { type: apiKey, in: header, name: x-api-key }

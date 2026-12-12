@@ -13,7 +13,12 @@ if TYPE_CHECKING:
 
     from valheis_timbrado.config import Settings
 
-_TIMEOUT_MS = 2000
+# Elegir servidor falla rápido (2 s) si Atlas no está disponible. El de conexión es mayor porque
+# pymongo lo usa también como timeout del latido del monitor: con 2 s, un latido lento bajo carga
+# de escritura marca el servidor como caído y cancela las operaciones en curso (`operation
+# cancelled` en la carga de catálogos grandes).
+_SERVER_SELECTION_TIMEOUT_MS = 2000
+_CONNECT_TIMEOUT_MS = 10000
 
 # Se crea una vez y se reutiliza entre invocaciones de la misma Lambda.
 _client: MongoClient[dict[str, Any]] | None = None
@@ -53,7 +58,7 @@ def get_database(settings: Settings, ssm: SSMClient) -> Database[dict[str, Any]]
         _client = MongoClient(
             uri,
             tls=True,
-            serverSelectionTimeoutMS=_TIMEOUT_MS,
-            connectTimeoutMS=_TIMEOUT_MS,
+            serverSelectionTimeoutMS=_SERVER_SELECTION_TIMEOUT_MS,
+            connectTimeoutMS=_CONNECT_TIMEOUT_MS,
         )
     return _client[settings.database_name]

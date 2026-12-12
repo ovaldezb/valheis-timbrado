@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -164,11 +163,10 @@ type Cancelacion struct {
 	Sello8      string `bson:"sello8,omitempty"`
 	CodigoSAT   string `bson:"codigo_sat,omitempty"`
 	// Estatus es la última consulta al SAT.
-	Estatus  *EstatusSAT `bson:"estatus_sat,omitempty"`
-	AcuseKey string      `bson:"acuse_key,omitempty"`
-	// AcuseXML guarda el acuse solo si no se pudo escribir en S3, para no perderlo.
-	AcuseXML string     `bson:"acuse_xml,omitempty"`
-	Error    *ErrorInfo `bson:"error,omitempty"`
+	Estatus *EstatusSAT `bson:"estatus_sat,omitempty"`
+	// Acuse es el XML del acuse del SAT, tal como lo devolvió el PAC (D-031: sin archivos en S3).
+	Acuse string     `bson:"acuse,omitempty"`
+	Error *ErrorInfo `bson:"error,omitempty"`
 	// ProximaConsulta es cuándo la revisa el seguimiento; nil si ya no se sigue.
 	ProximaConsulta *time.Time `bson:"proxima_consulta,omitempty"`
 	Consultas       int        `bson:"consultas"`
@@ -206,8 +204,8 @@ type ResumenCancelacion struct {
 	Llave            string            `bson:"llave" json:"idempotency_key"`
 	SolicitadaAt     time.Time         `bson:"solicitada_at" json:"solicitada_at"`
 	CanceladaAt      *time.Time        `bson:"cancelada_at,omitempty" json:"cancelada_at,omitempty"`
-	AcuseKey         string            `bson:"acuse_key,omitempty" json:"-"`
-	AcuseURL         *string           `bson:"-" json:"acuse_url,omitempty"`
+	// Acuse se repite aquí para que las consultas del CFDI lo entreguen sin otra lectura.
+	Acuse string `bson:"acuse,omitempty" json:"acuse,omitempty"`
 }
 
 // EntradaCancelacion es una solicitud de cancelación ya autenticada.
@@ -234,11 +232,12 @@ type ResultadoCancelacion struct {
 	CodigoSAT        string            `json:"codigo_sat,omitempty"`
 	MensajeSAT       string            `json:"mensaje_sat,omitempty"`
 	EstatusSAT       *EstatusSAT       `json:"estatus_sat,omitempty"`
-	AcuseURL         *string           `json:"acuse_url"`
-	SolicitadaAt     time.Time         `json:"solicitada_at"`
-	CanceladaAt      *time.Time        `json:"cancelada_at,omitempty"`
-	Historial        []Paso            `json:"historial"`
-	Error            *ErrorInfo        `json:"error,omitempty"`
+	// Acuse es el XML del acuse del SAT; ausente si el PAC no lo devolvió.
+	Acuse        string     `json:"acuse,omitempty"`
+	SolicitadaAt time.Time  `json:"solicitada_at"`
+	CanceladaAt  *time.Time `json:"cancelada_at,omitempty"`
+	Historial    []Paso     `json:"historial"`
+	Error        *ErrorInfo `json:"error,omitempty"`
 	// Reintento indica que se devolvió un resultado guardado.
 	Reintento bool `json:"-"`
 }
@@ -311,12 +310,10 @@ func Sello8(xml []byte) (string, error) {
 	return string(m[1][len(m[1])-8:]), nil
 }
 
-func (s *Service) consultaSAT(ctx context.Context, comp Comprobante) (ConsultaSAT, error) {
-	xml, err := s.Archivos.Leer(ctx, comp.XMLKey)
-	if err != nil {
-		return ConsultaSAT{}, err
-	}
-	sello, err := Sello8(xml)
+// consultaSAT arma la consulta con el sello del XML guardado. Los comprobantes anteriores a la spec
+// 011 no tienen XML en la base: devuelven errSinSello.
+func consultaSAT(comp Comprobante) (ConsultaSAT, error) {
+	sello, err := Sello8(comp.XML)
 	if err != nil {
 		return ConsultaSAT{}, err
 	}
@@ -366,6 +363,12 @@ func (s *Service) cancelar(ctx context.Context, in EntradaCancelacion, ev Evento
 		return ResultadoCancelacion{}, unavailable(err)
 	case !slices.Contains(in.Emisores, comp.RFC):
 		return rechazo(noEncontrado()) // FR-024: no se revela que existe
+	case comp.TenantID != in.TenantID:
+		// Cancelar es irreversible: a diferencia de la consulta, solo puede hacerlo el tenant que
+		// timbró, aunque otro tenga autorizado el mismo emisor (D-029).
+		s.Log.Warn("cancelación de un CFDI de otro tenant", "event", "cancelacion_otro_tenant",
+			"tenant_id", in.TenantID, "uuid", uuid)
+		return rechazo(noEncontrado())
 	}
 	ev.RFCEmisor, ev.RFCReceptor, ev.Tipo, ev.Serie, ev.Folio, ev.Moneda = comp.RFC, comp.ReceptorRFC,
 		string(comp.Tipo), comp.Serie, comp.Folio, comp.Moneda
@@ -397,7 +400,7 @@ func (s *Service) cancelar(ctx context.Context, in EntradaCancelacion, ev Evento
 
 	// Consulta previa al SAT. No liga la llave: si el CFDI no se puede cancelar, el cliente cancela
 	// primero los relacionados y reintenta con la misma llave.
-	if q, err := s.consultaSAT(ctx, comp); err != nil {
+	if q, err := consultaSAT(comp); err != nil {
 		s.Log.Warn("sin consulta previa al SAT", "uuid", uuid, "error", err.Error())
 	} else {
 		c.Sello8 = q.Sello8
@@ -514,7 +517,7 @@ func (s *Service) cancelacionExistente(ctx context.Context, c Cancelacion, h str
 	case CancCancelada, CancEnProceso:
 		ev.Evento, ev.Estatus = EvReintento, EstatusExito
 		s.registrar(ctx, ev)
-		r := s.resultadoCancelacion(ctx, c)
+		r := resultadoCancelacion(c)
 		r.Reintento = true
 		return r, nil
 	}
@@ -569,7 +572,7 @@ func (s *Service) enviarCancelacion(ctx context.Context, c Cancelacion, ev Event
 	}
 	c.CodigoSAT = a.Codigo
 	if len(a.Acuse) > 0 {
-		s.guardarAcuse(ctx, &c, a.Acuse)
+		c.Acuse = string(a.Acuse)
 	}
 	switch a.Codigo {
 	case "201":
@@ -602,17 +605,6 @@ func (s *Service) enviarCancelacion(ctx context.Context, c Cancelacion, ev Event
 		Mensaje: "El SAT rechazó la cancelación: " + msg, Detalle: detalle}, ev)
 }
 
-// guardarAcuse escribe el acuse en S3 junto al XML; si falla, lo conserva en la base.
-func (s *Service) guardarAcuse(ctx context.Context, c *Cancelacion, acuse []byte) {
-	key := fmt.Sprintf("cfdi/%s/%s/%s-cancelacion-%s.xml", c.RFC, s.now().In(zonaMX).Format("2006/01"), c.UUID, c.ID[:12])
-	if err := s.Archivos.Guardar(ctx, key, acuse, "application/xml"); err != nil {
-		s.Log.Error("no se guardó el acuse en S3; queda en la base", "event", "acuse_write_failed", "uuid", c.UUID, "error", err.Error())
-		c.AcuseXML = string(acuse)
-		return
-	}
-	c.AcuseKey, c.AcuseXML = key, ""
-}
-
 func (s *Service) enProcesoSAT(ctx context.Context, c Cancelacion, ev Evento) ResultadoCancelacion {
 	now := s.now()
 	if c.Estado != CancEnProceso {
@@ -623,7 +615,7 @@ func (s *Service) enProcesoSAT(ctx context.Context, c Cancelacion, ev Evento) Re
 	s.guardarCancelacion(ctx, c)
 	ev.Evento, ev.Estatus = EvCancelacionSolicitada, EstatusExito
 	s.registrar(ctx, ev)
-	return s.resultadoCancelacion(ctx, c)
+	return resultadoCancelacion(c)
 }
 
 func (s *Service) cancelada(ctx context.Context, c Cancelacion, ev Evento) ResultadoCancelacion {
@@ -633,7 +625,7 @@ func (s *Service) cancelada(ctx context.Context, c Cancelacion, ev Evento) Resul
 	s.guardarCancelacion(ctx, c)
 	ev.Evento, ev.Estatus = EvCancelado, EstatusExito
 	s.registrar(ctx, ev)
-	return s.resultadoCancelacion(ctx, c)
+	return resultadoCancelacion(c)
 }
 
 func (s *Service) pendienteCancelacion(ctx context.Context, c Cancelacion, ev Evento, espera time.Duration, e *ErrorInfo) ResultadoCancelacion {
@@ -644,7 +636,7 @@ func (s *Service) pendienteCancelacion(ctx context.Context, c Cancelacion, ev Ev
 	s.guardarCancelacion(ctx, c)
 	ev.Evento, ev.Estatus, ev.Error = EvCancelacionPendiente, EstatusPendiente, e
 	s.registrar(ctx, ev)
-	return s.resultadoCancelacion(ctx, c)
+	return resultadoCancelacion(c)
 }
 
 // rechazarCancelacion es definitivo para la llave y libera el CFDI para otra cancelación.
@@ -655,7 +647,7 @@ func (s *Service) rechazarCancelacion(ctx context.Context, c Cancelacion, e *Err
 	s.guardarCancelacion(ctx, c)
 	ev.Evento, ev.Estatus, ev.Error = EvCancelacionRechazada, EstatusError, paraBitacora(ev.Tipo, e)
 	s.registrar(ctx, ev)
-	return s.resultadoCancelacion(ctx, c)
+	return resultadoCancelacion(c)
 }
 
 // guardarCancelacion persiste la cancelación y el resumen del comprobante. Un fallo queda en el
@@ -666,28 +658,16 @@ func (s *Service) guardarCancelacion(ctx context.Context, c Cancelacion) {
 		s.Log.Error("no se guardó la cancelación", "event", "state_write_failed", "uuid", c.UUID, "estado", string(c.Estado), "error", err.Error())
 	}
 	r := ResumenCancelacion{Estado: c.Estado, Motivo: c.Motivo, FolioSustitucion: c.FolioSustitucion, Llave: c.Llave,
-		SolicitadaAt: c.CreatedAt, CanceladaAt: c.CanceladaAt, AcuseKey: c.AcuseKey}
+		SolicitadaAt: c.CreatedAt, CanceladaAt: c.CanceladaAt, Acuse: c.Acuse}
 	if err := s.Comprobantes.ActualizarCancelacion(ctx, c.UUID, r); err != nil {
 		s.Log.Error("no se actualizó la cancelación del comprobante", "event", "state_write_failed", "uuid", c.UUID, "error", err.Error())
 	}
 }
 
-func (s *Service) acuseURL(ctx context.Context, key string) *string {
-	if key == "" {
-		return nil
-	}
-	u, err := s.Archivos.URL(ctx, key, URLTTL)
-	if err != nil {
-		s.Log.Error("no se firmó la URL del acuse", "key", key, "error", err.Error())
-		return nil
-	}
-	return &u
-}
-
-func (s *Service) resultadoCancelacion(ctx context.Context, c Cancelacion) ResultadoCancelacion {
+func resultadoCancelacion(c Cancelacion) ResultadoCancelacion {
 	r := ResultadoCancelacion{Estado: c.Estado, UUID: c.UUID, Emisor: c.RFC, Tipo: string(c.Tipo), Motivo: c.Motivo,
 		FolioSustitucion: c.FolioSustitucion, Llave: c.Llave, CodigoSAT: c.CodigoSAT, EstatusSAT: c.Estatus,
-		AcuseURL: s.acuseURL(ctx, c.AcuseKey), SolicitadaAt: c.CreatedAt, CanceladaAt: c.CanceladaAt,
+		Acuse: c.Acuse, SolicitadaAt: c.CreatedAt, CanceladaAt: c.CanceladaAt,
 		Historial: c.Historial, Error: c.Error}
 	if c.CodigoSAT != "" {
 		r.MensajeSAT = MensajeCodigo(c.CodigoSAT)
@@ -709,9 +689,11 @@ func (s *Service) EstatusSATDe(ctx context.Context, a Acceso, uuid string) (Esta
 	if err != nil {
 		return EstatusSAT{}, err
 	}
-	q, err := s.consultaSAT(ctx, comp)
+	q, err := consultaSAT(comp)
 	if err != nil {
-		return EstatusSAT{}, apperr.Wrap(apperr.Unavailable, "storage_unavailable", "No se pudo leer el XML del comprobante", err)
+		// Reintentar no lo arregla: es un comprobante anterior a la spec 011, sin XML en la base.
+		return EstatusSAT{}, apperr.New(apperr.Conflict, "sin_sello",
+			"El comprobante no tiene el sello guardado y no se puede consultar al SAT; consúltalo en el portal del SAT")
 	}
 	st, err := s.Cancelador.EstatusSAT(ctx, q)
 	if err != nil {
@@ -814,7 +796,3 @@ func intervalo(consultas int) time.Duration {
 }
 
 func ptrTime(t time.Time) *time.Time { return &t }
-
-// zonaMX fecha los acuses en la hora del centro de México (UTC-6 todo el año desde 2022; no
-// depende de tzdata en la Lambda).
-var zonaMX = time.FixedZone("CST", -6*3600)

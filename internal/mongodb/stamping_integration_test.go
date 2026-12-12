@@ -1,6 +1,7 @@
 package mongodb
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -76,21 +77,19 @@ func TestComprobanteStore(t *testing.T) {
 	s := ComprobanteStore{DB: dbFunc(t)}
 	c := stamping.Comprobante{UUID: "U1", TenantID: "t1", RFC: "EKU9003173C9", Tipo: emisor.Ingreso, Serie: "F", Folio: 1,
 		Total: "5800.00", Moneda: "MXN", Relacionados: []stamping.Relacionado{{UUID: "X", TipoRelacion: "01"}},
-		XMLKey: "cfdi/x.xml", CreatedAt: now}
+		XML: []byte(xmlConAcentos), CreatedAt: now}
 	if err := s.Guardar(ictx, c); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Guardar(ictx, c); err != nil { // reintento idempotente
 		t.Fatal(err)
 	}
-	if err := s.ActualizarPDF(ictx, "U1", "cfdi/x.pdf"); err != nil {
-		t.Fatal(err)
-	}
+	// El XML se guarda y se lee byte a byte (spec 011, FR-005).
 	got, err := s.PorUUID(ictx, "U1")
-	if err != nil || got.PDFKey != "cfdi/x.pdf" || got.Relacionados[0].TipoRelacion != "01" {
+	if err != nil || !bytes.Equal(got.XML, []byte(xmlConAcentos)) || got.Relacionados[0].TipoRelacion != "01" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if got, err := s.PorSerieFolio(ictx, "EKU9003173C9", "F", 1); err != nil || got.UUID != "U1" {
+	if got, err := s.PorSerieFolio(ictx, "EKU9003173C9", "F", 1); err != nil || got.UUID != "U1" || !bytes.Equal(got.XML, []byte(xmlConAcentos)) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if _, err := s.PorSerieFolio(ictx, "EKU9003173C9", "F", 2); !errors.Is(err, stamping.ErrNotFound) {
@@ -101,7 +100,25 @@ func TestComprobanteStore(t *testing.T) {
 	if err := s.Guardar(ictx, c); err == nil {
 		t.Fatal("se esperaba violación del índice único")
 	}
+
+	// Un comprobante timbrado antes de la spec 011 tiene xml_key/pdf_key y no xml: se lee sin
+	// error y sin XML (research R5).
+	db, err := s.DB(ictx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Collection("comprobantes").InsertOne(ictx, bson.M{"_id": "U9", "tenant_id": "t1",
+		"rfc": "EKU9003173C9", "serie": "F", "folio": int64(9), "xml_key": "cfdi/viejo.xml", "pdf_key": "cfdi/viejo.pdf"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.PorUUID(ictx, "U9"); err != nil || got.UUID != "U9" || got.XML != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
 }
+
+// xmlConAcentos tiene acentos, ñ, entidades y comillas, que deben sobrevivir la ida y vuelta.
+const xmlConAcentos = `<?xml version="1.0" encoding="utf-8"?><cfdi:Comprobante Nombre="PEÑA &amp; ASOCIADOS" ` +
+	`Descripcion="Camión &quot;rápido&quot;"><tfd:TimbreFiscalDigital UUID="U1"/></cfdi:Comprobante>`
 
 func TestFolioCounter(t *testing.T) {
 	db := dbFunc(t)
@@ -243,7 +260,7 @@ func TestStampingSinBase(t *testing.T) {
 	sol, comp, fol, bit := SolicitudStore{fail}, ComprobanteStore{fail}, FolioCounter{fail}, BitacoraStore{fail}
 	errs := []error{
 		sol.Crear(ictx, stamping.Solicitud{}), sol.Guardar(ictx, stamping.Solicitud{}),
-		comp.Guardar(ictx, stamping.Comprobante{}), comp.ActualizarPDF(ictx, "u", "k"),
+		comp.Guardar(ictx, stamping.Comprobante{}),
 		bit.Registrar(ictx, stamping.Evento{}),
 	}
 	_, err := sol.Obtener(ictx, "x")

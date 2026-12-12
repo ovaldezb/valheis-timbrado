@@ -16,8 +16,9 @@ func (e env) timbrar(t *testing.T) string {
 		t.Fatalf("%d %v", st, out)
 	}
 	uuid := out["uuid"].(string)
-	key := e.mem.Comprobantes.M[uuid].XMLKey
-	e.mem.Archivos.M[key] = bytes.Replace(e.mem.Archivos.M[key], []byte(`Sello=""`), []byte(`Sello="selloDePrueba1234"`), 1)
+	comp := e.mem.Comprobantes.M[uuid]
+	comp.XML = bytes.Replace(comp.XML, []byte(`Sello=""`), []byte(`Sello="selloDePrueba1234"`), 1)
+	e.mem.Comprobantes.M[uuid] = comp
 	return uuid
 }
 
@@ -33,7 +34,7 @@ func TestCancelarPorHTTP(t *testing.T) {
 	}
 	st, out, resp := e.call(t, req{method: "POST", path: path, body: `{"motivo":"02"}`, llave: "c-1", userAgent: "erp/1.0"})
 	if st != 202 || out["estado"] != "en_proceso" || out["codigo_sat"] != "201" || out["idempotency_key"] != "c-1" ||
-		out["acuse_url"] == nil || resp.Headers["Cache-Control"] != "no-store" {
+		!strings.Contains(out["acuse"].(string), "EstatusUUID") || resp.Headers["Cache-Control"] != "no-store" {
 		t.Fatalf("%d %v", st, out)
 	}
 	ev := e.mem.Bitacora.Eventos[len(e.mem.Bitacora.Eventos)-1]

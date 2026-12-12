@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// XML genera el CFDI sin sellar que se envía al PAC: declara los namespaces y el schemaLocation de
-// los complementos presentes y deja Sello, NoCertificado y Certificado vacíos para que el PAC los
+// XML genera el CFDI sin sellar que se envía al PAC: declara en cfdi:Comprobante los namespaces y
+// el schemaLocation de los complementos presentes (SW exige los xmlns en el nodo raíz, CO1002) y deja Sello, NoCertificado y Certificado vacíos para que el PAC los
 // llene con el CSD del emisor. No modifica c.
 func (c *Comprobante) XML() ([]byte, error) {
 	out := *c
@@ -15,27 +15,20 @@ func (c *Comprobante) XML() ([]byte, error) {
 	out.XmlnsXsi = NSXsi
 	out.Sello, out.NoCertificado, out.Certificado = "", "", ""
 	loc := []string{NSCfdi, XSDCfdi}
-	if c.Complemento != nil {
-		comp := *c.Complemento
+	out.XmlnsCartaPorte, out.XmlnsPagos, out.XmlnsNomina = "", "", ""
+	if comp := c.Complemento; comp != nil {
 		if comp.CartaPorte != nil {
-			cp := *comp.CartaPorte
-			cp.Xmlns = NSCartaPorte
-			comp.CartaPorte = &cp
+			out.XmlnsCartaPorte = NSCartaPorte
 			loc = append(loc, NSCartaPorte, XSDCartaPorte)
 		}
 		if comp.Pagos != nil {
-			p := *comp.Pagos
-			p.Xmlns = NSPagos
-			comp.Pagos = &p
+			out.XmlnsPagos = NSPagos
 			loc = append(loc, NSPagos, XSDPagos)
 		}
 		if comp.Nomina != nil {
-			n := *comp.Nomina
-			n.Xmlns = NSNomina
-			comp.Nomina = &n
+			out.XmlnsNomina = NSNomina
 			loc = append(loc, NSNomina, XSDNomina)
 		}
-		out.Complemento = &comp
 	}
 	out.SchemaLocation = strings.Join(loc, " ")
 

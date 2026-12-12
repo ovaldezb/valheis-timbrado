@@ -6,6 +6,8 @@ info:
     API de tenants (spec 002). Autenticación con el header x-api-key (token del tenant). El cuerpo
     del timbrado es el cfdi:Comprobante en convención XML→JSON: atributos con "@", todos los valores
     como cadena. Serie, Folio y los datos del emisor los asigna el servicio.
+    La carga del CSD por el cliente (POST /v1/emisores/{rfc}/csd) usa el mismo token y tiene su propio
+    contrato: specs/010-csd-cliente/contracts/csd.openapi.yaml.
 security:
   - ApiKey: []
 paths:
@@ -151,8 +153,12 @@ components:
         moneda: { type: string }
         idempotency_key: { type: string }
         referencia: { type: string, description: "X-Referencia, si se envió (spec 008)" }
-        xml_url: { type: string, description: "URL prefirmada, 15 minutos" }
-        pdf_url: { type: string, nullable: true, description: null si el PDF sigue pendiente }
+        xml:
+          type: string
+          description: >-
+            XML timbrado completo, tal como lo devolvió el PAC (con el TimbreFiscalDigital). Solo
+            cuando estado es "timbrada". El emisor debe conservarlo 5 años (CFF art. 30): la
+            plataforma no guarda archivos ni genera PDF (spec 011).
         error: { $ref: "#/components/schemas/Error/properties/error" }
         cancelacion:
           type: object
@@ -164,7 +170,7 @@ components:
             idempotency_key: { type: string }
             solicitada_at: { type: string, format: date-time }
             cancelada_at: { type: string, format: date-time }
-            acuse_url: { type: string, description: "URL prefirmada del acuse del SAT, 15 minutos" }
+            acuse: { type: string, description: "XML del acuse del SAT, tal como lo devolvió el PAC; ausente si no lo hubo" }
     SolicitudCancelacion:
       type: object
       required: [motivo]
@@ -197,7 +203,7 @@ components:
         codigo_sat: { type: string, description: "Código de folio del SAT: 201 recibida, 202 ya cancelado, 205 aún no registrado…" }
         mensaje_sat: { type: string }
         estatus_sat: { $ref: "#/components/schemas/EstatusSAT" }
-        acuse_url: { type: string, nullable: true }
+        acuse: { type: string, description: "XML del acuse del SAT, tal como lo devolvió el PAC; ausente si no lo hubo (p. ej. ya estaba cancelado por fuera)" }
         solicitada_at: { type: string, format: date-time }
         cancelada_at: { type: string, format: date-time }
         historial: { type: array, items: { type: object, properties: { estado: { type: string }, at: { type: string, format: date-time } } } }

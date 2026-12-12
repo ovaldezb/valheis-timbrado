@@ -29,7 +29,7 @@ Además, la cancelación del SAT tiene particularidades que un cliente no deber�
 3. **Como integrador**, si el CFDI no se puede cancelar porque tiene relacionados vigentes, recibo
    `409 no_cancelable` con sus UUID. Los cancelo primero y reintento con la misma llave.
 4. **Como integrador**, consulto `GET /v1/cfdi/{uuid}` y veo el estado de la cancelación y el
-   enlace al acuse. Con `GET /v1/cfdi/{uuid}/estatus-sat` veo lo que el SAT dice en ese momento.
+   acuse. Con `GET /v1/cfdi/{uuid}/estatus-sat` veo lo que el SAT dice en ese momento.
 5. **Como integrador**, sustituyo una factura con errores: timbro la nueva relacionando la original
    con `TipoRelacion 04` y cancelo la original con motivo `01` y el UUID nuevo.
 6. **Como operador**, no tengo que perseguir cancelaciones: una función revisa cada 15 minutos las
@@ -45,7 +45,8 @@ Además, la cancelación del SAT tiene particularidades que un cliente no deber�
   `{"motivo": "01|02|03|04", "folio_sustitucion": "<uuid>"}`. `folio_sustitucion` es obligatorio
   con `01` y prohibido con los demás. Llaves desconocidas en el cuerpo se rechazan (422).
 - **FR-002** Solo se cancelan CFDI timbrados por la plataforma. El emisor del CFDI debe estar
-  autorizado para el token; si no, 404 sin revelar que existe (FR-024 de la spec 002).
+  autorizado para el token **y el CFDI debe haberlo timbrado el mismo tenant**; si no, 404 sin revelar
+  que existe (FR-024 de la spec 002). La consulta sigue siendo por emisor; cancelar es irreversible.
 - **FR-003** Idempotencia: llave por tenant + emisor + `Idempotency-Key`, separada de las de
   timbrado. La misma llave con otro motivo o folio responde `409 idempotency_conflict`. Un
   reintento devuelve el resultado guardado sin llamar al PAC.
@@ -67,9 +68,9 @@ Además, la cancelación del SAT tiene particularidades que un cliente no deber�
   - cualquier otro → `rechazada` (502), con el código y su mensaje en `detail`. Los 3xx (usuario o
     certificado) son responsabilidad de `configuracion`; los demás, del `cliente`.
   - Sin respuesta del PAC (timeout, 5xx) → `pendiente`, se revisa en 15 min.
-- **FR-008** El acuse del SAT se guarda en S3 junto al XML
-  (`cfdi/<rfc>/<aaaa>/<mm>/<uuid>-cancelacion-<id>.xml`, Object Lock). Si S3 falla, se guarda en la
-  base y se alerta.
+- **FR-008** El acuse del SAT se guarda en la base con la cancelación y se entrega completo en el
+  campo `acuse`, tal como lo devolvió SW (mismo modelo que el XML timbrado, spec 011 y D-031). No se
+  escribe en S3.
 - **FR-009** Seguimiento cada 15 min (función `seguimiento`):
   - `en_proceso`: consulta al SAT. `Cancelado` → `cancelada`; `Solicitud rechazada` → `rechazada`
     (`rechazada_por_receptor`); otro → siguiente consulta (10–15 min la primera hora, luego cada
@@ -78,14 +79,15 @@ Además, la cancelación del SAT tiene particularidades que un cliente no deber�
     reenvía la solicitud.
   - Más de 7 días sin confirmar → log `cancelacion_sin_confirmar` y alarma.
 - **FR-010** `GET /v1/cfdi/{uuid}` devuelve `cancelacion` (estado, motivo, llave, fechas y
-  `acuse_url` de 15 min). `GET /v1/cfdi/{uuid}/estatus-sat` consulta al SAT en línea.
+  `acuse`). `GET /v1/cfdi/{uuid}/estatus-sat` consulta al SAT en línea; un comprobante sin XML en la
+  base (anterior a la spec 011) responde `409 sin_sello`.
 - **FR-011** Bitácora con `operacion: "cancelacion"` y los eventos `cancelacion_solicitada`,
   `cancelado`, `cancelacion_rechazada` y `cancelacion_pendiente` (más `conflicto_idempotencia`,
   `reintento_idempotente`, `en_proceso` y `falla_plataforma`). Las cancelaciones no son timbres
   facturables (FR-006 de la spec 007 no cambia). `/v1/uso` agrega `cancelados` y ya no cuenta los
   rechazos de cancelación como rechazos de timbrado.
 - **FR-012** Alarmas: errores del seguimiento (3 ejecuciones seguidas), incidentes de cancelación
-  (sin confirmar, estado o acuse sin escribir) y `cancel_pending` en la alarma de pendientes.
+  (sin confirmar o estado sin escribir) y `cancel_pending` en la alarma de pendientes.
 
 ## Fuera de alcance
 

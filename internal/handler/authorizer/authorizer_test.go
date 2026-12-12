@@ -85,7 +85,7 @@ func TestAllow(t *testing.T) {
 		t.Errorf("%+v", resp)
 	}
 	if resp.Context["tenantId"] != "acme" || resp.Context["emisores"] != "EKU9003173C9,IIA040805DZ4" ||
-		resp.Context["tokenLast4"] != tenancy.Last4(valid) {
+		resp.Context["last4"] != tenancy.Last4(valid) {
 		t.Errorf("context = %v", resp.Context)
 	}
 	if strings.Contains(logs, valid) || !strings.Contains(logs, `"last4":"AAAA"`) {

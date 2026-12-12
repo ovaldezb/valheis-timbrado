@@ -57,7 +57,7 @@ La función `valheis-timbrado-<stage>-seguimiento` revisa cada 15 minutos las ca
 | Alarma | Qué significa | Qué hacer |
 |---|---|---|
 | `seguimiento-errors` | El seguimiento falló 3 veces seguidas (45 min) | Revisar su log: casi siempre Atlas |
-| `cancelacion-incidents` | `cancelacion_sin_confirmar` (más de 7 días sin respuesta del SAT), `state_write_failed`, `acuse_write_failed` o `bitacora_write_failed` | Ver abajo |
+| `cancelacion-incidents` | `cancelacion_sin_confirmar` (más de 7 días sin respuesta del SAT), `state_write_failed` o `bitacora_write_failed` | Ver abajo |
 
 **`cancelacion_sin_confirmar`**: consultar el CFDI en el portal del SAT. Si está cancelado, el
 seguimiento lo verá en su siguiente consulta; si sigue vigente sin solicitud, avisar al cliente.
@@ -67,8 +67,11 @@ db.cancelaciones.find({estado: {$in: ["pendiente", "en_proceso"]}, created_at: {
   {tenant_id: 1, rfc: 1, uuid: 1, llave: 1, estado: 1, codigo_sat: 1, estatus_sat: 1, consultas: 1})
 ```
 
-**`acuse_write_failed`**: el acuse quedó en `cancelaciones.acuse_xml`. Subirlo a S3 con la llave del
-log y poner `acuse_key` (y quitar `acuse_xml`) desde Atlas con el usuario `-admin`.
+**Un cliente recibe `404` al cancelar un CFDI que sí puede consultar**: lo timbró otro tenant con el
+mismo emisor (log `cancelacion_otro_tenant`). Cancelar es irreversible, así que solo lo hace el tenant
+que timbró (D-029). Lo pide ese tenant.
+
+**Dónde está el acuse**: en `cancelaciones.acuse` y en `comprobantes.cancelacion.acuse` (D-031).
 
 ## Folios
 
@@ -79,7 +82,8 @@ tiene efecto fiscal. Para empezar una serie en otro número: `vt PUT
 
 ## Archivos
 
-XML y PDF viven en `valheis-timbrado-<stage>-cfdi-<cuenta>` bajo `cfdi/<rfc>/<aaaa>/<mm>/<uuid>.xml|pdf`
-(y los acuses de cancelación, `<uuid>-cancelacion-<id>.xml`, con el mes de la cancelación),
-con Object Lock de 5 años (CFF art. 30) y versionado. Nadie los borra. Si un PDF falta, la consulta
-por UUID lo vuelve a generar.
+El XML timbrado se guarda con el comprobante en MongoDB (`comprobantes.xml`) y se entrega en la
+respuesta y en las consultas (D-031); el acuse de cancelación, igual. No se generan PDF ni se escriben archivos en S3. El bucket
+`valheis-timbrado-<stage>-cfdi-<cuenta>` se conserva con su Object Lock: bajo `cfdi/` quedan los
+archivos de los comprobantes timbrados en pruebas antes de la spec 011 (sin migrar), y bajo
+`catalogos/` los archivos del SAT.

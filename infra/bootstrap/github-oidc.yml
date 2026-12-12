@@ -544,6 +544,7 @@ Resources:
                   - apigateway:PUT
                   - apigateway:PATCH
                   - apigateway:DELETE
+                  - apigateway:UpdateRestApiPolicy # política de recurso de la API (D-004); no la cubren los verbos HTTP
                 Resource:
                   - "arn:aws:apigateway:us-east-1::/restapis"
                   - "arn:aws:apigateway:us-east-1::/restapis/*"
@@ -1252,6 +1253,7 @@ Resources:
                   - apigateway:PUT
                   - apigateway:PATCH
                   - apigateway:DELETE
+                  - apigateway:UpdateRestApiPolicy # política de recurso de la API (D-004); no la cubren los verbos HTTP
                 Resource:
                   - "arn:aws:apigateway:us-west-1::/restapis"
                   - "arn:aws:apigateway:us-west-1::/restapis/*"

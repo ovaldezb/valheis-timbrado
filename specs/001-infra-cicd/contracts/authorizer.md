@@ -65,7 +65,8 @@ en 503 sin detalles internos.
   },
   "context": {
     "tenantId": "<tenant_id>",
-    "emisores": "EKU9003173C9,IIA040805DZ4"
+    "emisores": "EKU9003173C9,IIA040805DZ4",
+    "last4": "<últimos 4 del token>"
   }
 }
 ```
@@ -73,6 +74,7 @@ en 503 sin detalles internos.
 - `context` solo admite valores escalares, así que `emisores` va separado por comas.
 - El spec 002 usa `tenantId` para registrar cada comprobante, contar lo timbrado por tenant y
   acotar la idempotencia, y usa `emisores` para FR-004 (emisores permitidos).
+- `last4` identifica el token en la auditoría de la carga de CSD por el cliente (spec 010, D-030).
 - Ningún componente acepta `tenantId` desde headers ni desde el payload.
 
 ## Aislamiento

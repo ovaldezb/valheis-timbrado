@@ -23,8 +23,8 @@ func timbradoConSello(t *testing.T, e *entorno) Comprobante {
 		t.Fatalf("%+v", apperr.As(err))
 	}
 	comp := e.mem.Comprobantes.M[r.UUID]
-	xml := e.mem.Archivos.M[comp.XMLKey]
-	e.mem.Archivos.M[comp.XMLKey] = bytes.Replace(xml, []byte(`Sello=""`), []byte(`Sello="AAAAselloFINAL123"`), 1)
+	comp.XML = bytes.Replace(comp.XML, []byte(`Sello=""`), []byte(`Sello="AAAAselloFINAL123"`), 1)
+	e.mem.Comprobantes.M[r.UUID] = comp
 	e.mem.Bitacora.Eventos = nil
 	return comp
 }
@@ -52,7 +52,7 @@ func TestCancelarSinAceptacion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%+v", apperr.As(err))
 	}
-	if r.Estado != CancCancelada || r.CodigoSAT != "201" || r.CanceladaAt == nil || r.AcuseURL == nil ||
+	if r.Estado != CancCancelada || r.CodigoSAT != "201" || r.CanceladaAt == nil || !strings.Contains(r.Acuse, "<EstatusUUID>201") ||
 		r.Motivo != "02" || r.Llave != "c-1" || r.UUID != comp.UUID || r.Reintento {
 		t.Fatalf("resultado = %+v", r)
 	}
@@ -65,13 +65,10 @@ func TestCancelarSinAceptacion(t *testing.T) {
 	}
 	c := e.mem.Cancelaciones.Unica()
 	if c.ID != IDCancelacion("t1", rfcPrueba, "c-1") || c.Activa != comp.UUID || c.ProximaConsulta != nil ||
-		!strings.HasPrefix(c.AcuseKey, "cfdi/EKU9003173C9/2026/12/"+comp.UUID+"-cancelacion-") {
+		c.Acuse != r.Acuse {
 		t.Fatalf("cancelación = %+v", c)
 	}
-	if _, ok := e.mem.Archivos.M[c.AcuseKey]; !ok {
-		t.Fatal("el acuse no quedó en S3")
-	}
-	if rc := e.mem.Comprobantes.M[comp.UUID].Cancelacion; rc == nil || rc.Estado != CancCancelada || rc.AcuseKey != c.AcuseKey {
+	if rc := e.mem.Comprobantes.M[comp.UUID].Cancelacion; rc == nil || rc.Estado != CancCancelada || rc.Acuse != c.Acuse {
 		t.Fatalf("resumen = %+v", rc)
 	}
 	ev := e.mem.Bitacora.Eventos
@@ -81,7 +78,7 @@ func TestCancelarSinAceptacion(t *testing.T) {
 	}
 	// La consulta del comprobante trae la cancelación con su acuse.
 	res, err := e.svc.PorUUID(ctx, Acceso{TenantID: "t1", Emisores: []string{rfcPrueba}}, comp.UUID)
-	if err != nil || res.Cancelacion == nil || res.Cancelacion.Estado != CancCancelada || res.Cancelacion.AcuseURL == nil {
+	if err != nil || res.Cancelacion == nil || res.Cancelacion.Estado != CancCancelada || res.Cancelacion.Acuse != r.Acuse {
 		t.Fatalf("consulta = %+v %v", res.Cancelacion, err)
 	}
 	// Reintento con la misma llave: el mismo resultado, sin llamar al PAC.
@@ -294,11 +291,6 @@ func TestIdempotenciaDeCancelacion(t *testing.T) {
 	if len(e.mem.Cancelador.Cancelaciones) != 1 {
 		t.Fatal("solo una llamada al PAC")
 	}
-	// La misma llave en otro tenant es otra cancelación (y choca con la activa).
-	in := e.cancelacion(comp.UUID, "c-1", motivo02)
-	in.TenantID = "t2"
-	_, err = e.svc.Cancelar(ctx, in)
-	tipoErr(t, err, apperr.Conflict, "cancelacion_en_curso")
 }
 
 func TestCodigosDelSAT(t *testing.T) {
@@ -414,7 +406,7 @@ func TestYaCanceladoAnteElSAT(t *testing.T) {
 	comp := timbradoConSello(t, e)
 	e.mem.Cancelador.Estatus = []EstatusFake{estatus(SATCancelado, "Cancelable sin aceptación", "Cancelado sin aceptación")}
 	r, err := e.svc.Cancelar(ctx, e.cancelacion(comp.UUID, "c-1", motivo02))
-	if err != nil || r.Estado != CancCancelada || r.AcuseURL != nil {
+	if err != nil || r.Estado != CancCancelada || r.Acuse != "" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if len(e.mem.Cancelador.Cancelaciones) != 0 {
@@ -426,7 +418,8 @@ func TestSinConsultaPreviaSigueCancelando(t *testing.T) {
 	e := nuevo(t)
 	comp := timbradoConSello(t, e)
 	// XML sin sello: no hay consulta al SAT, pero sí cancelación; el seguimiento no puede consultar.
-	e.mem.Archivos.M[comp.XMLKey] = []byte(`<cfdi:Comprobante Sello=""></cfdi:Comprobante>`)
+	comp.XML = []byte(`<cfdi:Comprobante Sello=""></cfdi:Comprobante>`)
+	e.mem.Comprobantes.M[comp.UUID] = comp
 	r, err := e.svc.Cancelar(ctx, e.cancelacion(comp.UUID, "c-1", motivo02))
 	if err != nil || r.Estado != CancEnProceso || len(e.mem.Cancelador.Consultas) != 0 {
 		t.Fatalf("%+v %v", r, err)
@@ -455,19 +448,29 @@ func TestSinConsultaPreviaSigueCancelando(t *testing.T) {
 	}
 }
 
-func TestAcuseSinS3QuedaEnLaBase(t *testing.T) {
+// D-029: dos tenants pueden tener autorizado el mismo emisor. Los dos consultan el CFDI, pero solo lo
+// cancela el que lo timbró.
+func TestSoloCancelaElTenantQueTimbro(t *testing.T) {
 	e := nuevo(t)
 	comp := timbradoConSello(t, e)
-	e.mem.Archivos.FailGuardar, e.mem.Archivos.FailExt = errors.New("s3 caído"), ".xml"
-	r, err := e.svc.Cancelar(ctx, e.cancelacion(comp.UUID, "c-1", motivo02))
-	if err != nil || r.AcuseURL != nil {
+	in := e.cancelacion(comp.UUID, "c-1", motivo02)
+	in.TenantID = "t2"
+	_, err := e.svc.Cancelar(ctx, in)
+	tipoErr(t, err, apperr.NotFound, "not_found")
+	if len(e.mem.Cancelaciones.M) != 0 || len(e.mem.Cancelador.Cancelaciones) != 0 || len(e.mem.Cancelador.Consultas) != 0 {
+		t.Fatal("no debe guardar nada ni llamar al PAC o al SAT")
+	}
+	if ev := e.mem.Bitacora.Eventos[0]; ev.TenantID != "t2" || ev.Evento != EvCancelacionRechazada || ev.RFCReceptor != "" {
+		t.Fatalf("evento = %+v", ev)
+	}
+	if !strings.Contains(e.logs.String(), "cancelacion_otro_tenant") {
+		t.Fatal("falta el aviso en el log")
+	}
+	if _, err := e.svc.PorUUID(ctx, Acceso{TenantID: "t2", Emisores: []string{rfcPrueba}}, comp.UUID); err != nil {
+		t.Fatalf("la consulta sigue siendo por emisor: %v", err)
+	}
+	if r, err := e.svc.Cancelar(ctx, e.cancelacion(comp.UUID, "c-1", motivo02)); err != nil || r.Estado != CancEnProceso {
 		t.Fatalf("%+v %v", r, err)
-	}
-	if c := e.mem.Cancelaciones.Unica(); c.AcuseKey != "" || !strings.Contains(c.AcuseXML, "EstatusUUID") {
-		t.Fatalf("%+v", c)
-	}
-	if !strings.Contains(e.logs.String(), "acuse_write_failed") {
-		t.Fatal("falta el log")
 	}
 }
 
@@ -530,9 +533,11 @@ func TestEstatusSATDe(t *testing.T) {
 	e.mem.Cancelador.Estatus = []EstatusFake{{Err: errors.New("timeout")}}
 	_, err = e.svc.EstatusSATDe(ctx, a, comp.UUID)
 	tipoErr(t, err, apperr.Unavailable, "sat_unavailable")
-	e.mem.Archivos.M[comp.XMLKey] = []byte("<x/>")
+	// Comprobante anterior a la spec 011: sin XML en la base no hay sello con qué consultar.
+	comp.XML = nil
+	e.mem.Comprobantes.M[comp.UUID] = comp
 	_, err = e.svc.EstatusSATDe(ctx, a, comp.UUID)
-	tipoErr(t, err, apperr.Unavailable, "storage_unavailable")
+	tipoErr(t, err, apperr.Conflict, "sin_sello")
 }
 
 func TestSello8(t *testing.T) {

@@ -261,6 +261,13 @@ Además de D-010, esta rama agrega al rol de ejecución de CloudFormation `logs:
 administrador debe redesplegar `infra/bootstrap/github-oidc.yml` **antes** del primer despliegue de
 esta rama, o CloudFormation fallará al crear `AdminIncidentsFilter`.
 
+**Agregado (dic. 2026)**: el rol de ejecución también necesita `apigateway:UpdateRestApiPolicy` para
+crear o cambiar la política de recurso de la API (D-004). AWS no la cubre con los verbos `GET`, `POST`,
+`PUT`, `PATCH` y `DELETE`. El primer despliegue real a pruebas falló por eso y el stack quedó en
+`UPDATE_ROLLBACK_FAILED`; la CI no podía detectarlo porque solo empaqueta. Requiere redesplegar el
+bootstrap y, si un stack quedó trabado, `aws cloudformation continue-update-rollback` antes de volver a
+desplegar.
+
 ## D-019 — Formato de entrada del timbrado (spec 002)
 
 **Decisión**: el cuerpo es `{"cfdi_Comprobante": {...}}` en la convención XML→JSON de las plantillas
@@ -295,6 +302,11 @@ los complementos. Los XML de referencia (`testdata/cfdi/*.xml`) se revisan a man
 
 **Pendiente de validar en pruebas** (T014): que SW acepte los atributos de sello vacíos en la
 emisión por XML.
+
+**Validado contra SW de pruebas (2026-12-11)**: SW rechaza con `CO1002` los `xmlns` de los
+complementos declarados en el propio complemento (`<cartaporte31:CartaPorte xmlns:cartaporte31=…>`):
+los exige en `cfdi:Comprobante`. El XML los declara ahí desde entonces (`cartaporte31`, `pago20`,
+`nomina12`), solo cuando el complemento está presente.
 
 ## D-021 — Validación previa al timbrado: reglas, tolerancias y catálogos
 
@@ -357,7 +369,8 @@ cargado.
 - Una llave en proceso por otra invocación responde `409 in_progress` con `Retry-After: 5`. El
   lease (60 s) es mayor que el timeout de la Lambda, así que nunca hay dos procesos sobre la misma
   llave.
-- Si el PDF falla, el timbrado es exitoso (`pdf_url: null`) y la consulta lo vuelve a intentar.
+- ~~Si el PDF falla, el timbrado es exitoso (`pdf_url: null`) y la consulta lo vuelve a intentar.~~
+  Sin efecto desde D-031: ya no se genera PDF.
 - Los UUID se guardan y buscan en mayúsculas (SW los devuelve en minúsculas en algunos servicios).
 
 **FR-026**: para REP y notas de crédito, los UUID relacionados que este servicio emitió se
@@ -739,16 +752,18 @@ consulta al SAT en línea.
   desaparece si la cancelación se rechaza, para que el cliente pueda volver a intentarlo.
 - **Llaves de cancelación separadas de las de timbrado** (`sha256("cancelacion|tenant|rfc|llave")`):
   un cliente que reutiliza por error la llave de la factura para cancelarla no choca con el timbrado.
-- **Autorización por emisor, como la consulta (FR-024).** Cualquier tenant con el emisor autorizado
-  puede cancelar sus CFDI, aunque los haya timbrado otro tenant del mismo emisor: el emisor es el
-  dueño fiscal. Si se quiere restringir al tenant que timbró, es un cambio de una línea.
+- **Solo cancela el tenant que timbró** (decidido en la revisión del PR #11). La consulta es por emisor
+  (FR-024), pero un mismo RFC puede estar autorizado en dos tenants, y cancelar es irreversible ante el
+  SAT. El otro tenant recibe el mismo `404` que con un CFDI inexistente, y queda el log
+  `cancelacion_otro_tenant`.
 - **Sustitución validada solo si el sustituto es nuestro.** Si lo emitimos, revisamos mismo emisor,
   `TipoRelacion 04` y que no esté cancelado. Si no lo conocemos (otro PAC), lo valida el SAT (208).
-- **El acuse va a S3 junto al XML** (`cfdi/…/<uuid>-cancelacion-<id>.xml`), con el mismo Object Lock
-  y sin cambiar la política del rol. Si S3 falla, el acuse se guarda en la base para no perderlo y se
-  alerta (`acuse_write_failed`).
+- **El acuse se entrega en la respuesta y se guarda en la base**, como el XML timbrado (D-031): campo
+  `acuse` en la cancelación y en las consultas del CFDI. Se guarda en `cancelaciones` (para los
+  reintentos con la misma llave) y en el resumen del comprobante (para consultar sin otra lectura); pesa
+  pocos KB. El sello que pide la consulta al SAT sale de `comprobantes.xml`.
 - **El seguimiento comparte el rol `cfdi`**, como `vigia` comparte el de admin (D-027): necesita la
-  misma base, el mismo secreto y el mismo prefijo del bucket. Así no hace falta otro usuario de Atlas
+  misma base y el mismo secreto. Así no hace falta otro usuario de Atlas
   ni cambiar el stack de arranque (los patrones `valheis-timbrado-<stage>-*` ya cubren la función,
   la regla y las alarmas); al usuario `-cfdi` solo se le agrega la colección `cancelaciones`. Su timeout es de 300 s y se detiene 10 s antes, y el lease de cada
   cancelación evita que el cliente y el seguimiento la procesen a la vez.
@@ -772,3 +787,59 @@ consulta al SAT en línea.
 respuesta de cancelación y del SOAP emulado. Confirmar con SW si la cancelación o la consulta de
 relacionados consumen timbres; si los consumen, la conciliación de la spec 007 los verá como
 diferencia.
+
+## D-030 — Carga del CSD por el cliente (spec 010)
+
+**Qué**: `POST /v1/emisores/{rfc}/csd` en la API de tenants, con el mismo token `vht_` del timbrado
+(API key + autorizador). Llama a la misma carga del operador (`admin.Service.UploadCSD`, spec 003) sin
+cambios: mismas validaciones, errores, registro del certificado y auditoría.
+
+**Por qué así**:
+- **El cliente no entrega su llave ni su contraseña a nadie**: van de su sistema al PAC en la misma
+  solicitud y no se guardan (Principio III). Antes tenía que dárselas al operador.
+- **Solo sus RFC**: si el RFC no está en los emisores del token, `403 emisor_not_authorized`, el mismo
+  error del timbrado, sin leer la base ni llamar al PAC. Alta de emisores, desactivar y listar CSD siguen
+  siendo solo del operador.
+- **Exactamente lo mismo que el operador**: sin límite de intentos ni auditoría de fallos propios. La
+  única diferencia en la auditoría es el actor, `tenant/<tenantId>/<last4>`; por eso el autorizador
+  agrega `last4` a su contexto.
+- **Lambda `csd` con rol y usuario de Atlas propios** (`readWrite` en `emisores` y `admin_audit`): el
+  usuario `-cfdi` solo lee `emisores` y no escribe la auditoría, y `admin` solo acepta firma IAM (D-004).
+  Ponerla en cualquiera de las dos ampliaba sus permisos.
+
+**Operación**: crear el usuario de Atlas `-csd` antes del primer deploy de cada ambiente
+([atlas.md](runbooks/atlas.md) §3); sin él la Lambda responde `503`.
+
+## D-031 — La respuesta entrega el XML timbrado; sin archivos en S3 ni PDF (spec 011)
+
+**Qué**: la respuesta del timbrado, de los reintentos y de las consultas (por UUID, serie y folio,
+llave y referencia) trae el XML timbrado completo, tal como lo devolvió SW, en el campo `xml`, en lugar
+de `xml_url` y `pdf_url`. El XML se guarda en el documento del comprobante (`comprobantes.xml`, binario
+con los bytes de SW). Ya no se escribe en S3 ni se pide el PDF a SW.
+
+**Por qué**:
+- **El cliente integra por API**: necesita el CFDI, no enlaces que vencen a los 15 minutos y obligan a
+  una segunda descarga que puede fallar por separado. El PDF no siempre lo usa.
+- **Idempotencia (Principio II)**: la misma llave devuelve el mismo UUID y el mismo XML. Por eso el XML
+  se guarda: `solicitudes.xml_enviado` es el XML sin sellar que se manda a SW (sin `Sello` ni
+  `TimbreFiscalDigital`) y no sirve para entregarlo.
+- **En `comprobantes`** y no en `solicitudes` ni pidiéndolo a SW cada vez: el comprobante ya se escribe
+  en ese momento y las cuatro consultas lo leen de un solo documento, sin depender de SW.
+- **`/v1` sin cambio de versión**: excepción única de la constitución 3.0.0; ningún cliente se había
+  integrado.
+
+**Qué se conserva**: los buckets `valheis-timbrado-<stage>-cfdi-<cuenta>` con su Object Lock (los
+catálogos siguen usando `catalogos/*`); en el adaptador de SW, la generación de PDF y sus plantillas,
+sin uso.
+
+**Qué se retira**: los permisos `s3:GetObject`/`s3:PutObject` sobre `cfdi/*` del rol `cfdi`, la
+variable `CFDI_BUCKET` y el paquete `internal/s3store`.
+
+**Para los clientes**: el emisor conserva el XML 5 años (CFF art. 30); la plataforma no guarda archivos
+ni genera la representación impresa.
+
+**Comprobantes anteriores**: los timbrados en pruebas antes del cambio tienen su XML en S3 y no en la
+base; se consultan sin `xml` y no se migran.
+
+**Operación**: no requiere bootstrap ni cambios en Atlas (el usuario `-cfdi` ya escribe
+`comprobantes`). La cancelación (spec 009) se adapta a este modelo antes de integrarse.
