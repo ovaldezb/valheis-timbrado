@@ -33,7 +33,7 @@ export function toIso(local: string): string | undefined {
         <h2 class="section-title" id="filtros">
           <i class="ri-filter-3-line text-primary" aria-hidden="true"></i> Filtros
         </h2>
-        <form [formRoot]="filtros" novalidate class="grid gap-4 md:grid-cols-2">
+        <form [formRoot]="filtros" novalidate class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label class="field-label" for="a-res">Recurso</label>
             <input

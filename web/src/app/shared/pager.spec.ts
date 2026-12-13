@@ -1,11 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 
 import { FakeAuthGateway } from '../../testing/fakes';
+import { AdminApi } from '../core/api/admin-api';
 import { ApiError } from '../core/api/api-error';
 import type { Page } from '../core/api/models';
 import { AuthGateway } from '../core/auth/auth-gateway';
 import { ErrorReporter } from './error-reporter';
-import { Pager } from './pager';
+import { Pager, todas } from './pager';
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -13,11 +14,26 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+describe('todas', () => {
+  it('junta las páginas y no se queda dando vueltas con un cursor repetido', async () => {
+    const paginas = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [1], next_cursor: 'c2' })
+      .mockResolvedValueOnce({ items: [2], next_cursor: null });
+    expect(await todas(paginas)).toEqual([1, 2]);
+    expect(paginas).toHaveBeenLastCalledWith({ cursor: 'c2', limit: 200 });
+    await expect(todas(async () => ({ items: [1], next_cursor: 'c2' }))).rejects.toThrow();
+  });
+});
+
 describe('Pager', () => {
   let errors: ErrorReporter;
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [{ provide: AuthGateway, useValue: new FakeAuthGateway() }],
+      providers: [
+        { provide: AuthGateway, useValue: new FakeAuthGateway() },
+        { provide: AdminApi, useValue: {} },
+      ],
     });
     errors = TestBed.inject(ErrorReporter);
   });

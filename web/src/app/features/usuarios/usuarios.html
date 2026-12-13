@@ -1,0 +1,190 @@
+<header class="mb-6">
+  <h1 class="page-title"><i class="ri-team-line text-primary" aria-hidden="true"></i> Usuarios</h1>
+  <p class="mt-1 max-w-prose text-base-content/75">
+    Quién entra al portal. Todos usan contraseña y código de su teléfono.
+  </p>
+</header>
+
+<div aria-live="polite" class="mb-6 empty:hidden">
+  <app-problem [problem]="problem()" />
+  @if (notice(); as n) {
+    <div class="alert alert-success motion-safe:animate-aparece" role="status">
+      <i class="ri-checkbox-circle-line text-xl" aria-hidden="true"></i><span>{{ n }}</span>
+    </div>
+  }
+</div>
+
+<div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
+  <section
+    class="rounded-box border border-base-300 bg-base-100 xl:col-span-2"
+    aria-labelledby="personas"
+  >
+    <h2 id="personas" class="section-title p-5">Personas</h2>
+    <ul class="divide-y divide-base-300 border-t border-base-300">
+      @for (u of pager.items(); track u.id) {
+        <li class="flex flex-wrap items-center gap-x-4 gap-y-3 p-5">
+          <span
+            class="grid size-10 shrink-0 place-items-center rounded-full font-semibold"
+            [class]="
+              u.rol === 'super_admin'
+                ? 'bg-secondary text-secondary-content'
+                : 'bg-base-300 text-secondary'
+            "
+            aria-hidden="true"
+            >{{ u.nombre.charAt(0).toUpperCase() }}</span
+          >
+          <div class="min-w-0 flex-1 basis-52">
+            <p class="font-medium" [class.text-base-content/75]="!u.active">
+              {{ u.nombre }}
+              @if (u.id === sesion.yo()?.id) {
+                <span class="font-normal text-base-content/75">(tú)</span>
+              }
+              @if (!u.active) {
+                <span class="badge badge-sm badge-neutral ml-1">Sin acceso</span>
+              }
+            </p>
+            <p class="truncate text-sm text-base-content/75">{{ u.email }}</p>
+            <p class="text-sm">{{ acceso(u) }}</p>
+          </div>
+          @if (u.id !== sesion.yo()?.id) {
+            @if (confirmar() === u.id) {
+              <div
+                class="flex flex-wrap items-center gap-2 motion-safe:animate-aparece"
+                role="group"
+                [attr.aria-label]="'Confirmar la baja de ' + u.nombre"
+              >
+                <span class="text-sm">Deja de poder entrar de inmediato.</span>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-error"
+                  [disabled]="busy()"
+                  (click)="activar(u, false)"
+                >
+                  Quitar acceso
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" (click)="confirmar.set(null)">
+                  Cancelar
+                </button>
+              </div>
+            } @else if (u.active) {
+              <div class="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Reenviar invitación a ' + u.nombre"
+                  (click)="reinvitar(u)"
+                >
+                  Reenviar invitación
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline btn-sm"
+                  [attr.aria-label]="'Quitar acceso a ' + u.nombre"
+                  (click)="confirmar.set(u.id)"
+                >
+                  Quitar acceso
+                </button>
+              </div>
+            } @else {
+              <button
+                type="button"
+                class="btn btn-outline btn-primary btn-sm"
+                [disabled]="busy()"
+                [attr.aria-label]="'Devolver acceso a ' + u.nombre"
+                (click)="activar(u, true)"
+              >
+                Devolver acceso
+              </button>
+            }
+          }
+        </li>
+      } @empty {
+        @if (!pager.loading()) {
+          <li class="p-5 text-base-content/75">Todavía no hay usuarios.</li>
+        }
+      }
+    </ul>
+    <app-problem [problem]="pager.problem()" />
+    @if (pager.loading()) {
+      <div class="space-y-2 p-5">
+        <span class="sr-only">Cargando los usuarios…</span>
+        <div class="skeleton h-12 w-full"></div>
+        <div class="skeleton h-12 w-full"></div>
+      </div>
+    }
+    @if (pager.hasMore()) {
+      <button type="button" class="btn btn-ghost btn-sm m-4" (click)="pager.more()">
+        Cargar más
+      </button>
+    }
+  </section>
+
+  <section
+    class="rounded-box border border-base-300 bg-base-100 p-5"
+    aria-labelledby="invitar-titulo"
+  >
+    <h2 id="invitar-titulo" class="section-title mb-4">Invitar a alguien</h2>
+    <form [formRoot]="nuevo" novalidate class="space-y-4">
+      <div>
+        <label class="field-label" for="u-nombre">Nombre</label>
+        <input id="u-nombre" class="input w-full" [formField]="nuevo.nombre" />
+        @if (nuevo.nombre().touched() && nuevo.nombre().invalid()) {
+          <p class="field-error">{{ nuevo.nombre().errors()[0]?.message }}</p>
+        }
+      </div>
+      <div>
+        <label class="field-label" for="u-email">Correo</label>
+        <input
+          id="u-email"
+          class="input w-full"
+          type="email"
+          autocomplete="off"
+          [formField]="nuevo.email"
+        />
+        @if (nuevo.email().touched() && nuevo.email().invalid()) {
+          <p class="field-error">{{ nuevo.email().errors()[0]?.message }}</p>
+        }
+      </div>
+      <div>
+        <label class="field-label" for="u-rol">Rol</label>
+        <select
+          id="u-rol"
+          class="select w-full"
+          [formField]="nuevo.rol"
+          aria-describedby="u-rol-ayuda"
+        >
+          <option value="admin">Administrador de un cliente</option>
+          <option value="super_admin">Super administrador</option>
+        </select>
+        <p id="u-rol-ayuda" class="mt-1 text-sm text-base-content/75">
+          @if (nuevo.rol().value() === 'admin') {
+            Solo ve a su cliente: sus RFC, certificados, tokens, reportes y consumo.
+          } @else {
+            Ve y cambia todo: clientes, tarifas, cierres y usuarios.
+          }
+        </p>
+      </div>
+      @if (nuevo.rol().value() === 'admin') {
+        <div>
+          <label class="field-label" for="u-tenant">Cliente</label>
+          <select id="u-tenant" class="select w-full" [formField]="nuevo.tenant_id">
+            <option value="">Elige…</option>
+            @if (tenants.hasValue()) {
+              @for (t of tenants.value(); track t.id) {
+                <option [value]="t.id">{{ t.name }}</option>
+              }
+            }
+          </select>
+          @if (nuevo.tenant_id().touched() && nuevo.tenant_id().invalid()) {
+            <p class="field-error">{{ nuevo.tenant_id().errors()[0]?.message }}</p>
+          }
+          <app-problem [problem]="tenantsProblem()" />
+        </div>
+      }
+      <button type="submit" class="btn btn-primary btn-block" [disabled]="busy()">
+        Enviar invitación
+      </button>
+    </form>
+  </section>
+</div>

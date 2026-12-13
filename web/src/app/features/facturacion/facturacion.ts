@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { AdminApi } from '../../core/api/admin-api';
 import type { Corte, CuentaTenant } from '../../core/api/models';
+import { SesionStore } from '../../core/auth/sesion-store';
 import { descargar, mesActual, mesAnterior, pesos, porcentaje, precio } from '../../shared/control';
 import { ErrorReporter, type Problem } from '../../shared/error-reporter';
 import { ProblemBox } from '../../shared/problem-box';
@@ -19,6 +20,7 @@ export class Facturacion {
   private readonly api = inject(AdminApi);
   private readonly errors = inject(ErrorReporter);
 
+  protected readonly sesion = inject(SesionStore);
   protected readonly pesos = pesos;
   protected readonly precio = precio;
   protected readonly porcentaje = porcentaje;
@@ -34,7 +36,10 @@ export class Facturacion {
   /** Solo meses vencidos y sin cierre. */
   protected readonly cerrable = computed(
     () =>
-      this.estado.hasValue() && this.estado.value().cierre === null && this.periodo() < this.maximo,
+      this.sesion.puede('facturacion.cerrar') &&
+      this.estado.hasValue() &&
+      this.estado.value().cierre === null &&
+      this.periodo() < this.maximo,
   );
   protected readonly confirmar = signal(false);
   protected readonly busy = signal(false);

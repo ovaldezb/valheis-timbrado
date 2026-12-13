@@ -1,18 +1,18 @@
-import { DatePipe } from '@angular/common';
 import { Component, effect, inject, input, resource, signal } from '@angular/core';
 import { FormField, FormRoot, form, maxLength, required } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 
 import { AdminApi } from '../../core/api/admin-api';
-import type { IssuedToken, Tenant } from '../../core/api/models';
+import type { Tenant } from '../../core/api/models';
 import { ErrorReporter, type Problem } from '../../shared/error-reporter';
 import { ProblemBox } from '../../shared/problem-box';
 import { rfcList } from '../../shared/text';
 import { TenantTarifas } from './tenant-tarifas';
+import { TenantTokens } from './tenant-tokens';
 
 @Component({
   selector: 'app-tenant-detail',
-  imports: [DatePipe, RouterLink, FormField, FormRoot, ProblemBox, TenantTarifas],
+  imports: [RouterLink, FormField, FormRoot, ProblemBox, TenantTarifas, TenantTokens],
   templateUrl: './tenant-detail.html',
 })
 export class TenantDetail {
@@ -26,19 +26,10 @@ export class TenantDetail {
     params: () => this.id(),
     loader: ({ params }) => this.api.getTenant(params),
   });
-  protected readonly tokens = resource({
-    params: () => this.id(),
-    loader: ({ params }) => this.api.listTokens(params),
-  });
   protected readonly loadProblem = this.errors.watch(this.tenant.error);
-  protected readonly tokensProblem = this.errors.watch(this.tokens.error);
 
   protected readonly problem = signal<Problem | null>(null);
   protected readonly saved = signal(false);
-  /** El valor del token recién emitido: solo vive en memoria hasta que se descarta. */
-  protected readonly issued = signal<IssuedToken | null>(null);
-  protected readonly copied = signal(false);
-  protected readonly confirmRevoke = signal<string | null>(null);
   protected readonly busy = signal(false);
 
   private readonly model = signal({ name: '', emisores: '', active: true });
@@ -82,32 +73,6 @@ export class TenantDetail {
 
   protected tenantValue(): Tenant | undefined {
     return this.tenant.hasValue() ? this.tenant.value() : undefined;
-  }
-
-  protected async issue(): Promise<void> {
-    await this.mutate(async () => {
-      this.issued.set(await this.api.issueToken(this.id()));
-      this.copied.set(false);
-      this.tokens.reload();
-    });
-  }
-
-  protected async copy(token: string): Promise<void> {
-    await navigator.clipboard.writeText(token);
-    this.copied.set(true);
-  }
-
-  protected dismiss(): void {
-    this.issued.set(null);
-    this.copied.set(false);
-  }
-
-  protected async revoke(last4: string): Promise<void> {
-    this.confirmRevoke.set(null);
-    await this.mutate(async () => {
-      await this.api.revokeToken(this.id(), last4);
-      this.tokens.reload();
-    });
   }
 
   private async mutate(action: () => Promise<void>): Promise<void> {

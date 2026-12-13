@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { AdminApi } from '../../core/api/admin-api';
 import { TIPOS, type Emisor } from '../../core/api/models';
+import { SesionStore } from '../../core/auth/sesion-store';
 import { ErrorReporter, type Problem } from '../../shared/error-reporter';
 import { Pager } from '../../shared/pager';
 import { ProblemBox } from '../../shared/problem-box';
@@ -19,6 +20,7 @@ export class EmisoresList {
   private readonly api = inject(AdminApi);
   private readonly errors = inject(ErrorReporter);
   private readonly router = inject(Router);
+  protected readonly sesion = inject(SesionStore);
   protected readonly tipos = TIPOS;
   protected readonly pager = new Pager<Emisor>(
     (cursor) => this.api.listEmisores({ cursor }),

@@ -1,10 +1,4 @@
-import type {
-  Emisor,
-  Evento,
-  PuntoTendencia,
-  ResumenOperacion,
-  Tendencia,
-} from '../app/core/api/models';
+import type { Evento, PuntoTendencia, ResumenOperacion, Tendencia } from '../app/core/api/models';
 
 /** Datos inventados y deterministas para ver la consola sin AWS (`pnpm demo`). Nada es real. */
 
@@ -134,22 +128,6 @@ export function resumen(from: number, to: number): ResumenOperacion {
     ],
   };
 }
-
-export const TENANTS = [
-  { id: 'transportes-demo', name: 'Transportes Demo', emisores: ['EKU9003173C9'] },
-  { id: 'comercio-demo', name: 'Comercio Demo', emisores: ['IIA040805DZ4'] },
-].map((t) => ({ ...t, active: true, version: 1 }));
-
-/** RFC de prueba publicados por el SAT. */
-export const EMISORES: readonly Partial<Emisor>[] = [
-  { rfc: 'EKU9003173C9', nombre: 'ESCUELA KEMPER URGATE', completitud: {}, active: true },
-  {
-    rfc: 'IIA040805DZ4',
-    nombre: 'INDISTRIA ILUMINADORA DE ALMACENES',
-    completitud: {},
-    active: true,
-  },
-];
 
 export function eventos(ahora: number): Evento[] {
   return Array.from({ length: 12 }, (_, i): Evento => {

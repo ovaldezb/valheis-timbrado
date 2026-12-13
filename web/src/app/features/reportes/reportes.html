@@ -1,0 +1,201 @@
+<header class="mb-6">
+  <h1 class="page-title">
+    <i class="ri-line-chart-line text-primary" aria-hidden="true"></i> Reportes
+  </h1>
+  <p class="mt-1 text-base-content/75">Cómo va el timbrado contra el periodo anterior.</p>
+</header>
+
+<div class="mb-6 flex flex-wrap items-end gap-4">
+  <div class="join" role="group" aria-label="Periodo del reporte">
+    @for (p of periodos; track p.dias) {
+      <button
+        type="button"
+        class="btn join-item"
+        [class.btn-primary]="dias() === p.dias"
+        [attr.aria-pressed]="dias() === p.dias"
+        (click)="dias.set(p.dias)"
+      >
+        {{ p.nombre }}
+      </button>
+    }
+  </div>
+  @if (sesion.puede('tenant.listar')) {
+    <div>
+      <label class="field-label" for="r-tenant">Cliente</label>
+      <select
+        id="r-tenant"
+        class="select w-48"
+        [value]="tenant()"
+        (change)="elegirTenant($any($event.target).value)"
+      >
+        <option value="">Todos</option>
+        @if (tenants.hasValue()) {
+          @for (t of tenants.value(); track t.id) {
+            <option [value]="t.id">{{ t.name }}</option>
+          }
+        }
+      </select>
+    </div>
+  }
+  @if (emisores().length > 1) {
+    <div>
+      <label class="field-label" for="r-emisor">RFC</label>
+      <select
+        id="r-emisor"
+        class="select w-48 font-mono"
+        [value]="emisor()"
+        (change)="emisor.set($any($event.target).value)"
+      >
+        <option value="">Todos</option>
+        @for (e of emisores(); track e.rfc) {
+          <option [value]="e.rfc">{{ e.rfc }}</option>
+        }
+      </select>
+    </div>
+  }
+  @if (vista(); as v) {
+    <button
+      type="button"
+      class="btn btn-outline btn-primary sm:ml-auto"
+      [disabled]="datos.isLoading()"
+      (click)="csv(v.r)"
+    >
+      <i class="ri-download-2-line" aria-hidden="true"></i> Descargar CSV
+    </button>
+  }
+</div>
+
+<app-problem [problem]="problem()" />
+
+@if (vista(); as v) {
+  <div class="space-y-6 transition-opacity" [class.opacity-60]="datos.isLoading()">
+    <section class="card border border-base-300 bg-base-100" aria-labelledby="r-timbres">
+      <div class="card-body gap-4">
+        <div class="flex flex-wrap justify-between gap-x-10 gap-y-4">
+          <div>
+            <h2 id="r-timbres" class="text-2xl font-semibold text-secondary">
+              {{ v.r.actual.timbrados | number }} timbres{{ v.contra }}
+            </h2>
+            <p class="mt-1 text-sm text-base-content/75">
+              Del {{ v.r.desde | date: "d 'de' MMMM" }} a ayer, en días completos. Antes fueron
+              {{ v.r.anterior.timbrados | number }}.
+            </p>
+          </div>
+          <dl class="flex flex-wrap gap-x-10 gap-y-3">
+            <div>
+              <dt class="text-sm text-base-content/75">Por día</dt>
+              <dd class="text-2xl font-semibold text-secondary">
+                {{ v.porDia | number: '1.0-0' }}
+              </dd>
+            </div>
+            <div class="max-w-52">
+              <dt class="flex items-center gap-1 text-sm text-base-content/75">
+                Timbradas con éxito
+                <app-ayuda termino="timbradas con éxito"
+                  >De cada 100 solicitudes que mandó el sistema, cuántas terminaron en un timbre.
+                  Solo decimos que mejoró o empeoró si el cambio no se explica por el azar (95 % de
+                  confianza).</app-ayuda
+                >
+              </dt>
+              <dd>
+                <span class="text-2xl font-semibold text-secondary">{{
+                  v.exito === null ? '—' : (v.exito | number: '1.0-1') + ' %'
+                }}</span>
+                <span class="block text-sm" [class.text-error]="v.empeoro">{{ v.calidad }}</span>
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <p class="flex items-center gap-1">
+          {{ v.tendencia }}
+          <app-ayuda termino="la tendencia"
+            >Es una regresión lineal que toma en cuenta el ritmo de cada día de la semana. Si la
+            pendiente no se distingue de cero con 95 % de confianza, no decimos que sube ni que
+            baja.</app-ayuda
+          >
+        </p>
+        <app-grafica-linea
+          titulo="Timbres por día"
+          leyenda="Timbres"
+          unidad="timbres"
+          [puntos]="v.puntos"
+          [modelo]="v.modelo"
+          [alto]="260"
+        />
+      </div>
+    </section>
+
+    <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+      @if (sesion.puede('tenant.listar') && !tenant()) {
+        <section class="card border border-base-300 bg-base-100" aria-labelledby="r-clientes">
+          <div class="card-body">
+            <h2 id="r-clientes" class="section-title">Por cliente</h2>
+            <app-comparativo
+              titulo="Timbres por cliente"
+              columna="Cliente"
+              [renglones]="v.r.por_tenant"
+              [nombres]="clientes()"
+            />
+          </div>
+        </section>
+      }
+      @if (!emisor()) {
+        <section class="card border border-base-300 bg-base-100" aria-labelledby="r-rfc">
+          <div class="card-body">
+            <h2 id="r-rfc" class="section-title">Por RFC</h2>
+            <app-comparativo titulo="Timbres por RFC" columna="RFC" [renglones]="v.r.por_emisor" />
+          </div>
+        </section>
+      }
+      <section class="card border border-base-300 bg-base-100" aria-labelledby="r-tipo">
+        <div class="card-body">
+          <h2 id="r-tipo" class="section-title">Por tipo de comprobante</h2>
+          <app-comparativo
+            titulo="Timbres por tipo de comprobante"
+            columna="Tipo"
+            [renglones]="v.r.por_tipo"
+            [nombres]="tipos"
+          />
+        </div>
+      </section>
+      <section class="card border border-base-300 bg-base-100" aria-labelledby="r-errores">
+        <div class="card-body">
+          <h2 id="r-errores" class="section-title">Qué corregir primero</h2>
+          <ol class="divide-y divide-base-300">
+            @for (e of v.errores; track e.codigo + e.responsable) {
+              @let resp = responsable(e.responsable);
+              <li class="grid grid-cols-[4.5rem_1fr] gap-4 py-3">
+                <p class="text-right">
+                  <strong class="text-lg text-secondary">{{ e.parte | number: '1.0-0' }} %</strong>
+                  <span class="block text-xs text-base-content/75"
+                    >{{ e.cantidad | number }} {{ e.cantidad === 1 ? 'fallo' : 'fallos' }}</span
+                  >
+                </p>
+                <div class="min-w-0">
+                  <p>{{ e.mensaje || e.codigo }}</p>
+                  <p class="text-sm text-base-content/75">
+                    <code>{{ e.codigo }}</code>
+                    @if (resp) {
+                      <span class="ml-2 inline-flex items-center gap-1"
+                        ><i [class]="resp.icono" aria-hidden="true"></i> Le toca a:
+                        {{ resp.nombre }}</span
+                      >
+                    }
+                  </p>
+                </div>
+              </li>
+            } @empty {
+              <li class="py-3 text-base-content/75">Ningún fallo en el periodo.</li>
+            }
+          </ol>
+        </div>
+      </section>
+    </div>
+  </div>
+} @else if (!problem()) {
+  <div class="space-y-6" aria-live="polite">
+    <span class="sr-only">Armando el reporte…</span>
+    <div class="skeleton h-96 w-full"></div>
+    <div class="skeleton h-64 w-full"></div>
+  </div>
+}

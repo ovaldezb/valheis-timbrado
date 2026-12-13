@@ -4,6 +4,7 @@ import { FormField, FormRoot, form } from '@angular/forms/signals';
 
 import { AdminApi } from '../../core/api/admin-api';
 import type { Evento, EventosQuery, Responsable } from '../../core/api/models';
+import { SesionStore } from '../../core/auth/sesion-store';
 import { RESPONSABLES, responsable } from '../../shared/control';
 import { Contador } from '../../shared/contador';
 import { conservar } from '../../shared/conservar';
@@ -34,6 +35,7 @@ export class Operacion {
   private readonly api = inject(AdminApi);
   private readonly errors = inject(ErrorReporter);
 
+  protected readonly sesion = inject(SesionStore);
   protected readonly responsables = RESPONSABLES;
   protected readonly responsable = responsable;
   protected readonly ventanas: readonly { clave: Ventana; nombre: string }[] = [

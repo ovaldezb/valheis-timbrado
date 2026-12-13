@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthGateway, clickButton, settle, submitForm, typeInto } from '../../../testing/fakes';
+import { SUPER, entrarComo, CLIENTE } from '../../../testing/sesion';
 import { AdminApi } from '../../core/api/admin-api';
 import { ApiError } from '../../core/api/api-error';
 import type { Emisor, Plantilla } from '../../core/api/models';
@@ -44,7 +45,8 @@ const PLANTILLA_FORM = 3;
 describe('EmisorDetail', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
 
-  async function render() {
+  async function render(yo = SUPER) {
+    await entrarComo(yo);
     const f = TestBed.createComponent(EmisorDetail);
     f.componentRef.setInput('rfc', EMISOR.rfc);
     await settle(f);
@@ -89,6 +91,21 @@ describe('EmisorDetail', () => {
         { provide: AuthGateway, useValue: new FakeAuthGateway() },
       ],
     });
+  });
+
+  it('el administrador del cliente ve la ficha y renueva el CSD, sin poder editar', async () => {
+    const { f, el } = await render(CLIENTE);
+    expect(el.textContent).toContain('ESCUELA KEMPER URGATE');
+    expect(el.querySelector('#d-nombre')).toBeNull();
+    expect(el.querySelector('#f-serie')).toBeNull();
+    expect(el.querySelector('#p-clave')).toBeNull();
+    expect(el.textContent).not.toContain('Desactivar');
+    pickFile(el, '#cer', 'CER');
+    pickFile(el, '#key', 'KEY');
+    typeInto(el, '#pass', 'secreto');
+    submitForm(el);
+    await vi.waitFor(() => expect(api['uploadCsd']).toHaveBeenCalledTimes(1));
+    await settle(f);
   });
 
   it('explica qué falta por tipo de documento', async () => {

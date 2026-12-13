@@ -4,6 +4,8 @@ import { RouterLink } from '@angular/router';
 
 import { AdminApi } from '../../core/api/admin-api';
 import type { PuntoTendencia } from '../../core/api/models';
+import { SesionStore } from '../../core/auth/sesion-store';
+import { Ayuda } from '../../shared/ayuda';
 import { Contador } from '../../shared/contador';
 import { ErrorReporter } from '../../shared/error-reporter';
 import { GraficaLinea, type PuntoLinea } from '../../shared/graficas/grafica-linea';
@@ -16,7 +18,10 @@ import {
   ultimos,
 } from '../../shared/graficas/pronostico';
 import type { Regresion } from '../../shared/graficas/regresion';
+import { todas } from '../../shared/pager';
 import { ProblemBox } from '../../shared/problem-box';
+import { Sello } from '../../shared/sello';
+import { plazo, porUrgencia } from '../../shared/vigencia';
 
 const SEMANAS = [4, 12] as const;
 const DIA_MS = 86_400_000;
@@ -29,15 +34,31 @@ interface Lectura {
 
 @Component({
   selector: 'app-inicio',
-  imports: [Contador, DatePipe, DecimalPipe, GraficaLinea, RouterLink, ProblemBox],
+  imports: [Ayuda, Contador, DatePipe, DecimalPipe, GraficaLinea, RouterLink, ProblemBox, Sello],
   templateUrl: './inicio.html',
 })
 export class Inicio {
   private readonly api = inject(AdminApi);
   private readonly errors = inject(ErrorReporter);
 
-  protected readonly saldo = resource({ loader: () => this.api.getSaldo() });
+  protected readonly sesion = inject(SesionStore);
+
+  protected readonly saldo = resource({
+    params: () => (this.sesion.puede('saldo.ver') ? true : undefined),
+    loader: () => this.api.getSaldo(),
+  });
   protected readonly problem = this.errors.watch(this.saldo.error);
+
+  private readonly emisores = resource({ loader: () => todas((q) => this.api.listEmisores(q)) });
+  protected readonly emisoresProblem = this.errors.watch(this.emisores.error);
+  /** Del CSD que urge renovar al que no. */
+  protected readonly csds = computed(() =>
+    this.emisores.hasValue() ? porUrgencia(this.emisores.value(), Date.now()) : null,
+  );
+  protected readonly urgentes = computed(
+    () => this.csds()?.filter((c) => c.estado !== 'vigente') ?? [],
+  );
+  protected readonly plazo = plazo;
 
   /** Siempre 12 semanas: cambiar el periodo no vuelve a pedir datos. */
   protected readonly serie = resource({
@@ -121,6 +142,7 @@ export class Inicio {
   protected actualizar(): void {
     this.saldo.reload();
     this.serie.reload();
+    this.emisores.reload();
   }
 }
 

@@ -9,6 +9,7 @@ import {
   submitForm,
   typeInto,
 } from '../../testing/fakes';
+import { CLIENTE, SUPER, entrarComo } from '../../testing/sesion';
 import { AdminApi } from '../core/api/admin-api';
 import { ApiError } from '../core/api/api-error';
 import type { EstadoCuenta, ResumenOperacion } from '../core/api/models';
@@ -95,7 +96,7 @@ function estado(over: Partial<EstadoCuenta> = {}): EstadoCuenta {
 describe('control (spec 007)', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     api = {
       getResumenOperacion: vi.fn().mockResolvedValue(RESUMEN),
       getTendencia: vi.fn().mockImplementation((desde: string, hasta: string, por: string) =>
@@ -159,6 +160,7 @@ describe('control (spec 007)', () => {
         { provide: RUNTIME_CONFIG, useValue: CONFIG },
       ],
     });
+    await entrarComo(SUPER);
   });
 
   it('auxiliares de formato', () => {
@@ -278,6 +280,22 @@ describe('control (spec 007)', () => {
     clickButton(el, 'Actualizar');
     await settle(f);
     expect(api['getResumenOperacion']).toHaveBeenCalledTimes(2);
+  });
+
+  it('el cliente ve su operación y su consumo, sin nada de la plataforma', async () => {
+    await entrarComo(CLIENTE);
+    const op = TestBed.createComponent(Operacion);
+    await settle(op);
+    const el: HTMLElement = op.nativeElement;
+    expect(el.querySelector('h1')?.textContent).toContain('Solicitudes');
+    expect(el.querySelector('#por-tenant')).toBeNull();
+    expect(el.querySelector('#o-tenant')).toBeNull();
+    expect(el.querySelector('#o-emisor')).not.toBeNull();
+
+    const fa = TestBed.createComponent(Facturacion);
+    await settle(fa);
+    expect(fa.nativeElement.querySelector('h1')?.textContent).toContain('Consumo');
+    expect(fa.nativeElement.textContent).not.toContain('Cerrar el mes');
   });
 
   it('facturación: estado abierto, aviso sin tarifa, CSV y cierre con confirmación', async () => {

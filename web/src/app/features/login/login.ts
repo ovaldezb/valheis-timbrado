@@ -15,6 +15,7 @@ import { Router } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth-store';
 import { RUNTIME_CONFIG } from '../../core/config';
 import { QrCode } from '../../shared/qr-code';
+import { Sello } from '../../shared/sello';
 
 const CODE = /^\d{6}$/;
 // Política del user pool (serverless.yml): 14+, mayúscula, minúscula, número y símbolo
@@ -22,7 +23,7 @@ const POLICY = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{14,}$/;
 
 @Component({
   selector: 'app-login',
-  imports: [FormField, FormRoot, QrCode],
+  imports: [FormField, FormRoot, QrCode, Sello],
   templateUrl: './login.html',
 })
 export class Login {

@@ -4,6 +4,7 @@ import { AuthError } from '../auth/auth-gateway';
 import { RUNTIME_CONFIG } from '../config';
 import { ApiError } from './api-error';
 import type {
+  Alcance,
   AuditQuery,
   AuditRecord,
   Certificado,
@@ -20,6 +21,7 @@ import type {
   Plantilla,
   PlantillaCreate,
   PlantillaPatch,
+  Reporte,
   ResumenOperacion,
   Saldo,
   Serie,
@@ -30,6 +32,10 @@ import type {
   TenantCreate,
   TenantPatch,
   Token,
+  Usuario,
+  UsuarioCreate,
+  UsuarioPatch,
+  Yo,
 } from './models';
 import { SignedHttp } from './signed-http';
 
@@ -40,6 +46,27 @@ type Query = Record<string, string | number | boolean | undefined | null>;
 export class AdminApi {
   private readonly http = inject(SignedHttp);
   private readonly base = inject(RUNTIME_CONFIG).apiUrl + '/v1/admin';
+
+  // --- Sesión, usuarios y reportes (spec 013) ---
+  async getYo(): Promise<Yo> {
+    return this.get('/yo');
+  }
+  async listUsuarios(q: { cursor?: string; limit?: number } = {}): Promise<Page<Usuario>> {
+    return this.get('/usuarios', q);
+  }
+  /** `invitado` es falso si la persona ya tenía cuenta: no se le envía otro correo. */
+  async createUsuario(body: UsuarioCreate): Promise<Usuario & { readonly invitado: boolean }> {
+    return this.send('POST', '/usuarios', body);
+  }
+  async updateUsuario(id: string, body: UsuarioPatch): Promise<Usuario> {
+    return this.send('PATCH', `/usuarios/${seg(id)}`, body);
+  }
+  async reinvitar(id: string): Promise<void> {
+    return this.send('POST', `/usuarios/${seg(id)}/invitacion`);
+  }
+  async getReporte(from: string, to: string, alcance: Alcance = {}): Promise<Reporte> {
+    return this.get('/reportes/timbrado', { from, to, ...alcance });
+  }
 
   // --- Emisores ---
   listEmisores(
@@ -120,8 +147,13 @@ export class AdminApi {
     return this.get('/operacion/resumen', { from, to });
   }
   /** Serie por día (hasta 92) o por hora (hasta 7 días), spec 012. */
-  async getTendencia(from: string, to: string, por: 'dia' | 'hora'): Promise<Tendencia> {
-    return this.get('/operacion/tendencia', { from, to, por });
+  async getTendencia(
+    from: string,
+    to: string,
+    por: 'dia' | 'hora',
+    alcance: Alcance = {},
+  ): Promise<Tendencia> {
+    return this.get('/operacion/tendencia', { from, to, por, ...alcance });
   }
   async listEventos(q: EventosQuery = {}): Promise<Page<Evento>> {
     return this.get('/operacion/eventos', { ...q });

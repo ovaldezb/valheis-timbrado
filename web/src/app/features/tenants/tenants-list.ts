@@ -15,26 +15,26 @@ import { rfcList } from '../../shared/text';
   template: `
     <header class="mb-8 motion-safe:animate-entrada">
       <h1 class="page-title">
-        <i class="ri-building-2-line text-primary" aria-hidden="true"></i> Tenants
+        <i class="ri-building-2-line text-primary" aria-hidden="true"></i> Clientes
       </h1>
       <p class="mt-1 text-base-content/75">
-        Clientes de la API, los emisores que pueden usar y sus tokens.
+        Quién usa la API, con qué RFC timbra y con qué tokens.
       </p>
     </header>
 
-    <div class="grid gap-6 xl:grid-cols-3">
+    <div class="grid grid-cols-1 gap-6 xl:grid-cols-3">
       <section
         class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada xl:col-span-2"
         aria-labelledby="lista"
       >
         <div class="card-body">
           <h2 id="lista" class="section-title">
-            <i class="ri-list-check-3 text-primary" aria-hidden="true"></i> Clientes de la API
+            <i class="ri-list-check-3 text-primary" aria-hidden="true"></i> Dados de alta
           </h2>
           <div class="table-box">
             <table class="table">
               <caption class="sr-only">
-                Tenants
+                Clientes
               </caption>
               <thead>
                 <tr>
@@ -75,7 +75,7 @@ import { rfcList } from '../../shared/text';
                     <tr>
                       <td colspan="4" class="py-10 text-center text-base-content/70">
                         <i class="ri-inbox-line block text-3xl" aria-hidden="true"></i>
-                        No hay tenants.
+                        No hay clientes.
                       </td>
                     </tr>
                   }
@@ -105,7 +105,7 @@ import { rfcList } from '../../shared/text';
       >
         <div class="card-body">
           <h2 id="nuevo" class="section-title">
-            <i class="ri-add-circle-line text-primary" aria-hidden="true"></i> Nuevo tenant
+            <i class="ri-add-circle-line text-primary" aria-hidden="true"></i> Nuevo cliente
           </h2>
           <form [formRoot]="nuevo" novalidate class="space-y-4">
             <div>
