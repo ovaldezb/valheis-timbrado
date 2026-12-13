@@ -197,6 +197,29 @@ func (s *Service) IssueToken(ctx context.Context, a Actor, tenantID string) (Tok
 	return view, token, nil
 }
 
+// MaxTokensCliente es cuántos tokens activos puede tener un tenant cuando los emite su administrador:
+// alcanza para rotar sin corte y acota las API keys de la cuenta.
+const MaxTokensCliente = 3
+
+// IssueTokenCliente emite un token a petición del administrador del tenant.
+func (s *Service) IssueTokenCliente(ctx context.Context, a Actor, tenantID string) (TokenView, string, error) {
+	keys, err := s.Keys.ListByTenant(ctx, tenantID)
+	if err != nil {
+		return TokenView{}, "", repoErr(err, "El listado")
+	}
+	activos := 0
+	for _, k := range keys {
+		if k.Active {
+			activos++
+		}
+	}
+	if activos >= MaxTokensCliente {
+		return TokenView{}, "", apperr.New(apperr.Conflict, "token_limit",
+			"Ya tienes "+itoa(MaxTokensCliente)+" tokens activos; revoca uno antes de emitir otro")
+	}
+	return s.IssueToken(ctx, a, tenantID)
+}
+
 // ListTokens lista los tokens del tenant sin su valor.
 func (s *Service) ListTokens(ctx context.Context, tenantID string) ([]TokenView, error) {
 	if _, err := s.Tenants.Get(ctx, tenantID); err != nil {

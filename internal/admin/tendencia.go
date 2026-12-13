@@ -62,7 +62,7 @@ type Tendencia struct {
 
 // Tendencia arma la serie de [desde, hasta). Desde se lleva al inicio de su día u hora, para que el
 // primer punto también esté completo.
-func (s *Service) Tendencia(ctx context.Context, desde, hasta time.Time, por Granularidad) (Tendencia, error) {
+func (s *Service) Tendencia(ctx context.Context, f Filtro, desde, hasta time.Time, por Granularidad) (Tendencia, error) {
 	limite := MaxRangoOperacion
 	var fs apperr.Fields
 	switch por {
@@ -81,7 +81,7 @@ func (s *Service) Tendencia(ctx context.Context, desde, hasta time.Time, por Gra
 		return Tendencia{}, err
 	}
 	desde = por.Trunca(desde)
-	medidos, err := s.Eventos.Serie(ctx, desde, hasta, por)
+	medidos, err := s.Eventos.Serie(ctx, f, desde, hasta, por)
 	if err != nil {
 		return Tendencia{}, repoErr(err, "La bitácora")
 	}

@@ -15,17 +15,15 @@ import (
 
 // Serie implementa admin.EventosRepo: una agregación sobre el índice bitacora_fecha. Solo devuelve
 // los días u horas con solicitudes; el servicio completa los demás en cero.
-func (s EventosStore) Serie(ctx context.Context, desde, hasta time.Time, por admin.Granularidad) ([]admin.PuntoTendencia, error) {
+func (s EventosStore) Serie(ctx context.Context, f admin.Filtro, desde, hasta time.Time, por admin.Granularidad) ([]admin.PuntoTendencia, error) {
 	unidad := "day"
 	if por == admin.PorHora {
 		unidad = "hour"
 	}
 	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: bson.D{
-			{Key: "solicitada_at", Value: bson.D{{Key: "$gte", Value: desde}, {Key: "$lt", Value: hasta}}},
+		{{Key: "$match", Value: append(enPeriodo(f, desde, hasta),
 			// Las cancelaciones (spec 009) no son solicitudes de timbrado.
-			{Key: "operacion", Value: bson.D{{Key: "$exists", Value: false}}},
-		}}},
+			bson.E{Key: "operacion", Value: bson.D{{Key: "$exists", Value: false}}})}},
 		{{Key: "$group", Value: bson.D{
 			{Key: "_id", Value: bson.D{{Key: "$dateTrunc", Value: bson.D{
 				{Key: "date", Value: "$solicitada_at"}, {Key: "unit", Value: unidad}, {Key: "timezone", Value: ZonaUso},

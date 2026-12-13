@@ -303,7 +303,7 @@ func TestOperacion(t *testing.T) {
 		Error: &stamping.ErrorInfo{Codigo: "storage_unavailable", Mensaje: "El almacenamiento no está disponible"}}
 	m.Eventos.E = []stamping.Evento{ok, lento, caida, caida}
 
-	r, err := f.ResumenOperacion(ctx, base.Add(-time.Hour), base.Add(time.Hour))
+	r, err := f.ResumenOperacion(ctx, Filtro{}, base.Add(-time.Hour), base.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,9 +311,9 @@ func TestOperacion(t *testing.T) {
 		len(r.Errores) != 1 || r.Errores[0].Cantidad != 2 || r.PorTenant[0].TenantID != "acme" || r.LatenciaPAC.P95 != 800 {
 		t.Fatalf("%+v", r)
 	}
-	_, err = f.ResumenOperacion(ctx, base, base)
+	_, err = f.ResumenOperacion(ctx, Filtro{}, base, base)
 	mustErr(t, err, apperr.Validation, "")
-	_, err = f.ResumenOperacion(ctx, base, base.Add(100*24*time.Hour))
+	_, err = f.ResumenOperacion(ctx, Filtro{}, base, base.Add(100*24*time.Hour))
 	mustErr(t, err, apperr.Validation, "")
 
 	evs, _, err := f.BuscarEventos(ctx, FiltroEventos{CorrelationID: "c-ok"})
@@ -331,7 +331,7 @@ func TestOperacion(t *testing.T) {
 	mustErr(t, err, apperr.Validation, "")
 
 	m.Eventos.Fail = errors.New("mongo")
-	_, err = f.ResumenOperacion(ctx, base.Add(-time.Hour), base)
+	_, err = f.ResumenOperacion(ctx, Filtro{}, base.Add(-time.Hour), base)
 	mustErr(t, err, apperr.Unavailable, "storage_unavailable")
 	_, _, err = f.BuscarEventos(ctx, FiltroEventos{})
 	mustErr(t, err, apperr.Unavailable, "storage_unavailable")
@@ -339,7 +339,7 @@ func TestOperacion(t *testing.T) {
 
 func TestResumenVacioSinNulos(t *testing.T) {
 	f, _ := controlFixture(t)
-	r, err := f.ResumenOperacion(ctx, t0.Add(-time.Hour), t0)
+	r, err := f.ResumenOperacion(ctx, Filtro{}, t0.Add(-time.Hour), t0)
 	if err != nil || r.PorResponsable == nil || r.Errores == nil || r.PorTenant == nil {
 		t.Fatalf("%+v %v", r, err)
 	}

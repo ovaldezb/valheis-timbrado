@@ -60,6 +60,8 @@ var Indexes = []Index{
 	{Name: "bitacora_uuid", Collection: "bitacora", Keys: []Key{{"uuid", 1}}},
 	{Name: "tarifas_tenant", Collection: "tarifas", Keys: []Key{{"tenant_id", 1}, {"vigente_desde", -1}}, Unique: true},
 	{Name: "saldos_at", Collection: "saldos", Keys: []Key{{"at", 1}}},
+	// spec 013: usuarios del portal
+	{Name: "usuarios_email", Collection: "usuarios", Keys: []Key{{"email", 1}}, Unique: true},
 	// spec 005: catálogos del SAT
 	{Name: "catalogos_catalogo", Collection: "catalogos", Keys: []Key{{"catalogo", 1}}},
 }

@@ -43,7 +43,7 @@ func TestEventosStore(t *testing.T) {
 	}
 
 	desde, hasta, _ := admin.RangoPeriodo("2026-11")
-	r, err := s.Resumen(ictx, desde, hasta)
+	r, err := s.Resumen(ictx, admin.Filtro{}, desde, hasta)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestEventosStore(t *testing.T) {
 	if r.PorTenant[0].TenantID != "acme" || r.PorTenant[0].Timbrados != 3 || r.LatenciaPAC.P50 != 600 || r.LatenciaPAC.P95 != 9000 {
 		t.Fatalf("tenants = %+v latencia = %+v", r.PorTenant, r.LatenciaPAC)
 	}
-	vacio, err := s.Resumen(ictx, desde.AddDate(-1, 0, 0), desde.AddDate(0, -11, 0))
+	vacio, err := s.Resumen(ictx, admin.Filtro{}, desde.AddDate(-1, 0, 0), desde.AddDate(0, -11, 0))
 	if err != nil || vacio.Solicitudes != 0 || vacio.Errores == nil {
 		t.Fatalf("%+v %v", vacio, err)
 	}

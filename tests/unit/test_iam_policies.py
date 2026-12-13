@@ -82,6 +82,17 @@ ESPERADO: dict[str, set[tuple[tuple[str, ...], str]]] = {
             "arn:aws:apigateway:{r}::/apikeys/*",
         ),
         (("apigateway:POST",), "arn:aws:apigateway:{r}::/usageplans/*/keys"),
+        # Usuarios del portal (spec 013): sin borrar cuentas, fijar contraseñas ni tocar el MFA
+        (
+            (
+                "cognito-idp:AdminCreateUser",
+                "cognito-idp:AdminDisableUser",
+                "cognito-idp:AdminEnableUser",
+                "cognito-idp:AdminGetUser",
+                "cognito-idp:AdminUserGlobalSignOut",
+            ),
+            "{{ConsoleUserPool.Arn}}",
+        ),
     },
     "cfdi": {
         (LOG_WRITE, LOGS.replace("{f}", "cfdi")),

@@ -90,8 +90,8 @@ type VistaFacturacion struct {
 // CierreInfo resume un mes cerrado.
 type CierreInfo struct {
 	CerradoAt time.Time `json:"cerrado_at"`
-	Actor     string    `json:"actor"`
-	SHA256    string    `json:"sha256"`
+	Actor     string    `json:"actor,omitempty"`
+	SHA256    string    `json:"sha256,omitempty"`
 }
 
 // GuardarTarifa fija el precio por timbre de un tenant a partir de un mes (FR-007).
@@ -286,6 +286,29 @@ func (s *Service) Facturacion(ctx context.Context, periodo string) (VistaFactura
 	v.EstadoCuenta.Conciliacion = vivo.Conciliacion
 	v.Cierre = &CierreInfo{CerradoAt: corte.CerradoAt, Actor: corte.Actor, SHA256: corte.SHA256}
 	v.Diferencias = diferencias(corte.Estado, vivo)
+	return v, nil
+}
+
+// FacturacionDe es la cuenta de un solo tenant, para su administrador: sin otros tenants, sin
+// conciliación con el PAC y sin quién cerró el mes.
+func (s *Service) FacturacionDe(ctx context.Context, periodo, tenantID string) (VistaFacturacion, error) {
+	v, err := s.Facturacion(ctx, periodo)
+	if err != nil {
+		return VistaFacturacion{}, err
+	}
+	cero := money.FromInt(0).StringFixed(2)
+	todas := v.Tenants
+	v.Tenants, v.Conciliacion, v.Diferencias = []CuentaTenant{}, nil, []string{}
+	v.Totales = Totales{Subtotal: cero, IVA: cero, Total: cero}
+	for _, c := range todas {
+		if c.TenantID == tenantID {
+			v.Tenants = append(v.Tenants, c)
+			v.Totales = Totales{Timbres: c.Timbres, Subtotal: c.Subtotal, IVA: c.IVA, Total: c.Total}
+		}
+	}
+	if v.Cierre != nil {
+		v.Cierre = &CierreInfo{CerradoAt: v.Cierre.CerradoAt}
+	}
 	return v, nil
 }
 

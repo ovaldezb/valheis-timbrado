@@ -414,6 +414,16 @@ resources:
                 - Effect: Allow
                   Action: apigateway:POST
                   Resource: arn:aws:apigateway:${aws:region}::/usageplans/*/keys
+                # Usuarios del portal (spec 013, D-033): invitar, dar de baja y reactivar. Sin borrar,
+                # sin fijar contraseñas y sin tocar el MFA.
+                - Effect: Allow
+                  Action:
+                    - cognito-idp:AdminCreateUser
+                    - cognito-idp:AdminDisableUser
+                    - cognito-idp:AdminEnableUser
+                    - cognito-idp:AdminGetUser
+                    - cognito-idp:AdminUserGlobalSignOut
+                  Resource: !GetAtt ConsoleUserPool.Arn
 
     # Lambda de timbrado: base y cuenta de SW. Sin S3: el XML timbrado se guarda con el comprobante
     # en MongoDB (spec 011, D-031).

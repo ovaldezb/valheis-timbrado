@@ -4,6 +4,9 @@ import (
 	"testing"
 
 	"github.com/aws/aws-lambda-go/events"
+
+	"github.com/ovaldezb/valheis-timbrado/internal/acceso"
+	core "github.com/ovaldezb/valheis-timbrado/internal/admin"
 )
 
 const (
@@ -139,6 +142,7 @@ func TestCORS(t *testing.T) {
 func TestAuditoriaConActorDeConsola(t *testing.T) {
 	e := newEnv()
 	e.h.Access.Console = consola
+	e.mem.Usuarios.M[sub] = core.Usuario{ID: sub, Nombre: "S", Rol: acceso.SuperAdmin, Active: true}
 	ev := identidad("arn:aws:sts::"+account+":assumed-role/"+consoleRole+"/CognitoIdentityCredentials",
 		"authenticated", poolID, provider+":CognitoSignIn:"+sub)
 	ev.HTTPMethod, ev.Path = "POST", "/v1/admin/tenants"

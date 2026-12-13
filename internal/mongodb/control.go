@@ -39,6 +39,19 @@ func sumaSi(cond bson.D) bson.D {
 	return bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{cond, 1, 0}}}}}
 }
 
+// enPeriodo filtra la bitácora por periodo y, si el filtro los trae, por tenant y emisor. El tenant va
+// primero para usar bitacora_tenant_fecha.
+func enPeriodo(f admin.Filtro, desde, hasta time.Time) bson.D {
+	m := bson.D{}
+	if f.TenantID != "" {
+		m = append(m, bson.E{Key: "tenant_id", Value: f.TenantID})
+	}
+	if f.Emisor != "" {
+		m = append(m, bson.E{Key: "rfc_emisor", Value: f.Emisor})
+	}
+	return append(m, bson.E{Key: "solicitada_at", Value: bson.D{{Key: "$gte", Value: desde}, {Key: "$lt", Value: hasta}}})
+}
+
 // Buscar implementa admin.EventosRepo: del más reciente al más antiguo, con el cursor de la bitácora.
 func (s EventosStore) Buscar(ctx context.Context, f admin.FiltroEventos) ([]stamping.Evento, string, error) {
 	filter := bson.D{}
@@ -125,10 +138,10 @@ type resumenDoc struct {
 }
 
 // Resumen implementa admin.EventosRepo con una sola agregación ($facet).
-func (s EventosStore) Resumen(ctx context.Context, desde, hasta time.Time) (admin.ResumenOperacion, error) {
+func (s EventosStore) Resumen(ctx context.Context, f admin.Filtro, desde, hasta time.Time) (admin.ResumenOperacion, error) {
 	exito, fallo := exitoExpr(), falloExpr()
 	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: bson.D{{Key: "solicitada_at", Value: bson.D{{Key: "$gte", Value: desde}, {Key: "$lt", Value: hasta}}}}}},
+		{{Key: "$match", Value: enPeriodo(f, desde, hasta)}},
 		{{Key: "$facet", Value: bson.D{
 			{Key: "totales", Value: bson.A{bson.D{{Key: "$group", Value: bson.D{
 				{Key: "_id", Value: nil}, {Key: "solicitudes", Value: bson.D{{Key: "$sum", Value: 1}}},
@@ -205,6 +218,45 @@ func filtroFacturable(desde, hasta time.Time) bson.D {
 		{Key: "evento", Value: bson.D{{Key: "$in", Value: bson.A{stamping.EvTimbrado, stamping.EvPendienteResuelto}}}},
 		{Key: "timbrada_at", Value: bson.D{{Key: "$gte", Value: desde}, {Key: "$lt", Value: hasta}}},
 	}
+}
+
+// Desglose implementa admin.EventosRepo.
+func (s EventosStore) Desglose(ctx context.Context, f admin.Filtro, desde, hasta time.Time) ([]admin.ConteoDetalle, error) {
+	c, err := s.DB.coll(ctx, "bitacora")
+	if err != nil {
+		return nil, err
+	}
+	cur, err := c.Aggregate(ctx, mongo.Pipeline{
+		// Las cancelaciones (spec 009) no son solicitudes de timbrado.
+		{{Key: "$match", Value: append(enPeriodo(f, desde, hasta), bson.E{Key: "operacion", Value: bson.D{{Key: "$exists", Value: false}}})}},
+		{{Key: "$group", Value: bson.D{
+			{Key: "_id", Value: bson.D{{Key: "t", Value: "$tenant_id"},
+				{Key: "e", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$rfc_emisor", ""}}}},
+				{Key: "tipo", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$tipo", ""}}}}}},
+			{Key: "solicitudes", Value: bson.D{{Key: "$sum", Value: 1}}},
+			{Key: "timbrados", Value: sumaSi(exitoExpr())}, {Key: "fallos", Value: sumaSi(falloExpr())},
+		}}},
+	})
+	type doc struct {
+		ID struct {
+			T    string `bson:"t"`
+			E    string `bson:"e"`
+			Tipo string `bson:"tipo"`
+		} `bson:"_id"`
+		Solicitudes int64 `bson:"solicitudes"`
+		Timbrados   int64 `bson:"timbrados"`
+		Fallos      int64 `bson:"fallos"`
+	}
+	docs, err := decodeAll[doc](ctx, cur, err)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]admin.ConteoDetalle, len(docs))
+	for i, d := range docs {
+		out[i] = admin.ConteoDetalle{TenantID: d.ID.T, Emisor: d.ID.E, Tipo: d.ID.Tipo,
+			Conteo: admin.Conteo{Solicitudes: d.Solicitudes, Timbrados: d.Timbrados, Fallos: d.Fallos}}
+	}
+	return out, nil
 }
 
 // Facturables implementa admin.EventosRepo.

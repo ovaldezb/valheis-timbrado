@@ -41,10 +41,13 @@ type Service struct {
 	Cortes        CorteRepo
 	Saldos        SaldoRepo
 	SaldoMetricas SaldoMetricas // opcional
-	Pepper        Secret
-	Now           func() time.Time
-	Rand          io.Reader
-	Log           *slog.Logger
+	// Spec 013: acceso al portal.
+	Usuarios   UsuarioRepo
+	Directorio Directorio
+	Pepper     Secret
+	Now        func() time.Time
+	Rand       io.Reader
+	Log        *slog.Logger
 }
 
 func (s *Service) now() time.Time { return s.Now().UTC().Truncate(time.Millisecond) }

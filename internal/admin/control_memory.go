@@ -23,6 +23,10 @@ func facturable(e stamping.Evento) bool {
 		(e.Evento == stamping.EvTimbrado || e.Evento == stamping.EvPendienteResuelto)
 }
 
+func (f Filtro) incluye(e stamping.Evento) bool {
+	return (f.TenantID == "" || f.TenantID == e.TenantID) && (f.Emisor == "" || f.Emisor == e.RFCEmisor)
+}
+
 func enRango(t time.Time, desde, hasta time.Time) bool { return !t.Before(desde) && t.Before(hasta) }
 
 func (r *MemEventos) Buscar(_ context.Context, f FiltroEventos) ([]stamping.Evento, string, error) {
@@ -58,7 +62,7 @@ func (r *MemEventos) Buscar(_ context.Context, f FiltroEventos) ([]stamping.Even
 	return out, "", nil
 }
 
-func (r *MemEventos) Resumen(_ context.Context, desde, hasta time.Time) (ResumenOperacion, error) {
+func (r *MemEventos) Resumen(_ context.Context, f Filtro, desde, hasta time.Time) (ResumenOperacion, error) {
 	if r.Fail != nil {
 		return ResumenOperacion{}, r.Fail
 	}
@@ -67,7 +71,7 @@ func (r *MemEventos) Resumen(_ context.Context, desde, hasta time.Time) (Resumen
 	tenants := map[string]*UsoTenant{}
 	var lat []int64
 	for _, e := range r.E {
-		if !enRango(e.SolicitadaAt, desde, hasta) {
+		if !enRango(e.SolicitadaAt, desde, hasta) || !f.incluye(e) {
 			continue
 		}
 		u := tenants[e.TenantID]
@@ -121,13 +125,13 @@ func (r *MemEventos) Resumen(_ context.Context, desde, hasta time.Time) (Resumen
 	return res, nil
 }
 
-func (r *MemEventos) Serie(_ context.Context, desde, hasta time.Time, por Granularidad) ([]PuntoTendencia, error) {
+func (r *MemEventos) Serie(_ context.Context, f Filtro, desde, hasta time.Time, por Granularidad) ([]PuntoTendencia, error) {
 	if r.Fail != nil {
 		return nil, r.Fail
 	}
 	m := map[time.Time]*PuntoTendencia{}
 	for _, e := range r.E {
-		if !enRango(e.SolicitadaAt, desde, hasta) {
+		if !enRango(e.SolicitadaAt, desde, hasta) || !f.incluye(e) {
 			continue
 		}
 		k := por.Trunca(e.SolicitadaAt)
@@ -148,6 +152,34 @@ func (r *MemEventos) Serie(_ context.Context, desde, hasta time.Time, por Granul
 	out := make([]PuntoTendencia, 0, len(m))
 	for _, p := range m {
 		out = append(out, *p)
+	}
+	return out, nil
+}
+
+func (r *MemEventos) Desglose(_ context.Context, f Filtro, desde, hasta time.Time) ([]ConteoDetalle, error) {
+	if r.Fail != nil {
+		return nil, r.Fail
+	}
+	m := map[[3]string]*ConteoDetalle{}
+	for _, e := range r.E {
+		if !enRango(e.SolicitadaAt, desde, hasta) || !f.incluye(e) {
+			continue
+		}
+		k := [3]string{e.TenantID, e.RFCEmisor, e.Tipo}
+		if m[k] == nil {
+			m[k] = &ConteoDetalle{TenantID: k[0], Emisor: k[1], Tipo: k[2]}
+		}
+		m[k].Solicitudes++
+		if facturable(e) {
+			m[k].Timbrados++
+		}
+		if e.Estatus == stamping.EstatusError || e.Estatus == stamping.EstatusPendiente {
+			m[k].Fallos++
+		}
+	}
+	out := make([]ConteoDetalle, 0, len(m))
+	for _, c := range m {
+		out = append(out, *c)
 	}
 	return out, nil
 }

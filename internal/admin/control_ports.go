@@ -72,9 +72,11 @@ type ConteoFacturable struct {
 // EventosRepo consulta la bitácora de timbrado de todos los tenants (solo lectura).
 type EventosRepo interface {
 	Buscar(ctx context.Context, f FiltroEventos) ([]stamping.Evento, string, error)
-	Resumen(ctx context.Context, desde, hasta time.Time) (ResumenOperacion, error)
+	Resumen(ctx context.Context, f Filtro, desde, hasta time.Time) (ResumenOperacion, error)
 	// Serie devuelve los conteos por día u hora (spec 012), solo de los que tienen solicitudes.
-	Serie(ctx context.Context, desde, hasta time.Time, por Granularidad) ([]PuntoTendencia, error)
+	Serie(ctx context.Context, f Filtro, desde, hasta time.Time, por Granularidad) ([]PuntoTendencia, error)
+	// Desglose cuenta por tenant, emisor y tipo (spec 013). Sin cancelaciones.
+	Desglose(ctx context.Context, f Filtro, desde, hasta time.Time) ([]ConteoDetalle, error)
 	// Facturables cuenta los timbres facturables (FR-006) con timbrada_at en [desde, hasta).
 	Facturables(ctx context.Context, desde, hasta time.Time) ([]ConteoFacturable, error)
 	// DetalleFacturable recorre los timbres facturables de un tenant, del más antiguo al más reciente.

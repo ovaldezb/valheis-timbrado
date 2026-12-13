@@ -4,6 +4,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
+	"github.com/ovaldezb/valheis-timbrado/internal/acceso"
 	core "github.com/ovaldezb/valheis-timbrado/internal/admin"
 	"github.com/ovaldezb/valheis-timbrado/internal/apperr"
 	"github.com/ovaldezb/valheis-timbrado/internal/httpapi"
@@ -28,48 +30,24 @@ type Handler struct {
 // New arma el handler con sus rutas.
 func New(svc *core.Service, access Access, log *slog.Logger) *Handler {
 	h := &Handler{Svc: svc, Access: access, Log: log, mux: http.NewServeMux()}
-	routes := map[string]func(http.ResponseWriter, *http.Request) error{
-		"GET /v1/admin/emisores":                                    h.listEmisores,
-		"POST /v1/admin/emisores":                                   h.createEmisor,
-		"GET /v1/admin/emisores/{rfc}":                              h.getEmisor,
-		"PATCH /v1/admin/emisores/{rfc}":                            h.updateEmisor,
-		"GET /v1/admin/emisores/{rfc}/csd":                          h.listCSD,
-		"POST /v1/admin/emisores/{rfc}/csd":                         h.uploadCSD,
-		"DELETE /v1/admin/emisores/{rfc}/csd/{numero}":              h.disableCSD,
-		"GET /v1/admin/emisores/{rfc}/plantillas":                   h.listPlantillas,
-		"POST /v1/admin/emisores/{rfc}/plantillas":                  h.createPlantilla,
-		"GET /v1/admin/emisores/{rfc}/plantillas/{clave}":           h.getPlantilla,
-		"PATCH /v1/admin/emisores/{rfc}/plantillas/{clave}":         h.updatePlantilla,
-		"GET /v1/admin/emisores/{rfc}/series":                       h.listSeries,
-		"PUT /v1/admin/emisores/{rfc}/series/{serie}/folio-inicial": h.setFolio,
-		"GET /v1/admin/tenants":                                     h.listTenants,
-		"POST /v1/admin/tenants":                                    h.createTenant,
-		"GET /v1/admin/tenants/{id}":                                h.getTenant,
-		"PATCH /v1/admin/tenants/{id}":                              h.updateTenant,
-		"GET /v1/admin/tenants/{id}/tokens":                         h.listTokens,
-		"POST /v1/admin/tenants/{id}/tokens":                        h.issueToken,
-		"DELETE /v1/admin/tenants/{id}/tokens/{last4}":              h.revokeToken,
-		"GET /v1/admin/auditoria":                                   h.audit,
-		"GET /v1/admin/pac/saldo":                                   h.saldo,
-		// spec 007
-		"GET /v1/admin/operacion/resumen":                          h.resumenOperacion,
-		"GET /v1/admin/operacion/tendencia":                        h.tendencia, // spec 012
-		"GET /v1/admin/operacion/eventos":                          h.buscarEventos,
-		"GET /v1/admin/tenants/{id}/tarifas":                       h.listarTarifas,
-		"PUT /v1/admin/tenants/{id}/tarifas":                       h.guardarTarifa,
-		"GET /v1/admin/facturacion/{periodo}":                      h.facturacion,
-		"GET /v1/admin/facturacion/{periodo}/tenants/{id}/detalle": h.detalleCSV,
-		"POST /v1/admin/facturacion/{periodo}/cierre":              h.cerrarPeriodo,
-	}
-	for pattern, fn := range routes {
-		h.mux.Handle(pattern, h.wrap(fn))
+	for pattern, rt := range h.rutas() {
+		h.mux.Handle(pattern, h.wrap(rt.autorizada(h)))
 	}
 	return h
 }
 
 type ctxKey struct{}
 
-func actor(r *http.Request) core.Actor { a, _ := r.Context().Value(ctxKey{}).(core.Actor); return a }
+// contexto es lo que cada ruta sabe de quien llama.
+type contexto struct {
+	actor  core.Actor
+	sesion acceso.Sesion
+}
+
+func deContexto(r *http.Request) contexto { c, _ := r.Context().Value(ctxKey{}).(contexto); return c }
+
+func actor(r *http.Request) core.Actor     { return deContexto(r).actor }
+func sesion(r *http.Request) acceso.Sesion { return deContexto(r).sesion }
 
 func (h *Handler) wrap(fn func(http.ResponseWriter, *http.Request) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +73,6 @@ func (h *Handler) Handle(ctx context.Context, ev events.APIGatewayProxyRequest) 
 	var pattern string
 	resp := httpapi.Serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a.CorrelationID = httpapi.CorrelationID(r.Context())
-		r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, a))
 		w.Header().Set("Cache-Control", "no-store")
 		if origin != "" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
@@ -108,6 +85,15 @@ func (h *Handler) Handle(ctx context.Context, ev events.APIGatewayProxyRequest) 
 			return
 		}
 		// mux.Handler solo informa la ruta; ServeHTTP es quien llena r.PathValue.
+		ses, err := h.sesionDe(r.Context(), who)
+		if err != nil {
+			if e, ok := errors.AsType[*apperr.Error](err); ok && e.Type == apperr.Authorization {
+				h.Svc.RecordDenied(r.Context(), a, r.Method+" "+r.URL.Path)
+			}
+			httpapi.WriteError(w, h.Log.With("correlation_id", a.CorrelationID, "actor", a.ARN), err)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, contexto{actor: a, sesion: ses}))
 		if _, pattern = h.mux.Handler(r); pattern == "" {
 			httpapi.WriteError(w, nil, apperr.New(apperr.NotFound, "route_not_found", "La ruta o el método no existen"))
 			return
@@ -183,6 +169,10 @@ func (h *Handler) listEmisores(w http.ResponseWriter, r *http.Request) error {
 			return apperr.Invalid("active", "no es booleano", "true o false")
 		}
 		f.Active = &b
+	}
+	if ses := sesion(r); !ses.Global() {
+		// Nunca nil: un tenant sin emisores no ve ninguno.
+		f.RFCs = append([]string{}, ses.Emisores...)
 	}
 	items, next, err := h.Svc.ListEmisores(r.Context(), f, p)
 	if err != nil {
@@ -377,7 +367,11 @@ func (h *Handler) listTokens(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) issueToken(w http.ResponseWriter, r *http.Request) error {
-	v, token, err := h.Svc.IssueToken(r.Context(), actor(r), r.PathValue("id"))
+	emitir := h.Svc.IssueTokenCliente
+	if sesion(r).Global() {
+		emitir = h.Svc.IssueToken
+	}
+	v, token, err := emitir(r.Context(), actor(r), r.PathValue("id"))
 	if err != nil {
 		return err
 	}
