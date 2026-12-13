@@ -1,9 +1,17 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 
-import { CONFIG, FakeAuthGateway, settle, submitForm, typeInto } from '../../testing/fakes';
+import {
+  CONFIG,
+  FakeAuthGateway,
+  clickButton,
+  settle,
+  submitForm,
+  typeInto,
+} from '../../testing/fakes';
 import { AdminApi } from '../core/api/admin-api';
 import { ApiError } from '../core/api/api-error';
+import type { Tendencia } from '../core/api/models';
 import { AuthGateway } from '../core/auth/auth-gateway';
 import { AuthStore } from '../core/auth/auth-store';
 import { RUNTIME_CONFIG } from '../core/config';
@@ -12,6 +20,20 @@ import { EmisoresList } from './emisores/emisores-list';
 import { Inicio } from './inicio/inicio';
 import { Shell } from './shell/shell';
 import { TenantsList } from './tenants/tenants-list';
+
+/** `n` días completos con 10 timbres más cada día y 1 fallo de cada 10, y el día en curso. */
+function tendencia(n: number): Tendencia {
+  const hoy = Date.parse('2026-12-12T06:00:00Z');
+  const puntos = Array.from({ length: n + 1 }, (_, x) => ({
+    inicio: new Date(hoy - (n - x) * 86_400_000).toISOString(),
+    solicitudes: 100 + 10 * x,
+    timbrados: 90 + 9 * x,
+    fallos: 10 + x,
+    latencia_p95_ms: 900,
+    completo: x < n,
+  }));
+  return { desde: puntos[0].inicio, hasta: '2026-12-12T20:00:00Z', por: 'dia', puntos };
+}
 
 describe('páginas', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
@@ -27,6 +49,7 @@ describe('páginas', () => {
         ilimitado: false,
         consultado_at: '2026-12-08T10:00:00Z',
       }),
+      getTendencia: vi.fn().mockResolvedValue(tendencia(84)),
       listTenants: vi.fn().mockResolvedValue({
         items: [
           { id: 'cliente-erp', name: 'Cliente ERP', emisores: [], active: false, version: 1 },
@@ -75,6 +98,59 @@ describe('páginas', () => {
     const f = TestBed.createComponent(Inicio);
     await settle(f);
     expect(f.nativeElement.querySelector('.metric-warn')?.textContent).toContain('50');
+  });
+
+  it('inicio: tendencia, cierre del mes y alcance del saldo', async () => {
+    const f = TestBed.createComponent(Inicio);
+    await settle(f);
+    const el: HTMLElement = f.nativeElement;
+    const [from, to, por] = api['getTendencia'].mock.lastCall as [string, string, string];
+    expect(Date.parse(to) - Date.parse(from)).toBe(84 * 86_400_000);
+    expect(por).toBe('dia');
+    expect(el.textContent).toContain('Al alza.');
+    expect(el.textContent).toContain('Sube 63 timbres diarios cada semana.');
+    expect(el.querySelector('[data-prueba=cierre]')?.textContent).toContain('diciembre de 2026');
+    // Hoy ya se timbró lo estimado: los 50 que quedan se acaban mañana
+    expect(el.querySelector('[data-prueba=alcance]')?.textContent).toContain('(1 día)');
+    // Más volumen con el mismo porcentaje de fallos no es una alza de fallos
+    expect(el.textContent).toContain('En un día promedio falla el 10 % de las solicitudes.');
+
+    expect(el.querySelectorAll('app-grafica-linea')[0].querySelectorAll('tbody tr').length).toBe(
+      42,
+    );
+    clickButton(el, '12 semanas');
+    await settle(f);
+    expect(el.querySelectorAll('app-grafica-linea')[0].querySelectorAll('tbody tr').length).toBe(
+      98,
+    );
+    expect(api['getTendencia']).toHaveBeenCalledTimes(1);
+    clickButton(el, 'Actualizar');
+    await settle(f);
+    expect(api['getTendencia']).toHaveBeenCalledTimes(2);
+    expect(api['getSaldo']).toHaveBeenCalledTimes(2);
+  });
+
+  it('inicio: pocos días, ambiente nuevo y falla de la serie', async () => {
+    api['getTendencia'].mockResolvedValueOnce(tendencia(3));
+    const pocos = TestBed.createComponent(Inicio);
+    await settle(pocos);
+    expect(pocos.nativeElement.textContent).toContain('Faltan días para ver una tendencia');
+    expect(pocos.nativeElement.querySelector('[data-prueba=cierre]')).toBeNull();
+
+    api['getTendencia'].mockResolvedValueOnce({ ...tendencia(0), puntos: [] });
+    const nuevo = TestBed.createComponent(Inicio);
+    await settle(nuevo);
+    expect(nuevo.nativeElement.textContent).toContain('Todavía no hay timbrado');
+    expect(nuevo.nativeElement.querySelector('app-grafica-linea')).toBeNull();
+
+    api['getTendencia'].mockRejectedValueOnce(
+      new ApiError(503, 'unavailable', 'storage_unavailable', 'Sin base'),
+    );
+    const falla = TestBed.createComponent(Inicio);
+    await settle(falla);
+    expect(falla.nativeElement.textContent).toContain('Sin base');
+    // El saldo no depende de la serie
+    expect(falla.nativeElement.querySelector('.metric-warn')?.textContent).toContain('50');
   });
 
   it('inicio: sesión vencida manda a /entrar', async () => {

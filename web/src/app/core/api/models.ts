@@ -258,6 +258,26 @@ export interface ResumenOperacion {
   }[];
 }
 
+// --- Spec 012: tendencia ---
+
+/** Conteos de un día o una hora. `completo` es falso en el que está en curso. */
+export interface PuntoTendencia {
+  readonly inicio: string;
+  readonly solicitudes: number;
+  readonly timbrados: number;
+  readonly fallos: number;
+  readonly latencia_p95_ms: number | null;
+  readonly completo: boolean;
+}
+
+/** Serie sin huecos del periodo, por día u hora de la Ciudad de México. */
+export interface Tendencia {
+  readonly desde: string;
+  readonly hasta: string;
+  readonly por: 'dia' | 'hora';
+  readonly puntos: readonly PuntoTendencia[];
+}
+
 export interface Tarifa {
   readonly tenant_id: string;
   readonly vigente_desde: string;

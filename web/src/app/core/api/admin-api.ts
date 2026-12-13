@@ -25,6 +25,7 @@ import type {
   Serie,
   Tarifa,
   TarifaInput,
+  Tendencia,
   Tenant,
   TenantCreate,
   TenantPatch,
@@ -117,6 +118,10 @@ export class AdminApi {
   // --- Operación y facturación (spec 007) ---
   async getResumenOperacion(from: string, to: string): Promise<ResumenOperacion> {
     return this.get('/operacion/resumen', { from, to });
+  }
+  /** Serie por día (hasta 92) o por hora (hasta 7 días), spec 012. */
+  async getTendencia(from: string, to: string, por: 'dia' | 'hora'): Promise<Tendencia> {
+    return this.get('/operacion/tendencia', { from, to, por });
   }
   async listEventos(q: EventosQuery = {}): Promise<Page<Evento>> {
     return this.get('/operacion/eventos', { ...q });

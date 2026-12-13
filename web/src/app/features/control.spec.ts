@@ -98,6 +98,23 @@ describe('control (spec 007)', () => {
   beforeEach(() => {
     api = {
       getResumenOperacion: vi.fn().mockResolvedValue(RESUMEN),
+      getTendencia: vi.fn().mockImplementation((desde: string, hasta: string, por: string) =>
+        Promise.resolve({
+          desde,
+          hasta,
+          por,
+          puntos: [
+            {
+              inicio: desde,
+              solicitudes: 40,
+              timbrados: 36,
+              fallos: 4,
+              latencia_p95_ms: 2400,
+              completo: true,
+            },
+          ],
+        }),
+      ),
       listEventos: vi.fn().mockResolvedValue({
         items: [
           {
@@ -230,8 +247,16 @@ describe('control (spec 007)', () => {
       cursor: undefined,
     });
 
+    expect(el.textContent).toContain('Timbrados y fallos por hora');
+    expect(api['getTendencia'].mock.lastCall?.[2]).toBe('hora');
     clickButton(el, '7 días');
+    f.detectChanges();
+    // Mientras llega lo nuevo se queda lo anterior, sin parpadeo
+    expect(el.querySelector('app-grafica-barras')).not.toBeNull();
+    expect(el.textContent).toContain('2,400 ms');
     await settle(f);
+    expect(el.textContent).toContain('Timbrados y fallos por día');
+    expect(api['getTendencia'].mock.lastCall?.[2]).toBe('dia');
     const [from, to] = api['getResumenOperacion'].mock.lastCall as [string, string];
     expect(Date.parse(to) - Date.parse(from)).toBe(7 * 24 * 3_600_000);
   });

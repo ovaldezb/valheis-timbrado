@@ -1,144 +1,167 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, inject, resource } from '@angular/core';
+import { Component, computed, inject, resource, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { AdminApi } from '../../core/api/admin-api';
+import type { PuntoTendencia } from '../../core/api/models';
+import { Contador } from '../../shared/contador';
 import { ErrorReporter } from '../../shared/error-reporter';
+import { GraficaLinea, type PuntoLinea } from '../../shared/graficas/grafica-linea';
+import {
+  alcanceDelSaldo,
+  cierreDelMes,
+  desdeElInicio,
+  modelo,
+  rumbo,
+  ultimos,
+} from '../../shared/graficas/pronostico';
+import type { Regresion } from '../../shared/graficas/regresion';
 import { ProblemBox } from '../../shared/problem-box';
+
+const SEMANAS = [4, 12] as const;
+const DIA_MS = 86_400_000;
+
+interface Lectura {
+  readonly icono: string;
+  readonly titulo: string;
+  readonly texto: string;
+}
 
 @Component({
   selector: 'app-inicio',
-  imports: [DatePipe, DecimalPipe, RouterLink, ProblemBox],
-  template: `
-    <header class="mb-8 flex flex-wrap items-end justify-between gap-4 motion-safe:animate-entrada">
-      <div>
-        <h1 class="page-title">
-          <i class="ri-dashboard-3-line text-primary" aria-hidden="true"></i> Inicio
-        </h1>
-        <p class="mt-1 text-base-content/75">Estado de la plataforma y accesos rápidos.</p>
-      </div>
-    </header>
-
-    <section
-      class="card mb-8 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
-      aria-labelledby="saldo-titulo"
-    >
-      <div class="card-body">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-          <h2 id="saldo-titulo" class="section-title">
-            <i class="ri-coins-line text-primary" aria-hidden="true"></i> Timbres del PAC
-          </h2>
-          <button
-            type="button"
-            class="btn btn-sm btn-outline btn-primary"
-            (click)="saldo.reload()"
-            [disabled]="saldo.isLoading()"
-          >
-            <i
-              class="ri-refresh-line"
-              [class.animate-spin]="saldo.isLoading()"
-              aria-hidden="true"
-            ></i>
-            Actualizar
-          </button>
-        </div>
-        @if (saldo.isLoading()) {
-          <div class="flex gap-4" aria-live="polite">
-            <span class="sr-only">Consultando a SW…</span>
-            <div class="skeleton h-20 w-48"></div>
-            <div class="skeleton h-20 w-48"></div>
-          </div>
-        } @else if (saldo.hasValue()) {
-          @let s = saldo.value();
-          <div class="stats stats-vertical w-full sm:stats-horizontal motion-safe:animate-aparece">
-            <div class="stat">
-              <div class="stat-figure text-3xl text-primary">
-                <i class="ri-stack-line" aria-hidden="true"></i>
-              </div>
-              <div class="stat-title">Disponibles</div>
-              @if (s.ilimitado) {
-                <div class="stat-value text-secondary">Ilimitados</div>
-              } @else {
-                <div
-                  class="metric stat-value"
-                  [class.metric-warn]="s.timbres_disponibles < 100"
-                  [class.text-error]="s.timbres_disponibles < 100"
-                  [class.text-secondary]="s.timbres_disponibles >= 100"
-                >
-                  {{ s.timbres_disponibles | number }}
-                </div>
-                @if (s.timbres_disponibles < 100) {
-                  <div class="stat-desc font-medium text-error">Quedan pocos: recarga con SW</div>
-                }
-              }
-            </div>
-            @if (s.timbres_usados !== undefined) {
-              <div class="stat">
-                <div class="stat-figure text-3xl text-accent">
-                  <i class="ri-checkbox-circle-line" aria-hidden="true"></i>
-                </div>
-                <div class="stat-title">Usados</div>
-                <div class="stat-value text-secondary">{{ s.timbres_usados | number }}</div>
-              </div>
-            }
-          </div>
-          <p class="text-xs text-base-content/70">
-            Consultado {{ s.consultado_at | date: 'medium' }}
-          </p>
-        }
-        <app-problem [problem]="problem()" />
-      </div>
-    </section>
-
-    <section class="grid gap-6 md:grid-cols-3" aria-label="Accesos">
-      @for (a of accesos; track a.ruta; let i = $index) {
-        <a
-          [routerLink]="a.ruta"
-          class="group card lift border border-base-300 bg-base-100 motion-safe:animate-entrada"
-          [style.animation-delay.ms]="80 * i"
-        >
-          <div class="card-body">
-            <span
-              class="grid size-12 place-items-center rounded-box bg-primary text-2xl text-primary-content transition-transform duration-200 group-hover:scale-110 motion-reduce:transition-none"
-            >
-              <i [class]="a.icono" aria-hidden="true"></i>
-            </span>
-            <h2 class="card-title text-secondary">
-              {{ a.nombre }}
-              <i
-                class="ri-arrow-right-line opacity-0 transition-all duration-200 group-hover:translate-x-1 group-hover:opacity-100"
-                aria-hidden="true"
-              ></i>
-            </h2>
-            <p class="text-base-content/75">{{ a.texto }}</p>
-          </div>
-        </a>
-      }
-    </section>
-  `,
+  imports: [Contador, DatePipe, DecimalPipe, GraficaLinea, RouterLink, ProblemBox],
+  templateUrl: './inicio.html',
 })
 export class Inicio {
   private readonly api = inject(AdminApi);
+  private readonly errors = inject(ErrorReporter);
+
   protected readonly saldo = resource({ loader: () => this.api.getSaldo() });
-  protected readonly problem = inject(ErrorReporter).watch(this.saldo.error);
-  protected readonly accesos = [
-    {
-      ruta: '/tenants',
-      nombre: 'Tenants',
-      icono: 'ri-building-2-line',
-      texto: 'Clientes de la API y sus tokens.',
+  protected readonly problem = this.errors.watch(this.saldo.error);
+
+  /** Siempre 12 semanas: cambiar el periodo no vuelve a pedir datos. */
+  protected readonly serie = resource({
+    loader: () => {
+      const to = new Date();
+      const from = new Date(to.getTime() - 12 * 7 * DIA_MS);
+      return this.api.getTendencia(from.toISOString(), to.toISOString(), 'dia');
     },
-    {
-      ruta: '/emisores',
-      nombre: 'Emisores',
-      icono: 'ri-file-list-3-line',
-      texto: 'RFC, CSD, series, folios y plantillas.',
-    },
-    {
-      ruta: '/auditoria',
-      nombre: 'Auditoría',
-      icono: 'ri-shield-check-line',
-      texto: 'Quién cambió qué y cuándo.',
-    },
-  ] as const;
+  });
+  protected readonly serieProblem = this.errors.watch(this.serie.error);
+
+  protected readonly redondo = Math.round;
+  protected readonly opciones = SEMANAS;
+  protected readonly semanas = signal<(typeof SEMANAS)[number]>(4);
+
+  private readonly todos = computed(() =>
+    this.serie.hasValue() ? desdeElInicio(this.serie.value().puntos) : [],
+  );
+  private readonly visibles = computed(() => ultimos(this.todos(), this.semanas() * 7));
+  protected readonly vacia = computed(() => this.serie.hasValue() && this.todos().length === 0);
+
+  protected readonly timbres = computed(() => {
+    const ps = this.visibles();
+    const m = modelo(ps, (p) => p.timbrados);
+    return {
+      puntos: ps.map((p): PuntoLinea => ({ ...p, valor: p.timbrados })),
+      modelo: m,
+      lectura: lectura(
+        m,
+        (n) => `En promedio, ${entero(n)} timbres por día.`,
+        (n) => `${entero(n)} timbres diarios cada semana`,
+      ),
+      cierre: m && cierreDelMes(this.todos(), ps, m),
+    };
+  });
+  /**
+   * Porcentaje y no cantidad: si se timbra más también hay más fallos, y eso no es un problema. Un día
+   * sin solicitudes no tiene porcentaje.
+   */
+  protected readonly fallos = computed(() =>
+    this.vigilar(
+      (p) => (p.solicitudes ? (p.fallos / p.solicitudes) * 100 : null),
+      (n) => `En un día promedio falla el ${decimal(n)} % de las solicitudes.`,
+      (n) => `${decimal(n)} puntos por semana`,
+    ),
+  );
+  protected readonly latencia = computed(() =>
+    this.vigilar(
+      (p) => p.latencia_p95_ms,
+      (n) => `En promedio, ${entero(n)} ms.`,
+      (n) => `${entero(n)} ms por semana`,
+    ),
+  );
+  protected readonly porcentaje = (n: number) => `${decimal(n)} %`;
+  protected readonly milisegundos = (n: number) => Math.round(n).toLocaleString('es-MX');
+
+  /** Hasta cuándo alcanza el saldo al ritmo proyectado. */
+  protected readonly alcance = computed(() => {
+    const m = this.timbres().modelo;
+    if (!this.saldo.hasValue() || !m || m.mediaY === 0) return null;
+    const s = this.saldo.value();
+    return s.ilimitado ? null : { dia: alcanceDelSaldo(s.timbres_disponibles, this.visibles(), m) };
+  });
+
+  /** Medidas en las que subir es mala señal. */
+  private vigilar(
+    medida: (p: PuntoTendencia) => number | null,
+    nivel: (n: number) => string,
+    cambio: (n: number) => string,
+  ) {
+    const ps = this.visibles();
+    const m = modelo(ps, medida);
+    return {
+      puntos: ps.map((p): PuntoLinea => ({ ...p, valor: medida(p) })),
+      modelo: m,
+      lectura: lectura(m, nivel, cambio),
+      alerta: !!m && rumbo(m) === 'alza',
+    };
+  }
+
+  protected actualizar(): void {
+    this.saldo.reload();
+    this.serie.reload();
+  }
+}
+
+/**
+ * La tendencia en una frase: `nivel` la describe cuando es estable y `cambio` recibe cuánto se mueve
+ * por semana (por día casi siempre es una fracción).
+ */
+function lectura(
+  m: Regresion | null,
+  nivel: (n: number) => string,
+  cambio: (n: number) => string,
+): Lectura {
+  if (!m) {
+    return { icono: 'ri-time-line', titulo: 'Faltan días para ver una tendencia', texto: '' };
+  }
+  const semanal = Math.abs(m.pendiente) * 7;
+  switch (rumbo(m)) {
+    case 'estable':
+      return {
+        icono: 'ri-arrow-right-line',
+        titulo: 'Sin tendencia clara',
+        texto: nivel(m.mediaY),
+      };
+    case 'alza':
+      return {
+        icono: 'ri-arrow-right-up-line',
+        titulo: 'Al alza',
+        texto: `Sube ${cambio(semanal)}.`,
+      };
+    case 'baja':
+      return {
+        icono: 'ri-arrow-right-down-line',
+        titulo: 'A la baja',
+        texto: `Baja ${cambio(semanal)}.`,
+      };
+  }
+}
+
+function entero(n: number): string {
+  return n < 10 ? decimal(n) : Math.round(n).toLocaleString('es-MX');
+}
+function decimal(n: number): string {
+  return n.toLocaleString('es-MX', { maximumFractionDigits: 1 });
 }

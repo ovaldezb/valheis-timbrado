@@ -56,6 +56,26 @@
   --animate-aparece: aparece 180ms ease-out both;
   --animate-desliza: desliza 260ms cubic-bezier(0.2, 0, 0, 1) both;
 
+  /* Gráficas (spec 012): la línea se revela de izquierda a derecha y las barras crecen de su base */
+  --animate-revela: revela 900ms cubic-bezier(0.3, 0, 0.2, 1) both;
+  --animate-crece: crece 420ms cubic-bezier(0.2, 0, 0, 1) both;
+
+  @keyframes revela {
+    from {
+      clip-path: inset(-8px 100% -8px -8px);
+    }
+    to {
+      clip-path: inset(-8px);
+    }
+  }
+  @keyframes crece {
+    from {
+      transform: scaleY(0);
+    }
+    to {
+      transform: none;
+    }
+  }
   @keyframes entrada {
     from {
       opacity: 0;

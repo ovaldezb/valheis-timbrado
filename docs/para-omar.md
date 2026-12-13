@@ -144,6 +144,11 @@ aceptó, con la condición de usar el stack del equipo:
 - **Mismo build en los dos ambientes:** el build es uno solo para pruebas y producción; la
   configuración (`config.json`) se genera al desplegar.
 
+**Tendencias (D-032, spec 012).** Inicio muestra los timbres por día con su tendencia, 14 días
+proyectados, el cierre estimado del mes y hasta qué fecha alcanza el saldo del PAC. Operación muestra
+timbrados y fallos por hora o por día. Para verla sin usuario ni AWS:
+`cd web && pnpm install && pnpm demo`.
+
 ### 3.9 Despliegue (D-025)
 - **Un solo flujo para pruebas y producción:** el merge a `main` despliega a pruebas. Un tag
   `vX.Y.Z` de un commit ya probado despliega a producción, con aprobación.

@@ -212,6 +212,12 @@ describe('AdminApi: cada operación con su método y ruta del contrato', () => {
       '/operacion/resumen?from=2026-12-01T06%3A00%3A00Z&to=2026-12-08T06%3A00%3A00Z',
     ],
     [
+      'getTendencia',
+      (a) => a.getTendencia('2026-12-01T06:00:00Z', '2026-12-08T06:00:00Z', 'dia'),
+      'GET',
+      '/operacion/tendencia?from=2026-12-01T06%3A00%3A00Z&to=2026-12-08T06%3A00%3A00Z&por=dia',
+    ],
+    [
       'listEventos',
       (a) => a.listEventos({ responsable: 'pac', tenant: '', referencia: 'TK/1#2', cursor: 'c1' }),
       'GET',

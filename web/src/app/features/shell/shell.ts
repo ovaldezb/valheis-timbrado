@@ -50,7 +50,7 @@ import { RUNTIME_CONFIG } from '../../core/config';
         </main>
       </div>
       <div class="drawer-side z-40">
-        <label for="menu" aria-label="Cerrar el menú" class="drawer-overlay"></label>
+        <label for="menu" class="drawer-overlay"><span class="sr-only">Cerrar el menú</span></label>
         <aside class="flex min-h-full w-64 flex-col bg-secondary text-secondary-content">
           <a routerLink="/" class="flex items-center gap-3 px-6 py-5 text-lg font-semibold">
             <span class="grid size-9 place-items-center rounded-box bg-accent text-accent-content">

@@ -384,6 +384,23 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResumenOperacion" }
         default: { $ref: "#/components/responses/Error" }
+  /v1/admin/operacion/tendencia:
+    get:
+      operationId: getTendencia
+      description: >-
+        Serie de la operación de todos los tenants en [from, to), por día (máximo 92) o por hora (máximo
+        7 días), en hora de la Ciudad de México y sin huecos. from se lleva al inicio de su día u hora (spec 012).
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: por, in: query, schema: { type: string, enum: [dia, hora], default: dia } }
+      responses:
+        "200":
+          description: Serie
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tendencia" }
+        default: { $ref: "#/components/responses/Error" }
   /v1/admin/operacion/eventos:
     get:
       operationId: buscarEventos
@@ -725,6 +742,25 @@ components:
             mensaje: { type: string }
             detalle: { type: string }
             campos: { type: array, items: { type: object } }
+    Tendencia:
+      type: object
+      required: [desde, hasta, por, puntos]
+      properties:
+        desde: { type: string, format: date-time }
+        hasta: { type: string, format: date-time }
+        por: { type: string, enum: [dia, hora] }
+        puntos:
+          type: array
+          items:
+            type: object
+            required: [inicio, solicitudes, timbrados, fallos, latencia_p95_ms, completo]
+            properties:
+              inicio: { type: string, format: date-time }
+              solicitudes: { type: integer, description: Sin cancelaciones }
+              timbrados: { type: integer }
+              fallos: { type: integer }
+              latencia_p95_ms: { type: integer, nullable: true, description: "null si nada llegó al PAC" }
+              completo: { type: boolean, description: "false en el día o la hora en curso" }
     ResumenOperacion:
       type: object
       properties:

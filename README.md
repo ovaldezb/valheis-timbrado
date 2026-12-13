@@ -55,6 +55,7 @@ make lint
 MONGODB_TEST_URI=mongodb://localhost:27018 uv run pytest --cov
 uv run ruff check . && uv run mypy --strict src
 cd web && pnpm install && pnpm lint && pnpm test:coverage && pnpm build   # consola (spec 006)
+cd web && pnpm demo                          # consola con datos simulados, sin AWS (spec 012)
 ```
 
 Catálogos del SAT en el mongo local y validación de los vectores contra ellos:
