@@ -8,7 +8,8 @@ como `console/<sub>`, donde `<sub>` es el identificador del usuario en Cognito. 
 1. **Actualiza el stack de arranque** ([bootstrap.md](./bootstrap.md) §4). Sin eso, el pipeline no
    puede crear Cognito, CloudFront ni el bucket web, y el despliegue falla con `AccessDenied`.
 2. Haz merge del cambio. El primer despliegue crea CloudFront, lo que tarda de 5 a 15 min.
-3. Obtén la URL y el user pool:
+3. Obtén la URL y el user pool con tu perfil personal: el rol `-operator` no puede leer
+   CloudFormation. Ninguno de los dos es secreto (van en el `config.json` público de la consola).
 
    ```bash
    STAGE=pruebas REGION=us-east-1   # produccion / us-west-1
@@ -22,7 +23,8 @@ como `console/<sub>`, donde `<sub>` es el identificador del usuario en Cognito. 
 ## 2. Operadores de la consola
 
 Lo hace una persona con la sesión del rol `-operator`, que exige MFA ([bootstrap.md](./bootstrap.md)
-§5). Ese rol solo puede administrar usuarios del user pool del ambiente.
+§5). Ese rol solo puede administrar usuarios del user pool del ambiente: define `POOL` con el valor
+del §1 (por ejemplo `POOL=us-east-1_…`) antes de cambiar a `AWS_PROFILE=timbrado-<stage>`.
 
 | Operación | Comando |
 |---|---|

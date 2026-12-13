@@ -32,11 +32,32 @@ Primero se revisa el conjunto de cambios y luego se ejecuta:
 ```bash
 aws cloudformation deploy --stack-name valheis-timbrado-bootstrap --region us-east-1 \
   --template-file infra/bootstrap/github-oidc.yml --capabilities CAPABILITY_NAMED_IAM \
+  --s3-bucket <bucket de despliegue en us-east-1> --s3-prefix valheis-timbrado/bootstrap \
   --parameter-overrides GitHubOrg=… GitHubRepo=… GitHubOrgId=… GitHubRepoId=… \
   --no-execute-changeset
 ```
 
-El comando imprime cómo ver los cambios. Si son los esperados, repítelo sin `--no-execute-changeset`.
+- **`--s3-bucket`** es obligatorio: la plantilla pasa de 51,200 bytes, el límite de CloudFormation
+  para mandarla en línea. Sirve el bucket de despliegues de Serverless de la región
+  (`aws s3 ls | grep serverless-framework-deployments-us-east-1`).
+- Usa el perfil personal de administrador, no el de `-operator`. Si el CLI responde "the refreshed
+  credentials are still expired", quedaron variables `AWS_*` de otra sesión: `unset` de
+  `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` y `AWS_PROFILE`.
+
+El comando imprime cómo ver los cambios:
+
+```bash
+aws cloudformation describe-change-set --change-set-name <ARN que imprimió> \
+  --query 'Changes[].ResourceChange.[Action,LogicalResourceId,Replacement]' --output table
+```
+
+Si son los esperados (normalmente `Modify` de roles y políticas, sin `Replacement: True` ni
+`Remove`), ejecuta ese mismo conjunto:
+
+```bash
+aws cloudformation execute-change-set --change-set-name <ARN que imprimió>
+aws cloudformation wait stack-update-complete --stack-name valheis-timbrado-bootstrap --region us-east-1
+```
 
 ## 3. Verificar
 
@@ -53,7 +74,9 @@ Esperado: cinco ARN (`GhaCiRoleArn`, `GhaDeployPruebasRoleArn`, `GhaDeployProduc
 
 ## 4. Actualizar la plantilla
 
-Todo cambio pasa por PR. Después del merge, un administrador repite los pasos 1 a 3. Considera que:
+Todo cambio pasa por PR. Un administrador repite los pasos 1 a 3 **antes** de que corra el despliegue
+del merge: si no, el pipeline falla con `AccessDenied` al crear los recursos nuevos (CloudFormation
+hace rollback y se vuelve a correr el job después de actualizar). Considera que:
 - Los parámetros se conservan si no se vuelven a pasar.
 - Un rol nuevo que necesite un permiso fuera del boundary **no lo tendrá** hasta ampliarlo aquí. Es
   intencional: el pipeline no puede ampliar su propio tope.
@@ -80,17 +103,25 @@ En producción cambian `pruebas` por `produccion` y la región por `us-west-1`. 
 MFA se pide una vez) y define una función que firma con SigV4 usando `curl --aws-sigv4`:
 
 ```bash
-eval "$(aws configure export-credentials --profile timbrado-pruebas --format env)"
 STAGE=pruebas REGION=us-east-1
+# Con el perfil personal: el rol -operator no puede leer CloudFormation
 API=$(aws cloudformation describe-stacks --stack-name "valheis-timbrado-$STAGE" --region "$REGION" \
   --query "Stacks[0].Outputs[?OutputKey=='ServiceEndpoint'].OutputValue" --output text)
+eval "$(aws configure export-credentials --profile timbrado-pruebas --format env)"
 
+# Funciona en bash y en zsh (el shell de macOS). En zsh, "$REGION:execute-api" aplicaría el
+# modificador :e y ${3:+--data "$3"} no se separa en dos argumentos: por eso ${…} y el arreglo.
 vt() {  # vt MÉTODO RUTA [CUERPO]   p. ej.: vt GET /v1/admin/emisores
-  curl -sS --fail-with-body --aws-sigv4 "aws:amz:$REGION:execute-api" \
-    --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" -H "x-amz-security-token: $AWS_SESSION_TOKEN" \
-    -H "Content-Type: application/json" -X "$1" "$API$2" ${3:+--data "$3"}; echo
+  local datos=()
+  [ -n "$3" ] && datos=(--data "$3")
+  curl -sS --fail-with-body --aws-sigv4 "aws:amz:${REGION}:execute-api" \
+    --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" -H "x-amz-security-token: ${AWS_SESSION_TOKEN}" \
+    -H "Content-Type: application/json" -X "$1" "${API}$2" "${datos[@]}"; echo
 }
 ```
+
+Para dar de alta a un cliente completo (RFC, CSD, tenant y token), sigue
+[alta-cliente.md](./alta-cliente.md).
 
 | Operación | Llamada |
 |---|---|
@@ -142,7 +173,21 @@ de humo (`smoke`).
    - variables `AWS_ROLE_ARN` (output `GhaDeployPruebasRoleArn`/`GhaDeployProduccionRoleArn` del stack de
      arranque) y `AWS_REGION` (`us-east-1` / `us-west-1`);
    - secretos `SERVERLESS_ACCESS_KEY` y `ALARM_EMAIL` (también pueden ir a nivel repositorio).
-2. El primer despliegue crea el stack y **falla en las pruebas de humo**: todavía no existe el token.
+2. El primer despliegue crea el stack. Puede fallar **después** de crearlo (el stack queda en
+   `CREATE_COMPLETE`) con `apigateway:PATCH … /stages/<stage>`: Serverless intenta poner las
+   `stackTags` en el stage de API Gateway, que CloudFormation crea sin etiquetas, y el rol del pipeline
+   no puede modificar stages. Etiquétalo una vez con el perfil personal y vuelve a ejecutar el workflow;
+   los siguientes despliegues ya no lo intentan:
+
+   ```bash
+   ID=$(aws apigateway get-rest-apis --region "$REGION" \
+     --query "items[?name=='$STAGE-valheis-timbrado'].id|[0]" --output text)
+   aws apigateway tag-resource --region "$REGION" \
+     --resource-arn "arn:aws:apigateway:${REGION}::/restapis/${ID}/stages/${STAGE}" \
+     --tags Service=valheis-timbrado,Stage=$STAGE
+   ```
+
+   Luego **falla en las pruebas de humo**: todavía no existe el token.
    Con el ambiente desplegado y Atlas listo ([atlas.md](./atlas.md)), da de alta el tenant de humo
    (sin emisores) y emite su token con la sesión del operador (paso 5):
 
