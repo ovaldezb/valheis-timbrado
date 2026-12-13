@@ -31,6 +31,8 @@ administrador ──▶ Lambda catalogos (Python) ──▶ catálogos del SAT
 | 006 | Consola web | #8 |
 | 007 | Control de operación, fallos y facturación | #9 |
 | 008 | Referencia del cliente (ticket) contra facturas duplicadas | #10 |
+| 012 | Tendencias, proyección y gráficas | #21 |
+| 013 | Portal por roles: clientes, alta de RFC, CSD, reportes y usuarios | este |
 
 ---
 
@@ -209,7 +211,18 @@ su sistema genera una llave aleatoria por intento, el ticket sale dos veces.
 - **Guía para integradores:** [`integradores.md`](integradores.md) es lo que hay que mandarle a cada
   cliente. Explica qué llave usar, qué hacer con cada respuesta y la convención de prefijos.
 
-### 3.12 Cómo está organizado el código (SOLID, en todo el repo)
+### 3.12 Un solo portal con roles (D-033, spec 013)
+
+Tú y Helmut entran como super administradores; cada cliente, como administrador de lo suyo. Es el mismo
+portal: el menú sale de los permisos y la API los comprueba en cada petición. El alta de un RFC es un
+asistente (cliente, RFC, series y folio, CSD, token y acceso) que se puede dejar a medias. Para renovar un
+CSD no se borra el anterior: sigue activo hasta que el PAC acepta el nuevo.
+
+**Antes de desplegarlo, en este orden**: 1) `readWrite` sobre `usuarios` para `-admin` en Atlas
+([atlas.md](runbooks/atlas.md) §3; sin él nadie entra); 2) desplegar, que aplica los índices; 3) registrar
+a los super administradores desde el rol operador ([consola.md](runbooks/consola.md) §2).
+
+### 3.13 Cómo está organizado el código (SOLID, en todo el repo)
 - **El dominio no conoce la infraestructura.** Paquetes como `internal/admin` o
   `internal/stamping` declaran interfaces (puertos). Mongo, SW, S3 y EMF son adaptadores.
 - **Un solo lugar arma las piezas.** Los adaptadores reales se eligen solo en `cmd/<función>/main.go`.

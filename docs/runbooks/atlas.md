@@ -64,7 +64,7 @@ atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-ope
   --role "readWrite@$DB.tenants,readWrite@$DB.api_keys"
 # API de administración (spec 003) y vigía (spec 007, comparte el rol): sus colecciones; catálogos y
 # bitácora de solo lectura
-ADMIN_ROLES="readWrite@$DB.tenants,readWrite@$DB.api_keys,readWrite@$DB.emisores,readWrite@$DB.plantillas,readWrite@$DB.folios,readWrite@$DB.admin_audit,read@$DB.catalogos,read@$DB.catalogos_meta,read@$DB.bitacora,readWrite@$DB.tarifas,readWrite@$DB.cortes,readWrite@$DB.saldos"
+ADMIN_ROLES="readWrite@$DB.tenants,readWrite@$DB.api_keys,readWrite@$DB.emisores,readWrite@$DB.plantillas,readWrite@$DB.folios,readWrite@$DB.admin_audit,read@$DB.catalogos,read@$DB.catalogos_meta,read@$DB.bitacora,readWrite@$DB.tarifas,readWrite@$DB.cortes,readWrite@$DB.saldos,readWrite@$DB.usuarios"
 atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-admin" \
   --role "$ADMIN_ROLES"
 # Timbrado (spec 002): sus colecciones; emisores y catálogos de solo lectura
@@ -79,14 +79,15 @@ atlas dbusers create --projectId "$PROJECT" --awsIAMType ROLE --username "$R-csd
 ```
 
 **Si `-admin` ya existía antes de la spec 007**, agrégale `bitacora` (lectura), `tarifas`, `cortes` y
-`saldos`. `--role` **reemplaza** todos los roles, así que se pasa la lista completa:
+`saldos`; y `usuarios` si existía antes de la spec 013. `--role` **reemplaza** todos los roles, así que se pasa la lista completa:
 
 ```bash
 atlas dbusers update "$R-admin" --projectId "$PROJECT" --authDB '$external' --role "$ADMIN_ROLES"
 ```
 
 Sin esto, Operación, Facturación y la función `vigia` fallan, y el log muestra el error de permisos
-de Mongo (`Unauthorized`).
+de Mongo (`Unauthorized`). Sin `usuarios` **nadie entra a la consola**: agrégalo antes de desplegar la
+spec 013.
 
 El usuario `-operator` queda solo para emergencias documentadas: la operación diaria va por la API de
 administración ([bootstrap.md](./bootstrap.md), paso 5).

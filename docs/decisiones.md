@@ -793,3 +793,13 @@ saldo del PAC.
 anticipar la compra de timbres, no para facturar: eso sale de la bitácora (D-027).
 
 **Operación**: sin cambios de infraestructura, de permisos ni de Atlas.
+
+## D-033 Un solo portal, con rol y permisos (2026-12-12, spec 013)
+
+Sustituye "sin roles dentro de la consola" de D-026. Cognito dice quién entra; la colección `usuarios`
+dice su rol (`super_admin` o `admin` de un cliente) y su tenant. Cada ruta de la API declara su permiso
+y su alcance: sin declararlos se niega. Lo ajeno responde 404 y lo prohibido 403; ambos quedan en la
+auditoría. El menú y las páginas salen de los mismos permisos, pero quien decide es la API.
+
+El administrador de un cliente ve su operación, reportes y consumo, carga o renueva sus CSD y administra
+sus tokens (máximo 3 activos). No edita emisores, series, tarifas ni usuarios, ni desactiva un CSD.
