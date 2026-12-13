@@ -32,7 +32,7 @@ func TestOperacionRutas(t *testing.T) {
 
 	q := map[string]string{"from": now.Add(-24 * time.Hour).Format(time.RFC3339), "to": now.Format(time.RFC3339)}
 	code, out, _ := e.call(t, operator, "GET", "/v1/admin/operacion/resumen", "", q)
-	if code != 200 || out["solicitudes"] != 2.0 || out["fallos"] != 1.0 {
+	if code != 200 || out["solicitudes"] != 2.0 || out["fallos"] != 1.0 || out["cancelaciones"].(map[string]any)["canceladas"] != 0.0 {
 		t.Fatalf("%d %v", code, out)
 	}
 	if code, out, _ := e.call(t, operator, "GET", "/v1/admin/operacion/resumen", "", nil); code != 422 || errCode(out) != "invalid_field" {
@@ -56,6 +56,14 @@ func TestOperacionRutas(t *testing.T) {
 		}
 	}
 	if code, _, _ := e.call(t, operator, "GET", "/v1/admin/operacion/eventos", "", map[string]string{"responsable": "marte"}); code != 422 {
+		t.Fatal(code)
+	}
+	// Spec 009: por operación.
+	code, out, _ = e.call(t, operator, "GET", "/v1/admin/operacion/eventos", "", map[string]string{"operacion": "timbrado"})
+	if items, _ := out["items"].([]any); code != 200 || len(items) != 2 {
+		t.Fatalf("%d %v", code, out)
+	}
+	if code, _, _ := e.call(t, operator, "GET", "/v1/admin/operacion/eventos", "", map[string]string{"operacion": "marte"}); code != 422 {
 		t.Fatal(code)
 	}
 	for _, p := range []string{"from", "to"} {

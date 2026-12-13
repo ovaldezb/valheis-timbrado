@@ -46,6 +46,7 @@ const RESUMEN: ResumenOperacion = {
     },
   ],
   por_tenant: [{ tenant_id: 'acme', solicitudes: 40, timbrados: 36, fallos: 4 }],
+  cancelaciones: { solicitadas: 5, canceladas: 3, rechazadas: 1, pendientes: 1 },
 };
 
 function estado(over: Partial<EstadoCuenta> = {}): EstadoCuenta {
@@ -206,12 +207,14 @@ describe('control (spec 007)', () => {
     expect(el.textContent).toContain('Sin almacenamiento');
 
     // Clic en la tarjeta de un responsable filtra la bitácora
-    (
-      el.querySelector('[aria-label^="Ver los 1 fallos de Plataforma"]') as HTMLButtonElement
-    ).click();
+    (el.querySelector('[aria-describedby="ver-plataforma"]') as HTMLButtonElement).click();
     await settle(f);
     expect(api['listEventos']).toHaveBeenLastCalledWith(
-      expect.objectContaining({ responsable: 'plataforma', cursor: undefined }),
+      expect.objectContaining({
+        operacion: 'timbrado',
+        responsable: 'plataforma',
+        cursor: undefined,
+      }),
     );
 
     typeInto(el, '#o-emisor', ' eku9003173c9 ');
@@ -236,6 +239,7 @@ describe('control (spec 007)', () => {
     clickButton(el, 'Limpiar');
     await settle(f);
     expect(api['listEventos']).toHaveBeenLastCalledWith({
+      operacion: undefined,
       tenant: undefined,
       emisor: undefined,
       responsable: undefined,
@@ -261,6 +265,29 @@ describe('control (spec 007)', () => {
     expect(api['getTendencia'].mock.lastCall?.[2]).toBe('dia');
     const [from, to] = api['getResumenOperacion'].mock.lastCall as [string, string];
     expect(Date.parse(to) - Date.parse(from)).toBe(7 * 24 * 3_600_000);
+  });
+
+  it('operación: las cancelaciones van aparte y llevan a la bitácora (spec 009)', async () => {
+    const f = TestBed.createComponent(Operacion);
+    await settle(f);
+    const el: HTMLElement = f.nativeElement;
+    const tarjeta = el.querySelector('section[aria-labelledby="cancelaciones"]');
+    expect(tarjeta?.textContent).toMatch(/Solicitadas\s*5.*Canceladas\s*3.*Rechazadas\s*1/s);
+    clickButton(el, 'cfdi40108');
+    clickButton(el, 'Ver cancelaciones');
+    await settle(f);
+    expect(api['listEventos']).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operacion: 'cancelacion', codigo: undefined }),
+    );
+
+    // Sin cancelaciones en el periodo no ocupa lugar
+    api['getResumenOperacion'].mockResolvedValue({
+      ...RESUMEN,
+      cancelaciones: { solicitadas: 0, canceladas: 0, rechazadas: 0, pendientes: 0 },
+    });
+    clickButton(el, 'Actualizar');
+    await settle(f);
+    expect(el.querySelector('section[aria-labelledby="cancelaciones"]')).toBeNull();
   });
 
   it('operación: filtrar por código y por tenant desde las tablas', async () => {

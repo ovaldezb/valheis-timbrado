@@ -127,6 +127,8 @@ describe('EmisorDetail', () => {
     pickFile(el, '#cer', 'CER');
     pickFile(el, '#key', 'KEY');
     typeInto(el, '#pass', 'secreto');
+    await settle(f); // como al teclear: se pinta antes de enviar, y así se comprueba que se borra
+    expect(el.querySelector<HTMLInputElement>('#pass')!.value).toBe('secreto');
     submitForm(el, CSD);
     // FileReader es asíncrono: se espera a la llamada y a que termine el render
     await vi.waitFor(() => expect(api['uploadCsd']).toHaveBeenCalled());

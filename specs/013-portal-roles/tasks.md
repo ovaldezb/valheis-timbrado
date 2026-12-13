@@ -11,6 +11,8 @@
 - [x] docs/runbooks/consola.md (primeros super administradores) y docs/runbooks/atlas.md (colección usuarios)
 - [x] README de web y docs/para-omar.md
 - [x] Lighthouse y movimiento reducido en las páginas nuevas
+- [x] Integración con la spec 009: las cancelaciones no cuentan en reportes ni tendencias, y se ven en
+  Operación con su filtro
 
 ## Antes de desplegar, en este orden
 

@@ -83,7 +83,7 @@ func (h *Handler) buscarEventos(w http.ResponseWriter, r *http.Request) error {
 	q, alcance := r.URL.Query(), filtro(r)
 	f := core.FiltroEventos{TenantID: alcance.TenantID, Emisor: alcance.Emisor, Evento: q.Get("evento"),
 		Responsable: q.Get("responsable"), Codigo: q.Get("codigo"), UUID: strings.ToUpper(q.Get("uuid")),
-		CorrelationID: q.Get("correlation_id"), Llave: q.Get("llave"), Referencia: q.Get("referencia"), Page: p}
+		CorrelationID: q.Get("correlation_id"), Llave: q.Get("llave"), Referencia: q.Get("referencia"), Operacion: q.Get("operacion"), Page: p}
 	if f.Desde, err = timeParam(r, "from"); err != nil {
 		return err
 	}

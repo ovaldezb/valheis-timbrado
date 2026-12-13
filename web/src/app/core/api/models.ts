@@ -190,6 +190,8 @@ export type Responsable = 'cliente' | 'configuracion' | 'pac' | 'plataforma';
 
 export interface Evento {
   readonly tenant_id: string;
+  /** Solo en las cancelaciones (spec 009). */
+  readonly operacion?: 'cancelacion';
   readonly evento: string;
   readonly estatus: 'exito' | 'error' | 'pendiente';
   readonly solicitada_at: string;
@@ -219,6 +221,8 @@ export interface Evento {
   };
 }
 
+export type Operacion = 'timbrado' | 'cancelacion';
+
 export interface EventosQuery {
   tenant?: string;
   emisor?: string;
@@ -229,6 +233,7 @@ export interface EventosQuery {
   correlation_id?: string;
   llave?: string;
   referencia?: string;
+  operacion?: Operacion;
   from?: string;
   to?: string;
   cursor?: string;
@@ -256,6 +261,13 @@ export interface ResumenOperacion {
     readonly timbrados: number;
     readonly fallos: number;
   }[];
+  /** Eventos de cancelación del periodo; no cuentan como solicitudes ni como fallos (spec 009). */
+  readonly cancelaciones: {
+    readonly solicitadas: number;
+    readonly canceladas: number;
+    readonly rechazadas: number;
+    readonly pendientes: number;
+  };
 }
 
 // --- Spec 012: tendencia ---

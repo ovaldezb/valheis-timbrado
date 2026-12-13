@@ -62,6 +62,10 @@ var Indexes = []Index{
 	{Name: "saldos_at", Collection: "saldos", Keys: []Key{{"at", 1}}},
 	// spec 013: usuarios del portal
 	{Name: "usuarios_email", Collection: "usuarios", Keys: []Key{{"email", 1}}, Unique: true},
+	// spec 009: una cancelación viva por CFDI (activa solo existe si no se rechazó) y el seguimiento
+	{Name: IndiceCancelacionActiva, Collection: "cancelaciones", Keys: []Key{{"activa", 1}}, Unique: true, Sparse: true},
+	{Name: "cancelaciones_seguimiento", Collection: "cancelaciones", Keys: []Key{{"estado", 1}, {"proxima_consulta", 1}}},
+	{Name: "cancelaciones_uuid", Collection: "cancelaciones", Keys: []Key{{"uuid", 1}, {"created_at", -1}}},
 	// spec 005: catálogos del SAT
 	{Name: "catalogos_catalogo", Collection: "catalogos", Keys: []Key{{"catalogo", 1}}},
 }

@@ -18,7 +18,8 @@ test:
 	go test -race -coverprofile=coverage.out ./...
 	go tool cover -func=coverage.out | tail -1
 
-# Requiere un mongo local, p. ej.: docker run -d --rm -p 27018:27017 mongo:8
+# Requiere un mongo local, p. ej.: docker run -d --rm --ulimit nofile=64000:64000 -p 27018:27017 mongo:8
+# (sin --ulimit, Mongo puede cerrarse a media suite con "Too many open files")
 test-integration:
 	MONGODB_TEST_URI=$${MONGODB_TEST_URI:-mongodb://localhost:27018} go test -race ./...
 

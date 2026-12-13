@@ -38,10 +38,13 @@ type Service struct {
 	Bitacora     BitacoraRepo
 	Validador    Validador
 	PAC          Stamper
-	Metricas     Metricas // opcional: métricas por evento (spec 007)
-	Ambiente     string
-	Now          func() time.Time
-	Log          *slog.Logger
+	// Spec 009: cancelación y estatus ante el SAT.
+	Cancelaciones CancelacionRepo
+	Cancelador    Cancelador
+	Metricas      Metricas // opcional: métricas por evento (spec 007)
+	Ambiente      string
+	Now           func() time.Time
+	Log           *slog.Logger
 }
 
 // Metricas publica una métrica por evento registrado (EMF en producción).
@@ -77,9 +80,11 @@ type Resultado struct {
 	Llave         string `json:"idempotency_key,omitempty"`
 	Referencia    string `json:"referencia,omitempty"`
 	// XML es el XML timbrado completo, tal como lo devolvió el PAC; solo en estado timbrada (spec 011).
-	XML       string     `json:"xml,omitempty"`
-	Historial []Paso     `json:"historial,omitempty"`
-	Error     *ErrorInfo `json:"error,omitempty"`
+	XML string `json:"xml,omitempty"`
+	// Cancelacion es la última solicitud de cancelación del CFDI (spec 009).
+	Cancelacion *ResumenCancelacion `json:"cancelacion,omitempty"`
+	Historial   []Paso              `json:"historial,omitempty"`
+	Error       *ErrorInfo          `json:"error,omitempty"`
 	// Reintento indica que se devolvió un resultado guardado (HTTP 200 en vez de 201).
 	Reintento bool `json:"-"`
 }
@@ -461,7 +466,7 @@ func (s *Service) finalizar(ctx context.Context, sol Solicitud, c *cfdi.Comproba
 func resultado(comp Comprobante, sol Solicitud) Resultado {
 	return Resultado{Estado: Timbrada, UUID: comp.UUID, Emisor: comp.RFC, Tipo: string(comp.Tipo), Serie: comp.Serie,
 		Folio: comp.Folio, FechaTimbrado: comp.FechaTimbrado, Total: comp.Total, Moneda: comp.Moneda,
-		Llave: comp.Llave, Referencia: comp.Referencia, Historial: sol.Historial, XML: string(comp.XML)}
+		Llave: comp.Llave, Referencia: comp.Referencia, Historial: sol.Historial, XML: string(comp.XML), Cancelacion: comp.Cancelacion}
 }
 
 // registrar escribe en la bitácora con 3 intentos; si fallan, el evento queda en el log con

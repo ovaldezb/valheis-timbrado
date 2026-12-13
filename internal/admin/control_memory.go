@@ -49,6 +49,8 @@ func (r *MemEventos) Buscar(_ context.Context, f FiltroEventos) ([]stamping.Even
 			f.CorrelationID != "" && e.CorrelationID != f.CorrelationID,
 			f.Llave != "" && e.Llave != f.Llave,
 			f.Referencia != "" && e.Referencia != f.Referencia,
+			f.Operacion == OperacionTimbrado && e.Operacion != "",
+			f.Operacion != "" && f.Operacion != OperacionTimbrado && e.Operacion != f.Operacion,
 			f.Desde != nil && e.SolicitadaAt.Before(*f.Desde),
 			f.Hasta != nil && !e.SolicitadaAt.Before(*f.Hasta):
 			continue
@@ -72,6 +74,10 @@ func (r *MemEventos) Resumen(_ context.Context, f Filtro, desde, hasta time.Time
 	var lat []int64
 	for _, e := range r.E {
 		if !enRango(e.SolicitadaAt, desde, hasta) || !f.incluye(e) {
+			continue
+		}
+		if e.Operacion != "" {
+			res.Cancelaciones.Sumar(e.Evento, 1)
 			continue
 		}
 		u := tenants[e.TenantID]
@@ -131,7 +137,7 @@ func (r *MemEventos) Serie(_ context.Context, f Filtro, desde, hasta time.Time, 
 	}
 	m := map[time.Time]*PuntoTendencia{}
 	for _, e := range r.E {
-		if !enRango(e.SolicitadaAt, desde, hasta) || !f.incluye(e) {
+		if e.Operacion != "" || !enRango(e.SolicitadaAt, desde, hasta) || !f.incluye(e) {
 			continue
 		}
 		k := por.Trunca(e.SolicitadaAt)
@@ -162,7 +168,7 @@ func (r *MemEventos) Desglose(_ context.Context, f Filtro, desde, hasta time.Tim
 	}
 	m := map[[3]string]*ConteoDetalle{}
 	for _, e := range r.E {
-		if !enRango(e.SolicitadaAt, desde, hasta) || !f.incluye(e) {
+		if e.Operacion != "" || !enRango(e.SolicitadaAt, desde, hasta) || !f.incluye(e) {
 			continue
 		}
 		k := [3]string{e.TenantID, e.RFCEmisor, e.Tipo}

@@ -126,10 +126,46 @@ export function resumen(from: number, to: number): ResumenOperacion {
         fallos: t.fallos - cliente,
       },
     ],
+    cancelaciones: {
+      solicitadas: Math.round(t.timbrados * 0.03),
+      canceladas: Math.round(t.timbrados * 0.025),
+      rechazadas: Math.round(t.timbrados * 0.002),
+      pendientes: Math.round(t.timbrados * 0.003),
+    },
   };
 }
 
+const CANCELACIONES = [
+  ['cancelado', 'exito'],
+  ['cancelacion_solicitada', 'exito'],
+  ['cancelacion_rechazada', 'error'],
+] as const;
+
 export function eventos(ahora: number): Evento[] {
+  const cancelaciones = CANCELACIONES.map(([evento, estatus], i): Evento => ({
+    tenant_id: 'transportes-demo',
+    operacion: 'cancelacion',
+    evento,
+    estatus,
+    solicitada_at: new Date(ahora - (i * 41 + 9) * 60_000).toISOString(),
+    rfc_emisor: 'EKU9003173C9',
+    serie: 'DEMO',
+    folio: 1150 - i,
+    correlation_id: `demo-canc-${i}`,
+    llave: `canc-DEMO-${1150 - i}`,
+    token_last4: 'demo',
+    responsable: estatus === 'error' ? 'cliente' : undefined,
+    error:
+      estatus === 'error'
+        ? { codigo: 'cancelacion_rechazada', mensaje: 'El receptor rechazó la cancelación' }
+        : undefined,
+  }));
+  return [...timbrados(ahora), ...cancelaciones].sort((a, b) =>
+    b.solicitada_at.localeCompare(a.solicitada_at),
+  );
+}
+
+function timbrados(ahora: number): Evento[] {
   return Array.from({ length: 12 }, (_, i): Evento => {
     const at = new Date(ahora - (i * 17 + 4) * 60_000).toISOString();
     const falla = i % 5 === 3;

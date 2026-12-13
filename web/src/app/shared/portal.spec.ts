@@ -278,6 +278,8 @@ describe('CsdCarga', () => {
       expect(el.textContent).toContain('Es el certificado correcto');
     });
     typeInto(el, '#pass', 'secreto');
+    await settle(f); // como al teclear: se pinta antes de enviar, y así se comprueba que se borra
+    expect(el.querySelector<HTMLInputElement>('#pass')!.value).toBe('secreto');
     submitForm(el);
     await vi.waitFor(() => expect(recibido()).toEqual({ numero: '30001000000500003416' }));
     await settle(f);

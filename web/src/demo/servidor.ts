@@ -180,9 +180,12 @@ export class DemoHttp extends SignedHttp {
         };
       case 'GET operacion/:id':
         if (id === 'eventos') {
+          const op = q.get('operacion');
           return {
             items: eventos(ahora).filter(
-              (e) => !this.cliente || e.tenant_id === 'transportes-demo',
+              (e) =>
+                (!this.cliente || e.tenant_id === 'transportes-demo') &&
+                (!op || (e.operacion ?? 'timbrado') === op),
             ),
           };
         }
@@ -416,7 +419,16 @@ function persona(id: string, email: string, nombre: string, resto: Partial<Usuar
 
 /** Multiplica los conteos, sin tocar latencias ni fechas. */
 function escalar<T>(x: T, k: number): T {
-  const CONTEOS = new Set(['solicitudes', 'timbrados', 'fallos', 'cantidad']);
+  const CONTEOS = new Set([
+    'solicitudes',
+    'timbrados',
+    'fallos',
+    'cantidad',
+    'solicitadas',
+    'canceladas',
+    'rechazadas',
+    'pendientes',
+  ]);
   if (Array.isArray(x)) return x.map((v) => escalar(v, k)) as T;
   if (x === null || typeof x !== 'object') return x;
   return Object.fromEntries(

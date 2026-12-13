@@ -195,6 +195,12 @@
   }
 }
 
+/* daisyUI los pone al 60 %: 4.16:1 sobre blanco, debajo de AA. Va sin capa para ganarle */
+.stat-title,
+.stat-desc {
+  color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+}
+
 /* Transición entre rutas (withViewTransitions) */
 ::view-transition-old(root),
 ::view-transition-new(root) {

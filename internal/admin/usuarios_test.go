@@ -148,6 +148,13 @@ func TestReporte(t *testing.T) {
 		ev("a", "R1", "ingreso", 8, true), ev("c", "R3", "nomina", 9, true), // periodo anterior
 		ev("a", "R1", "ingreso", 15, true), // fuera de los dos
 	}
+	// Una cancelación (spec 009) no es una solicitud de timbrado, ni en el reporte ni en la serie.
+	canc := ev("a", "R1", "ingreso", 0, false)
+	canc.Operacion = stamping.OperacionCancelacion
+	f.m.Eventos.E = append(f.m.Eventos.E, canc)
+	if s, err := f.m.Eventos.Serie(ctx, Filtro{}, t0.Add(-24*time.Hour), t0, PorDia); err != nil || len(s) != 1 || s[0].Solicitudes != 1 || s[0].Fallos != 0 {
+		t.Errorf("serie = %+v %v", s, err)
+	}
 	r, err := f.Reporte(ctx, Filtro{}, t0.Add(-7*24*time.Hour), t0)
 	if err != nil {
 		t.Fatal(err)

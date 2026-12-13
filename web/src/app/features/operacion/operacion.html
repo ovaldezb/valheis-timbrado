@@ -5,7 +5,7 @@
       {{ sesion.global() ? 'Operación' : 'Solicitudes' }}
     </h1>
     <p class="mt-1 text-base-content/75">
-      Cada intento de timbrado: quién, cómo, dónde y por qué falló.
+      Cada timbrado y cada cancelación: quién, cómo, dónde y por qué falló.
     </p>
   </div>
   <div class="flex flex-wrap items-center gap-2">
@@ -111,6 +111,39 @@
     </div>
   </section>
 
+  @if (cancelaciones(); as c) {
+    <section
+      class="card mb-8 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-aparece"
+      aria-labelledby="cancelaciones"
+    >
+      <div class="card-body">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="cancelaciones" class="section-title">
+            <i class="ri-file-forbid-line text-primary" aria-hidden="true"></i> Cancelaciones
+          </h2>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline btn-primary"
+            (click)="verCancelaciones()"
+          >
+            Ver cancelaciones
+          </button>
+        </div>
+        <dl class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          @for (x of c; track x.nombre) {
+            <div>
+              <dt class="text-sm font-medium">{{ x.nombre }}</dt>
+              <dd>
+                <span class="text-3xl font-semibold text-secondary">{{ x.n | number }}</span>
+                <span class="block text-sm text-base-content/75">{{ x.que }}</span>
+              </dd>
+            </div>
+          }
+        </dl>
+      </div>
+    </section>
+  }
+
   <section aria-labelledby="responsables" class="mb-8 motion-safe:animate-entrada">
     <h2 id="responsables" class="section-title">
       <i class="ri-focus-3-line text-primary" aria-hidden="true"></i> Fallos por responsable
@@ -122,7 +155,7 @@
           type="button"
           class="card lift border border-base-300 bg-base-100 text-left shadow-sm"
           (click)="filtrar({ responsable: x.clave })"
-          [attr.aria-label]="'Ver los ' + n + ' fallos de ' + x.nombre"
+          [attr.aria-describedby]="'ver-' + x.clave"
         >
           <div class="card-body gap-1 p-5">
             <div class="flex items-center justify-between">
@@ -136,6 +169,7 @@
               >
             </div>
             <p class="text-sm text-base-content/75">{{ x.quien }}</p>
+            <span [id]="'ver-' + x.clave" class="sr-only">Ver estos fallos en la bitácora</span>
           </div>
         </button>
       }
@@ -259,7 +293,7 @@
 >
   <div class="card-body">
     <h2 id="bitacora" class="section-title scroll-mt-24">
-      <i class="ri-file-search-line text-primary" aria-hidden="true"></i> Bitácora de timbrado
+      <i class="ri-file-search-line text-primary" aria-hidden="true"></i> Bitácora
     </h2>
     <form
       [formRoot]="filtros"
@@ -275,6 +309,14 @@
       <div>
         <label class="field-label" for="o-emisor">RFC emisor</label>
         <input class="input w-full uppercase" id="o-emisor" [formField]="filtros.emisor" />
+      </div>
+      <div>
+        <label class="field-label" for="o-operacion">Operación</label>
+        <select class="select w-full" id="o-operacion" [formField]="filtros.operacion">
+          <option value="">Todas</option>
+          <option value="timbrado">Timbrado</option>
+          <option value="cancelacion">Cancelación</option>
+        </select>
       </div>
       <div>
         <label class="field-label" for="o-resp">Responsable</label>

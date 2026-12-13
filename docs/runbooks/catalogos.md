@@ -90,7 +90,7 @@ y el quickstart de la spec 002 (paso de timbrado de ingreso). En Atlas:
 ## Local
 
 ```bash
-docker run -d --rm -p 27018:27017 mongo:8
+docker run -d --rm --ulimit nofile=64000:64000 -p 27018:27017 mongo:8
 uv run python -m valheis_timbrado.catalogos ~/Downloads/catCFDI_V_4_AAAAMMDD.xls
 ```
 
