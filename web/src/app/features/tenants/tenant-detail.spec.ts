@@ -2,10 +2,12 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthGateway } from '../../../testing/fakes';
+import { CLIENTE, SUPER, entrarComo } from '../../../testing/sesion';
 import { AdminApi } from '../../core/api/admin-api';
 import { ApiError } from '../../core/api/api-error';
 import type { Tenant, Token } from '../../core/api/models';
 import { AuthGateway } from '../../core/auth/auth-gateway';
+import { MisTokens } from './mis-tokens';
 import { TenantDetail } from './tenant-detail';
 
 const TENANT: Tenant = {
@@ -28,6 +30,7 @@ describe('TenantDetail', () => {
   }
 
   async function render() {
+    await entrarComo(SUPER);
     const f = TestBed.createComponent(TenantDetail);
     f.componentRef.setInput('id', 'cliente-erp');
     await settle(f);
@@ -64,11 +67,36 @@ describe('TenantDetail', () => {
     click(el, 'Emitir token');
     await settle(f);
     expect(api['issueToken']).toHaveBeenCalledWith('cliente-erp');
+    // Tapado hasta pedirlo: copiarlo no obliga a enseñarlo
+    expect(el.querySelector('.secret')?.textContent).toBe('•'.repeat(28) + 'x9Qa');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    click(el, 'Copiar');
+    await settle(f);
+    expect(writeText).toHaveBeenCalledWith(VALOR);
+    expect(el.textContent).toContain('Copiado al portapapeles');
+    expect(el.textContent).not.toContain(VALOR);
+    click(el, 'Mostrar');
+    await settle(f);
     expect(el.querySelector('.secret')?.textContent).toBe(VALOR);
     expect(api['listTokens']).toHaveBeenCalledTimes(2);
     click(el, 'Ya lo guardé');
     await settle(f);
     expect(el.textContent).not.toContain(VALOR);
+  });
+
+  it('el cliente administra los tokens de su tenant y ve por qué no puede emitir otro', async () => {
+    api['issueToken'].mockRejectedValue(
+      new ApiError(409, 'conflict', 'token_limit', 'Ya tienes 3 tokens activos'),
+    );
+    await entrarComo(CLIENTE);
+    const f = TestBed.createComponent(MisTokens);
+    await settle(f);
+    expect(api['listTokens']).toHaveBeenCalledWith('acme');
+    click(f.nativeElement, 'Emitir token');
+    await settle(f);
+    expect(f.nativeElement.textContent).toContain('Ya tienes 3 tokens activos');
+    expect(f.nativeElement.querySelector('.secret')).toBeNull();
   });
 
   it('revocar pide confirmación', async () => {

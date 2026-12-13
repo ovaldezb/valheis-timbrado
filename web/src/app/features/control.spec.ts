@@ -9,6 +9,7 @@ import {
   submitForm,
   typeInto,
 } from '../../testing/fakes';
+import { CLIENTE, SUPER, entrarComo } from '../../testing/sesion';
 import { AdminApi } from '../core/api/admin-api';
 import { ApiError } from '../core/api/api-error';
 import type { EstadoCuenta, ResumenOperacion } from '../core/api/models';
@@ -45,6 +46,7 @@ const RESUMEN: ResumenOperacion = {
     },
   ],
   por_tenant: [{ tenant_id: 'acme', solicitudes: 40, timbrados: 36, fallos: 4 }],
+  cancelaciones: { solicitadas: 5, canceladas: 3, rechazadas: 1, pendientes: 1 },
 };
 
 function estado(over: Partial<EstadoCuenta> = {}): EstadoCuenta {
@@ -95,7 +97,7 @@ function estado(over: Partial<EstadoCuenta> = {}): EstadoCuenta {
 describe('control (spec 007)', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     api = {
       getResumenOperacion: vi.fn().mockResolvedValue(RESUMEN),
       getTendencia: vi.fn().mockImplementation((desde: string, hasta: string, por: string) =>
@@ -159,6 +161,7 @@ describe('control (spec 007)', () => {
         { provide: RUNTIME_CONFIG, useValue: CONFIG },
       ],
     });
+    await entrarComo(SUPER);
   });
 
   it('auxiliares de formato', () => {
@@ -204,12 +207,14 @@ describe('control (spec 007)', () => {
     expect(el.textContent).toContain('Sin almacenamiento');
 
     // Clic en la tarjeta de un responsable filtra la bitácora
-    (
-      el.querySelector('[aria-label^="Ver los 1 fallos de Plataforma"]') as HTMLButtonElement
-    ).click();
+    (el.querySelector('[aria-describedby="ver-plataforma"]') as HTMLButtonElement).click();
     await settle(f);
     expect(api['listEventos']).toHaveBeenLastCalledWith(
-      expect.objectContaining({ responsable: 'plataforma', cursor: undefined }),
+      expect.objectContaining({
+        operacion: 'timbrado',
+        responsable: 'plataforma',
+        cursor: undefined,
+      }),
     );
 
     typeInto(el, '#o-emisor', ' eku9003173c9 ');
@@ -234,6 +239,7 @@ describe('control (spec 007)', () => {
     clickButton(el, 'Limpiar');
     await settle(f);
     expect(api['listEventos']).toHaveBeenLastCalledWith({
+      operacion: undefined,
       tenant: undefined,
       emisor: undefined,
       responsable: undefined,
@@ -261,6 +267,29 @@ describe('control (spec 007)', () => {
     expect(Date.parse(to) - Date.parse(from)).toBe(7 * 24 * 3_600_000);
   });
 
+  it('operación: las cancelaciones van aparte y llevan a la bitácora (spec 009)', async () => {
+    const f = TestBed.createComponent(Operacion);
+    await settle(f);
+    const el: HTMLElement = f.nativeElement;
+    const tarjeta = el.querySelector('section[aria-labelledby="cancelaciones"]');
+    expect(tarjeta?.textContent).toMatch(/Solicitadas\s*5.*Canceladas\s*3.*Rechazadas\s*1/s);
+    clickButton(el, 'cfdi40108');
+    clickButton(el, 'Ver cancelaciones');
+    await settle(f);
+    expect(api['listEventos']).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operacion: 'cancelacion', codigo: undefined }),
+    );
+
+    // Sin cancelaciones en el periodo no ocupa lugar
+    api['getResumenOperacion'].mockResolvedValue({
+      ...RESUMEN,
+      cancelaciones: { solicitadas: 0, canceladas: 0, rechazadas: 0, pendientes: 0 },
+    });
+    clickButton(el, 'Actualizar');
+    await settle(f);
+    expect(el.querySelector('section[aria-labelledby="cancelaciones"]')).toBeNull();
+  });
+
   it('operación: filtrar por código y por tenant desde las tablas', async () => {
     const f = TestBed.createComponent(Operacion);
     await settle(f);
@@ -278,6 +307,22 @@ describe('control (spec 007)', () => {
     clickButton(el, 'Actualizar');
     await settle(f);
     expect(api['getResumenOperacion']).toHaveBeenCalledTimes(2);
+  });
+
+  it('el cliente ve su operación y su consumo, sin nada de la plataforma', async () => {
+    await entrarComo(CLIENTE);
+    const op = TestBed.createComponent(Operacion);
+    await settle(op);
+    const el: HTMLElement = op.nativeElement;
+    expect(el.querySelector('h1')?.textContent).toContain('Solicitudes');
+    expect(el.querySelector('#por-tenant')).toBeNull();
+    expect(el.querySelector('#o-tenant')).toBeNull();
+    expect(el.querySelector('#o-emisor')).not.toBeNull();
+
+    const fa = TestBed.createComponent(Facturacion);
+    await settle(fa);
+    expect(fa.nativeElement.querySelector('h1')?.textContent).toContain('Consumo');
+    expect(fa.nativeElement.textContent).not.toContain('Cerrar el mes');
   });
 
   it('facturación: estado abierto, aviso sin tarifa, CSV y cierre con confirmación', async () => {

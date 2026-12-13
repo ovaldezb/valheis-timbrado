@@ -1,10 +1,11 @@
 <header class="mb-8 flex flex-wrap items-end justify-between gap-4 motion-safe:animate-entrada">
   <div>
     <h1 class="page-title">
-      <i class="ri-pulse-line text-primary" aria-hidden="true"></i> Operación
+      <i class="ri-pulse-line text-primary" aria-hidden="true"></i>
+      {{ sesion.global() ? 'Operación' : 'Solicitudes' }}
     </h1>
     <p class="mt-1 text-base-content/75">
-      Cada intento de timbrado: quién, cómo, dónde y por qué falló.
+      Cada timbrado y cada cancelación: quién, cómo, dónde y por qué falló.
     </p>
   </div>
   <div class="flex flex-wrap items-center gap-2">
@@ -36,7 +37,7 @@
 <app-problem [problem]="resumenProblem()" />
 
 @if (resumen.isLoading() && !tablero()) {
-  <div class="mb-8 grid gap-4 md:grid-cols-4" aria-live="polite">
+  <div class="mb-8 grid grid-cols-1 gap-4 md:grid-cols-4" aria-live="polite">
     <span class="sr-only">Cargando el tablero…</span>
     @for (i of [1, 2, 3, 4]; track i) {
       <div class="skeleton h-28"></div>
@@ -110,18 +111,51 @@
     </div>
   </section>
 
+  @if (cancelaciones(); as c) {
+    <section
+      class="card mb-8 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-aparece"
+      aria-labelledby="cancelaciones"
+    >
+      <div class="card-body">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="cancelaciones" class="section-title">
+            <i class="ri-file-forbid-line text-primary" aria-hidden="true"></i> Cancelaciones
+          </h2>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline btn-primary"
+            (click)="verCancelaciones()"
+          >
+            Ver cancelaciones
+          </button>
+        </div>
+        <dl class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          @for (x of c; track x.nombre) {
+            <div>
+              <dt class="text-sm font-medium">{{ x.nombre }}</dt>
+              <dd>
+                <span class="text-3xl font-semibold text-secondary">{{ x.n | number }}</span>
+                <span class="block text-sm text-base-content/75">{{ x.que }}</span>
+              </dd>
+            </div>
+          }
+        </dl>
+      </div>
+    </section>
+  }
+
   <section aria-labelledby="responsables" class="mb-8 motion-safe:animate-entrada">
     <h2 id="responsables" class="section-title">
       <i class="ri-focus-3-line text-primary" aria-hidden="true"></i> Fallos por responsable
     </h2>
-    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       @for (x of responsables; track x.clave) {
         @let n = r.por_responsable[x.clave] ?? 0;
         <button
           type="button"
           class="card lift border border-base-300 bg-base-100 text-left shadow-sm"
           (click)="filtrar({ responsable: x.clave })"
-          [attr.aria-label]="'Ver los ' + n + ' fallos de ' + x.nombre"
+          [attr.aria-describedby]="'ver-' + x.clave"
         >
           <div class="card-body gap-1 p-5">
             <div class="flex items-center justify-between">
@@ -135,13 +169,14 @@
               >
             </div>
             <p class="text-sm text-base-content/75">{{ x.quien }}</p>
+            <span [id]="'ver-' + x.clave" class="sr-only">Ver estos fallos en la bitácora</span>
           </div>
         </button>
       }
     </div>
   </section>
 
-  <div class="mb-8 grid gap-6 xl:grid-cols-2">
+  <div class="mb-8 grid grid-cols-1 gap-6 xl:grid-cols-2">
     <section
       class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
       aria-labelledby="errores"
@@ -198,55 +233,57 @@
       </div>
     </section>
 
-    <section
-      class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
-      aria-labelledby="por-tenant"
-    >
-      <div class="card-body">
-        <h2 id="por-tenant" class="section-title">
-          <i class="ri-building-2-line text-primary" aria-hidden="true"></i> Por tenant
-        </h2>
-        <div class="table-box">
-          <table class="table table-sm">
-            <caption class="sr-only">
-              Uso por tenant en el periodo
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Tenant</th>
-                <th scope="col" class="text-right">Solicitudes</th>
-                <th scope="col" class="text-right">Timbrados</th>
-                <th scope="col" class="text-right">Fallos</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (t of r.por_tenant; track t.tenant_id) {
-                <tr class="hover:bg-base-200">
-                  <td>
-                    <button
-                      type="button"
-                      class="link link-primary"
-                      (click)="filtrar({ tenant: t.tenant_id })"
-                    >
-                      {{ t.tenant_id }}
-                    </button>
-                  </td>
-                  <td class="text-right">{{ t.solicitudes | number }}</td>
-                  <td class="text-right text-success">{{ t.timbrados | number }}</td>
-                  <td class="text-right" [class.text-error]="t.fallos > 0">
-                    {{ t.fallos | number }}
-                  </td>
-                </tr>
-              } @empty {
+    @if (sesion.global()) {
+      <section
+        class="card border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+        aria-labelledby="por-tenant"
+      >
+        <div class="card-body">
+          <h2 id="por-tenant" class="section-title">
+            <i class="ri-building-2-line text-primary" aria-hidden="true"></i> Por cliente
+          </h2>
+          <div class="table-box">
+            <table class="table table-sm">
+              <caption class="sr-only">
+                Uso por cliente en el periodo
+              </caption>
+              <thead>
                 <tr>
-                  <td colspan="4" class="text-base-content/75">Sin solicitudes en el periodo.</td>
+                  <th scope="col">Cliente</th>
+                  <th scope="col" class="text-right">Solicitudes</th>
+                  <th scope="col" class="text-right">Timbrados</th>
+                  <th scope="col" class="text-right">Fallos</th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (t of r.por_tenant; track t.tenant_id) {
+                  <tr class="hover:bg-base-200">
+                    <td>
+                      <button
+                        type="button"
+                        class="link link-primary"
+                        (click)="filtrar({ tenant: t.tenant_id })"
+                      >
+                        {{ t.tenant_id }}
+                      </button>
+                    </td>
+                    <td class="text-right">{{ t.solicitudes | number }}</td>
+                    <td class="text-right text-success">{{ t.timbrados | number }}</td>
+                    <td class="text-right" [class.text-error]="t.fallos > 0">
+                      {{ t.fallos | number }}
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="4" class="text-base-content/75">Sin solicitudes en el periodo.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    }
   </div>
 }
 
@@ -256,16 +293,30 @@
 >
   <div class="card-body">
     <h2 id="bitacora" class="section-title scroll-mt-24">
-      <i class="ri-file-search-line text-primary" aria-hidden="true"></i> Bitácora de timbrado
+      <i class="ri-file-search-line text-primary" aria-hidden="true"></i> Bitácora
     </h2>
-    <form [formRoot]="filtros" novalidate class="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
-      <div>
-        <label class="field-label" for="o-tenant">Tenant</label>
-        <input class="input w-full" id="o-tenant" [formField]="filtros.tenant" />
-      </div>
+    <form
+      [formRoot]="filtros"
+      novalidate
+      class="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-4"
+    >
+      @if (sesion.global()) {
+        <div>
+          <label class="field-label" for="o-tenant">Cliente</label>
+          <input class="input w-full" id="o-tenant" [formField]="filtros.tenant" />
+        </div>
+      }
       <div>
         <label class="field-label" for="o-emisor">RFC emisor</label>
         <input class="input w-full uppercase" id="o-emisor" [formField]="filtros.emisor" />
+      </div>
+      <div>
+        <label class="field-label" for="o-operacion">Operación</label>
+        <select class="select w-full" id="o-operacion" [formField]="filtros.operacion">
+          <option value="">Todas</option>
+          <option value="timbrado">Timbrado</option>
+          <option value="cancelacion">Cancelación</option>
+        </select>
       </div>
       <div>
         <label class="field-label" for="o-resp">Responsable</label>
@@ -341,7 +392,9 @@
                 >{{ e.estatus }}</span
               >
               <span class="font-mono text-xs">{{ e.solicitada_at | date: 'medium' }}</span>
-              <span class="font-medium">{{ e.tenant_id }}</span>
+              <span class="font-medium">{{
+                sesion.global() ? e.tenant_id : e.rfc_emisor || 'Sin RFC'
+              }}</span>
               @if (e.referencia) {
                 <span class="badge badge-sm badge-outline gap-1"
                   ><i class="ri-coupon-3-line" aria-hidden="true"></i>{{ e.referencia }}</span
@@ -358,7 +411,7 @@
               }
             </summary>
             <div class="collapse-content">
-              <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <dt class="field-label">Quién</dt>
                   <dd>

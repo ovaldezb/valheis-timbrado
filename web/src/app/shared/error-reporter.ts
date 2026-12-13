@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 
 import { ApiError } from '../core/api/api-error';
 import { AuthStore } from '../core/auth/auth-store';
+import { SIN_ACCESO, SesionStore } from '../core/auth/sesion-store';
 
 /** Lo que la interfaz muestra de un error. */
 export interface Problem {
@@ -19,6 +20,7 @@ export interface Problem {
 @Service()
 export class ErrorReporter {
   private readonly auth = inject(AuthStore);
+  private readonly sesion = inject(SesionStore);
   private readonly router = inject(Router);
 
   /** Mensaje para la persona; null si no hay error. Sin efectos. */
@@ -41,6 +43,12 @@ export class ErrorReporter {
     if (e instanceof ApiError && e.sessionExpired) {
       this.auth.expire(e.message);
       void this.router.navigateByUrl('/entrar');
+    }
+    // Se le quitó el acceso mientras usaba el portal
+    // (tenant_inactive también responde a emitir un token de un cliente inactivo: eso no saca a nadie)
+    if (e instanceof ApiError && e.type === 'authorization' && SIN_ACCESO.has(e.code)) {
+      this.sesion.rechazar(e);
+      void this.router.navigateByUrl('/sin-acceso');
     }
     return this.describe(e);
   }

@@ -26,6 +26,9 @@ type Console struct {
 	Origin           string // https://<distribución>.cloudfront.net
 }
 
+// actorConsola antecede al sub de Cognito en el actor de la auditoría.
+const actorConsola = "console/"
+
 var (
 	reSub      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	rePool     = regexp.MustCompile(`^[a-z0-9-]+:[0-9a-f-]{36}$`)
@@ -52,6 +55,14 @@ func ConsoleFromEnv(getenv func(string) string, stage string) (*Console, error) 
 	return &c, nil
 }
 
+// UserPoolID es el id del user pool, que va al final del proveedor.
+func (c *Console) UserPoolID() string {
+	if c == nil {
+		return ""
+	}
+	return c.UserPoolProvider[strings.LastIndex(c.UserPoolProvider, "/")+1:]
+}
+
 // Authorize devuelve el actor de la auditoría y si la sesión puede usar la administración.
 //   - Operador: el ARN de la sesión (arn:aws:sts::<cuenta>:assumed-role/<rol>/<sesión>).
 //   - Consola: console/<sub>, el usuario de Cognito. La sesión del identity pool siempre se llama
@@ -75,7 +86,7 @@ func (a Access) Authorize(ev events.APIGatewayProxyRequest) (string, bool) {
 	prefijo := a.Console.UserPoolProvider + ":CognitoSignIn:"
 	for p := range strings.SplitSeq(id.CognitoAuthenticationProvider, ",") {
 		if sub, ok := strings.CutPrefix(p, prefijo); ok && reSub.MatchString(sub) {
-			return "console/" + sub, true
+			return actorConsola + sub, true
 		}
 	}
 	return "", false

@@ -34,7 +34,7 @@ func TestSerie(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ps, err := s.Serie(ictx, dia.Add(-24*time.Hour), dia.Add(48*time.Hour), admin.PorDia)
+	ps, err := s.Serie(ictx, admin.Filtro{}, dia.Add(-24*time.Hour), dia.Add(48*time.Hour), admin.PorDia)
 	if err != nil || len(ps) != 3 {
 		t.Fatalf("%+v %v", ps, err)
 	}
@@ -44,7 +44,7 @@ func TestSerie(t *testing.T) {
 	if p := ps[2]; p.Fallos != 1 || p.Timbrados != 0 || p.LatenciaP95 != nil {
 		t.Fatalf("%+v", p)
 	}
-	hs, err := s.Serie(ictx, dia, dia.Add(3*time.Hour), admin.PorHora)
+	hs, err := s.Serie(ictx, admin.Filtro{}, dia, dia.Add(3*time.Hour), admin.PorHora)
 	if err != nil || len(hs) != 2 || !hs[1].Inicio.Equal(dia.Add(time.Hour)) {
 		t.Fatalf("%+v %v", hs, err)
 	}

@@ -5,6 +5,7 @@ import type { Problem } from './error-reporter';
 /** Mensaje de error accesible, con los campos rechazados y el id para soporte. */
 @Component({
   selector: 'app-problem',
+  host: { class: 'block' },
   template: `
     @if (problem(); as p) {
       <div class="alert alert-error items-start motion-safe:animate-aparece" role="alert">

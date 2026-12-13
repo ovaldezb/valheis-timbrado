@@ -9,6 +9,7 @@ import {
   submitForm,
   typeInto,
 } from '../../testing/fakes';
+import { CLIENTE, SUPER, entrarComo } from '../../testing/sesion';
 import { AdminApi } from '../core/api/admin-api';
 import { ApiError } from '../core/api/api-error';
 import type { Tendencia } from '../core/api/models';
@@ -40,7 +41,7 @@ describe('páginas', () => {
   let gw: FakeAuthGateway;
   let navigate: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     gw = new FakeAuthGateway();
     api = {
       getSaldo: vi.fn().mockResolvedValue({
@@ -56,17 +57,19 @@ describe('páginas', () => {
         ],
       }),
       createTenant: vi.fn().mockResolvedValue({ id: 'nuevo-tenant' }),
-      listEmisores: vi.fn().mockResolvedValue({
-        items: [
-          {
-            rfc: 'EKU9003173C9',
-            nombre: 'EKU',
-            completitud: { ingreso: { completo: true, motivos: [] } },
-            active: true,
-          },
-        ],
-        next_cursor: 'c2',
-      }),
+      listEmisores: vi.fn(async ({ cursor }: { cursor?: string }) => ({
+        items: cursor
+          ? []
+          : [
+              {
+                rfc: 'EKU9003173C9',
+                nombre: 'EKU',
+                completitud: { ingreso: { completo: true, motivos: [] } },
+                active: true,
+              },
+            ],
+        next_cursor: cursor ? null : 'c2',
+      })),
       createEmisor: vi.fn().mockResolvedValue({ rfc: 'EKU9003173C9' }),
       listAudit: vi.fn().mockResolvedValue({
         items: [
@@ -92,6 +95,7 @@ describe('páginas', () => {
       ],
     });
     navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await entrarComo(SUPER);
   });
 
   it('inicio: saldo bajo resaltado', async () => {
@@ -164,6 +168,41 @@ describe('páginas', () => {
     expect(TestBed.inject(AuthStore).state().kind).toBe('signedOut');
   });
 
+  it('inicio del cliente: sin saldo del PAC y con su certificado por vencer', async () => {
+    const enDias = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+    api['listEmisores'].mockResolvedValue({
+      items: [
+        {
+          rfc: 'EKU9003173C9',
+          active: true,
+          certificados: [{ numero: '1', valido_desde: enDias(-1000), valido_hasta: enDias(5.5) }],
+        },
+        { rfc: 'IIA040805DZ4', active: true },
+      ],
+    });
+    await entrarComo(CLIENTE);
+    const f = TestBed.createComponent(Inicio);
+    await settle(f);
+    const texto = f.nativeElement.textContent;
+    expect(api['getSaldo']).not.toHaveBeenCalled();
+    expect(texto).not.toContain('Timbres del PAC');
+    expect(texto).toContain('vence en 5 días');
+    expect(texto).toContain('Hay 1 más por atender');
+    expect(texto).toContain('Es el primero en vencer de 2 RFC.');
+  });
+
+  it('inicio sin timbres: a cada rol, su siguiente paso', async () => {
+    api['getTendencia'].mockResolvedValue({ ...tendencia(0), puntos: [] });
+    const enlace = async () => {
+      const f = TestBed.createComponent(Inicio);
+      await settle(f);
+      return !!f.nativeElement.querySelector('a[href="/alta"]');
+    };
+    expect(await enlace()).toBe(true);
+    await entrarComo(CLIENTE);
+    expect(await enlace()).toBe(false);
+  });
+
   it('tenants: lista y alta con RFC normalizados', async () => {
     const f = TestBed.createComponent(TenantsList);
     await settle(f);
@@ -226,13 +265,49 @@ describe('páginas', () => {
     });
   });
 
+  it('shell: un solo menú que sale de los permisos', async () => {
+    const menu = async () => {
+      const f = TestBed.createComponent(Shell);
+      await settle(f);
+      const el: HTMLElement = f.nativeElement;
+      return {
+        texto: el.textContent ?? '',
+        rutas: [...el.querySelectorAll('nav a')].map((a) => a.getAttribute('href')),
+      };
+    };
+    const s = await menu();
+    expect(s.rutas).toEqual([
+      '/',
+      '/reportes',
+      '/operacion',
+      '/alta',
+      '/tenants',
+      '/emisores',
+      '/certificados',
+      '/facturacion',
+      '/usuarios',
+      '/auditoria',
+    ]);
+    await entrarComo(CLIENTE);
+    const c = await menu();
+    expect(c.rutas).toEqual([
+      '/',
+      '/reportes',
+      '/operacion',
+      '/emisores',
+      '/certificados',
+      '/tokens',
+      '/facturacion',
+    ]);
+    expect(c.texto).toContain('Mis RFC');
+    expect(c.texto).toContain('Solo ves lo de ACME.');
+  });
+
   it('shell: salir cierra la sesión', async () => {
-    gw.user = 'ana@example.com';
-    await TestBed.inject(AuthStore).restore();
     const byUrl = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     const f = TestBed.createComponent(Shell);
     await settle(f);
-    expect(f.nativeElement.textContent).toContain('ana@example.com');
+    expect(f.nativeElement.textContent).toContain('Persona Super');
     [...(f.nativeElement as HTMLElement).querySelectorAll('button')]
       .find((b) => b.textContent?.trim() === 'Salir')!
       .click();

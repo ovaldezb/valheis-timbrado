@@ -190,6 +190,8 @@ export type Responsable = 'cliente' | 'configuracion' | 'pac' | 'plataforma';
 
 export interface Evento {
   readonly tenant_id: string;
+  /** Solo en las cancelaciones (spec 009). */
+  readonly operacion?: 'cancelacion';
   readonly evento: string;
   readonly estatus: 'exito' | 'error' | 'pendiente';
   readonly solicitada_at: string;
@@ -219,6 +221,8 @@ export interface Evento {
   };
 }
 
+export type Operacion = 'timbrado' | 'cancelacion';
+
 export interface EventosQuery {
   tenant?: string;
   emisor?: string;
@@ -229,6 +233,7 @@ export interface EventosQuery {
   correlation_id?: string;
   llave?: string;
   referencia?: string;
+  operacion?: Operacion;
   from?: string;
   to?: string;
   cursor?: string;
@@ -256,6 +261,13 @@ export interface ResumenOperacion {
     readonly timbrados: number;
     readonly fallos: number;
   }[];
+  /** Eventos de cancelación del periodo; no cuentan como solicitudes ni como fallos (spec 009). */
+  readonly cancelaciones: {
+    readonly solicitadas: number;
+    readonly canceladas: number;
+    readonly rechazadas: number;
+    readonly pendientes: number;
+  };
 }
 
 // --- Spec 012: tendencia ---
@@ -334,8 +346,9 @@ export interface EstadoCuenta {
   };
   readonly cierre: {
     readonly cerrado_at: string;
-    readonly actor: string;
-    readonly sha256: string;
+    /** Solo para el super administrador. */
+    readonly actor?: string;
+    readonly sha256?: string;
   } | null;
   readonly diferencias: readonly string[];
   readonly calculado_at: string;
@@ -346,4 +359,100 @@ export interface Corte {
   readonly sha256: string;
   readonly actor: string;
   readonly cerrado_at: string;
+}
+
+// --- Spec 013: portal con roles ---
+
+export type Rol = 'super_admin' | 'admin';
+
+/** internal/acceso/acceso.go */
+export type Permiso =
+  | 'perfil.ver'
+  | 'operacion.ver'
+  | 'reportes.ver'
+  | 'facturacion.ver'
+  | 'facturacion.cerrar'
+  | 'tenant.ver'
+  | 'tenant.listar'
+  | 'tenant.editar'
+  | 'tarifa.administrar'
+  | 'token.administrar'
+  | 'emisor.ver'
+  | 'emisor.editar'
+  | 'csd.cargar'
+  | 'csd.desactivar'
+  | 'saldo.ver'
+  | 'auditoria.ver'
+  | 'usuario.administrar';
+
+/** Quién entró y qué puede hacer. */
+export interface Yo {
+  readonly id: string;
+  readonly email: string;
+  readonly nombre: string;
+  readonly rol: Rol;
+  readonly permisos: readonly Permiso[];
+  /** Solo en el administrador de un cliente. */
+  readonly tenant: {
+    readonly id: string;
+    readonly nombre: string;
+    readonly emisores: readonly string[];
+  } | null;
+}
+
+export interface Usuario {
+  readonly id: string;
+  readonly email: string;
+  readonly nombre: string;
+  readonly rol: Rol;
+  readonly tenant_id?: string;
+  readonly active: boolean;
+  readonly version: number;
+  readonly created_at: string;
+}
+
+export interface UsuarioCreate {
+  email: string;
+  nombre: string;
+  rol: Rol;
+  tenant_id: string;
+}
+
+export interface UsuarioPatch {
+  version: number;
+  nombre?: string;
+  rol?: Rol;
+  tenant_id?: string;
+  active?: boolean;
+}
+
+export interface Conteo {
+  readonly solicitudes: number;
+  readonly timbrados: number;
+  readonly fallos: number;
+}
+
+export interface Renglon {
+  readonly clave: string;
+  readonly actual: Conteo;
+  readonly anterior: Conteo;
+}
+
+/** [desde, hasta) contra el periodo anterior de la misma duración. */
+export interface Reporte {
+  readonly desde: string;
+  readonly hasta: string;
+  readonly anterior_desde: string;
+  readonly actual: Conteo;
+  readonly anterior: Conteo;
+  readonly por_tenant: readonly Renglon[];
+  readonly por_emisor: readonly Renglon[];
+  readonly por_tipo: readonly Renglon[];
+  readonly errores: ResumenOperacion['errores'];
+}
+
+/** Acota una consulta; el administrador de un cliente siempre queda en su tenant. */
+export interface Alcance {
+  tenant?: string;
+  emisor?: string;
 }

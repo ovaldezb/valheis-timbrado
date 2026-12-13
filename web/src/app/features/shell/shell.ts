@@ -1,12 +1,74 @@
 import { Component, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
+import type { Permiso } from '../../core/api/models';
 import { AuthStore } from '../../core/auth/auth-store';
+import { SesionStore } from '../../core/auth/sesion-store';
 import { RUNTIME_CONFIG } from '../../core/config';
+import { Sello } from '../../shared/sello';
+
+interface Seccion {
+  readonly ruta: string;
+  readonly nombre: string;
+  readonly icono: string;
+  readonly permiso: Permiso;
+  /** Cómo se llama para el administrador de un cliente, si cambia. */
+  readonly cliente?: string;
+  /** Solo para el administrador de un cliente: el super administrador llega desde Clientes. */
+  readonly soloCliente?: boolean;
+}
+
+const SECCIONES: readonly Seccion[] = [
+  { ruta: '/', nombre: 'Inicio', icono: 'ri-dashboard-3-line', permiso: 'perfil.ver' },
+  { ruta: '/reportes', nombre: 'Reportes', icono: 'ri-line-chart-line', permiso: 'reportes.ver' },
+  {
+    ruta: '/operacion',
+    nombre: 'Operación',
+    icono: 'ri-pulse-line',
+    permiso: 'operacion.ver',
+    cliente: 'Solicitudes',
+  },
+  { ruta: '/alta', nombre: 'Alta de RFC', icono: 'ri-add-box-line', permiso: 'tenant.editar' },
+  { ruta: '/tenants', nombre: 'Clientes', icono: 'ri-building-2-line', permiso: 'tenant.listar' },
+  {
+    ruta: '/emisores',
+    nombre: 'Emisores',
+    icono: 'ri-file-list-3-line',
+    permiso: 'emisor.ver',
+    cliente: 'Mis RFC',
+  },
+  {
+    ruta: '/certificados',
+    nombre: 'Certificados',
+    icono: 'ri-shield-keyhole-line',
+    permiso: 'csd.cargar',
+  },
+  {
+    ruta: '/tokens',
+    nombre: 'Tokens',
+    icono: 'ri-key-2-line',
+    permiso: 'token.administrar',
+    soloCliente: true,
+  },
+  {
+    ruta: '/facturacion',
+    nombre: 'Facturación',
+    icono: 'ri-bill-line',
+    permiso: 'facturacion.ver',
+    cliente: 'Consumo',
+  },
+  { ruta: '/usuarios', nombre: 'Usuarios', icono: 'ri-team-line', permiso: 'usuario.administrar' },
+  {
+    ruta: '/auditoria',
+    nombre: 'Auditoría',
+    icono: 'ri-shield-check-line',
+    permiso: 'auditoria.ver',
+  },
+];
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Sello],
   template: `
     <a class="btn btn-sm btn-accent absolute -top-20 left-4 z-50 focus:top-4" href="#contenido"
       >Saltar al contenido</a
@@ -32,13 +94,44 @@ import { RUNTIME_CONFIG } from '../../core/config';
             {{ stage }}
           </span>
           <span class="flex-1"></span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm gap-1.5 text-success"
+            popovertarget="proteccion"
+          >
+            <i class="ri-shield-check-fill text-lg" aria-hidden="true"></i>
+            <span class="sr-only sm:not-sr-only">Sesión protegida</span>
+          </button>
+          <div
+            id="proteccion"
+            popover
+            class="inset-auto top-16 right-4 m-0 w-80 max-w-[calc(100vw-2rem)] rounded-box border border-base-300 bg-base-100 p-5 text-base-content shadow-lg motion-safe:animate-aparece"
+          >
+            <div class="mb-4 flex items-center gap-4">
+              <app-sello class="size-16 text-xl" tono="success" [trazar]="true" />
+              <p class="text-lg leading-tight font-semibold text-secondary">
+                Qué protege tu sesión
+              </p>
+            </div>
+            <ul class="space-y-3 text-sm">
+              @for (g of garantias(); track g.icono) {
+                <li class="flex gap-3">
+                  <i [class]="g.icono + ' text-lg leading-5 text-success'" aria-hidden="true"></i>
+                  {{ g.texto }}
+                </li>
+              }
+            </ul>
+          </div>
           <span class="hidden items-center gap-2 text-sm sm:flex">
             <span
               class="grid size-8 place-items-center rounded-full bg-secondary text-sm font-semibold text-secondary-content"
               aria-hidden="true"
               >{{ inicial() }}</span
             >
-            {{ auth.userEmail() }}
+            <span class="leading-tight">
+              <span class="block font-medium">{{ nombre() }}</span>
+              <span class="block text-xs text-base-content/75">{{ rol() }}</span>
+            </span>
           </span>
           <button type="button" class="btn btn-ghost btn-sm" (click)="salir()">
             <i class="ri-logout-box-r-line text-lg" aria-hidden="true"></i>
@@ -60,7 +153,7 @@ import { RUNTIME_CONFIG } from '../../core/config';
           </a>
           <nav aria-label="Secciones" class="flex-1">
             <ul class="menu w-full gap-1 px-3">
-              @for (item of secciones; track item.ruta) {
+              @for (item of secciones(); track item.ruta) {
                 <li>
                   <a
                     [routerLink]="item.ruta"
@@ -76,7 +169,7 @@ import { RUNTIME_CONFIG } from '../../core/config';
               }
             </ul>
           </nav>
-          <p class="px-6 py-4 text-xs text-secondary-content/80">Administración · CFDI 4.0</p>
+          <p class="px-6 py-4 text-xs text-secondary-content/80">CFDI 4.0</p>
         </aside>
       </div>
     </div>
@@ -86,17 +179,43 @@ export class Shell {
   protected readonly auth = inject(AuthStore);
   protected readonly stage = inject(RUNTIME_CONFIG).stage;
   private readonly router = inject(Router);
-  protected readonly inicial = computed(() =>
-    (this.auth.userEmail() ?? '?').charAt(0).toUpperCase(),
+  private readonly sesion = inject(SesionStore);
+  protected readonly nombre = computed(
+    () => this.sesion.yo()?.nombre || this.auth.userEmail() || '?',
   );
-  protected readonly secciones = [
-    { ruta: '/', nombre: 'Inicio', icono: 'ri-dashboard-3-line' },
-    { ruta: '/tenants', nombre: 'Tenants', icono: 'ri-building-2-line' },
-    { ruta: '/emisores', nombre: 'Emisores', icono: 'ri-file-list-3-line' },
-    { ruta: '/operacion', nombre: 'Operación', icono: 'ri-pulse-line' },
-    { ruta: '/facturacion', nombre: 'Facturación', icono: 'ri-bill-line' },
-    { ruta: '/auditoria', nombre: 'Auditoría', icono: 'ri-shield-check-line' },
-  ] as const;
+  protected readonly inicial = computed(() => this.nombre().charAt(0).toUpperCase());
+  protected readonly rol = computed(() =>
+    this.sesion.global() ? 'Super administrador' : (this.sesion.tenant()?.nombre ?? ''),
+  );
+  /** El menú sale de los permisos: no hay un portal por rol (spec 013). */
+  protected readonly secciones = computed(() =>
+    SECCIONES.filter(
+      (s) => this.sesion.puede(s.permiso) && !(s.soloCliente && this.sesion.global()),
+    ).map((s) => ({ ...s, nombre: this.sesion.global() ? s.nombre : (s.cliente ?? s.nombre) })),
+  );
+
+  /** Solo lo que de verdad ocurre: cada frase tiene su control en la API o en Cognito. */
+  protected readonly garantias = computed(() => [
+    {
+      icono: 'ri-smartphone-line',
+      texto: 'Entraste con tu contraseña y el código de tu teléfono.',
+    },
+    {
+      icono: 'ri-eye-line',
+      texto: this.sesion.global()
+        ? 'Ves a todos los clientes. Cada cliente ve solo lo suyo.'
+        : `Solo ves lo de ${this.sesion.tenant()?.nombre ?? 'tu empresa'}.`,
+    },
+    {
+      icono: 'ri-key-2-line',
+      texto:
+        'No guardamos la llave de tu CSD ni su contraseña. Tus tokens tampoco: solo una huella que no se puede revertir y sus últimos 4 caracteres.',
+    },
+    {
+      icono: 'ri-history-line',
+      texto: 'Cada cambio queda registrado con quién lo hizo y cuándo.',
+    },
+  ]);
 
   protected async salir(): Promise<void> {
     await this.auth.signOut();

@@ -1,0 +1,127 @@
+<header class="mb-6">
+  <h1 class="page-title">
+    <i class="ri-shield-keyhole-line text-primary" aria-hidden="true"></i> Certificados
+  </h1>
+  <p class="mt-1 max-w-prose text-base-content/75">
+    Sin un certificado de sello digital (CSD) vigente, el RFC no puede timbrar. El anillo de cada
+    sello es la vida que le queda.
+  </p>
+</header>
+
+<app-problem [problem]="problem()" />
+<div aria-live="polite">
+  @if (hecho(); as h) {
+    <div
+      class="mb-6 flex items-center gap-5 rounded-box border border-success bg-base-100 p-5"
+      role="status"
+    >
+      <app-sello
+        class="size-24 text-3xl"
+        tono="success"
+        icono="ri-check-line"
+        [estampar]="true"
+        [trazar]="true"
+      />
+      <div>
+        <p class="text-lg font-semibold text-secondary">
+          {{ h.renovado ? 'CSD renovado' : 'CSD cargado' }}: <code>{{ h.rfc }}</code> ya timbra con
+          él.
+        </p>
+        <p class="text-base-content/75">
+          Certificado <code>{{ h.cert.numero }}</code>, vigente hasta el
+          {{ h.cert.valido_hasta | date: 'longDate' }}.
+        </p>
+      </div>
+    </div>
+  }
+</div>
+
+@if (lista(); as l) {
+  @if (l.length) {
+    <p class="mb-4 flex items-center gap-2 text-lg font-semibold text-secondary">
+      <i
+        class="text-2xl"
+        [class]="
+          alDia()
+            ? 'ri-checkbox-circle-fill text-success'
+            : l[0].estado === 'vencido'
+              ? 'ri-error-warning-fill text-error'
+              : 'ri-alarm-warning-fill text-warning'
+        "
+        aria-hidden="true"
+      ></i>
+      {{ resumen() }}
+    </p>
+  }
+  <ul class="divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
+    @for (x of l; track x.emisor.rfc) {
+      @let e = estados[x.estado];
+      @let rfc = x.emisor.rfc;
+      <li class="p-4 sm:p-5">
+        <div
+          class="grid items-center gap-x-6 gap-y-3 grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1.2fr)_minmax(0,1.5fr)_auto]"
+        >
+          <app-sello
+            class="size-16 text-xl"
+            [tono]="e.tono"
+            [icono]="e.icono"
+            [avance]="x.cert ? 1 - x.avance : 0"
+          />
+          <div class="min-w-0">
+            <a
+              class="link font-mono font-semibold link-primary link-hover"
+              [routerLink]="['/emisores', rfc]"
+              >{{ rfc }}</a
+            >
+            <p class="truncate text-sm text-base-content/75">{{ x.emisor.nombre }}</p>
+          </div>
+          <div class="col-span-2 md:col-span-1">
+            <p class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span class="badge badge-sm {{ e.badge }} gap-1"
+                ><i [class]="e.icono" aria-hidden="true"></i>{{ e.nombre }}</span
+              >
+              <strong class="text-secondary">{{ plazo(x) }}</strong>
+            </p>
+            @if (x.cert; as c) {
+              <p class="mt-1 text-sm text-base-content/75">
+                Hasta el {{ c.valido_hasta | date: 'longDate' }}. Núm. <code>{{ c.numero }}</code>
+              </p>
+            }
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm col-span-2 justify-self-start md:col-span-1 md:justify-self-end"
+            [class.btn-primary]="x.estado !== 'vigente' && abierto() !== rfc"
+            [class.btn-outline]="x.estado === 'vigente' || abierto() === rfc"
+            [attr.aria-expanded]="abierto() === rfc"
+            [attr.aria-label]="
+              abierto() === rfc ? 'Cancelar' : (x.cert ? 'Renovar' : 'Cargar') + ' el CSD de ' + rfc
+            "
+            (click)="alternar(rfc)"
+          >
+            {{ abierto() === rfc ? 'Cancelar' : x.cert ? 'Renovar' : 'Cargar' }}
+          </button>
+        </div>
+        @if (abierto() === rfc) {
+          <div class="mt-5 border-t border-base-300 pt-5 motion-safe:animate-aparece">
+            <app-csd-carga
+              [rfc]="rfc"
+              [renovar]="!!x.cert"
+              (cargado)="cargado(rfc, $event, !!x.cert)"
+            />
+          </div>
+        }
+      </li>
+    } @empty {
+      <li class="p-6 text-base-content/75">
+        Todavía no hay RFC activos. Aparecen aquí en cuanto se dan de alta.
+      </li>
+    }
+  </ul>
+} @else if (!problem()) {
+  <div class="space-y-3" aria-live="polite">
+    <span class="sr-only">Cargando los certificados…</span>
+    <div class="skeleton h-24 w-full"></div>
+    <div class="skeleton h-24 w-full"></div>
+  </div>
+}

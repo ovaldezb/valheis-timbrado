@@ -16,14 +16,14 @@ var responsables = map[string]bool{
 }
 
 // ResumenOperacion calcula el tablero del periodo [desde, hasta) (spec 007, historia 1).
-func (s *Service) ResumenOperacion(ctx context.Context, desde, hasta time.Time) (ResumenOperacion, error) {
+func (s *Service) ResumenOperacion(ctx context.Context, f Filtro, desde, hasta time.Time) (ResumenOperacion, error) {
 	if desde.IsZero() || hasta.IsZero() || !hasta.After(desde) {
 		return ResumenOperacion{}, apperr.Invalid("from", "from y to son obligatorios y from < to", "")
 	}
 	if hasta.Sub(desde) > MaxRangoOperacion {
 		return ResumenOperacion{}, apperr.Invalid("to", "el rango máximo es de 92 días", "")
 	}
-	r, err := s.Eventos.Resumen(ctx, desde, hasta)
+	r, err := s.Eventos.Resumen(ctx, f, desde, hasta)
 	if err != nil {
 		return ResumenOperacion{}, repoErr(err, "La bitácora")
 	}
@@ -48,6 +48,9 @@ func (s *Service) BuscarEventos(ctx context.Context, f FiltroEventos) ([]stampin
 	}
 	if f.Desde != nil && f.Hasta != nil && !f.Hasta.After(*f.Desde) {
 		fs.Add("to", "debe ser posterior a from", "")
+	}
+	if o := f.Operacion; o != "" && o != OperacionTimbrado && o != stamping.OperacionCancelacion {
+		fs.Add("operacion", "valor desconocido", "timbrado o cancelacion")
 	}
 	if err := fs.Err(); err != nil {
 		return nil, "", err

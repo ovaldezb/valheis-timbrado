@@ -66,7 +66,11 @@ import { ProblemBox } from '../../shared/problem-box';
           </table>
         </div>
         <app-problem [problem]="loadProblem()" />
-        <form [formRoot]="alta" novalidate class="grid items-start gap-4 md:grid-cols-4">
+        <form
+          [formRoot]="alta"
+          novalidate
+          class="grid grid-cols-1 items-start gap-4 md:grid-cols-4"
+        >
           <div>
             <label class="field-label" for="tf-desde">Desde el mes</label>
             <input

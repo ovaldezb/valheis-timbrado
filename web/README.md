@@ -1,8 +1,8 @@
-# Consola de administración (spec 006)
+# Portal de timbrado (specs 006 y 013)
 
 Angular 22 (standalone, signals, Signal Forms, zoneless) con **Tailwind 4 + daisyUI 5 + Remix Icon**
 sobre la API `/v1/admin/*`. Las decisiones
-están en [`docs/decisiones.md`](../docs/decisiones.md) (D-026) y la operación en
+están en [`docs/decisiones.md`](../docs/decisiones.md) (D-026 y D-033) y la operación en
 [`docs/runbooks/consola.md`](../docs/runbooks/consola.md).
 
 ```bash
@@ -26,6 +26,10 @@ pnpm build             # dist/consola/browser
   al lado.
 - Animaciones: `motion-safe:animate-entrada | animate-aparece | animate-desliza`, más las
   transiciones entre rutas. Se apagan con `prefers-reduced-motion`.
+- `app-sello` es la firma visual: una roseta de seguridad como la de los documentos fiscales. Su anillo
+  muestra un avance o una vigencia, y solo "cae" (`estampar`) cuando algo acaba de quedar aceptado. Es
+  decorativo: al lado va lo mismo con palabras.
+- `app-ayuda` explica un término (cursor, foco o toque) y `app-secreto` tapa un valor hasta que se pide.
 - Sin estilos por componente: todo con clases en el template.
 
 ## Verla sin AWS
@@ -34,8 +38,9 @@ pnpm build             # dist/consola/browser
 pnpm demo              # http://localhost:4200, con datos simulados
 ```
 
-Entra por `src/demo/main.ts`, que cambia Cognito y la API por dobles con datos inventados. No pide
-usuario, no sale a la red y no guarda cambios. No forma parte del build de producción.
+Entra por `src/demo/main.ts`, que cambia Cognito y la API por dobles con datos inventados
+(`src/demo/servidor.ts`). No pide usuario, no sale a la red y los cambios se pierden al recargar. Con
+`?rol=cliente` o `?rol=super` se ve como cada rol. No forma parte del build de producción.
 
 ## Desarrollo local contra pruebas
 
@@ -57,6 +62,9 @@ local; el inicio de sesión con Cognito sí funciona. Para probar la API, usa la
 - `core/config.ts`: lee y valida `config.json`.
 - `core/auth/`: `AuthGateway` (puerto) + `AmplifyAuthGateway` (Cognito) + `AuthStore` (estado) + guards.
 - `core/api/`: `SignedHttp` (puerto) + `Aws4SignedHttp` (SigV4) + `AdminApi` (una función por operación).
+- `core/auth/sesion-store.ts`: rol y permisos de quien entró. Una página nueva lleva `permisoGuard` en
+  `app.routes.ts` y su entrada en el menú de `shell.ts`; quien protege es la API.
+- `shared/certificado.ts`: lee un `.cer` en el navegador para avisar de uno equivocado antes de enviarlo.
 - `features/`: una carpeta por pantalla. `shared/`: errores, paginación y utilidades.
 - `shared/graficas/`: `app-grafica-linea` y `app-grafica-barras` (SVG propio, con teclado y tabla),
   `regresion.ts` (mínimos cuadrados con efecto del día de la semana) y `pronostico.ts` (cierre del mes

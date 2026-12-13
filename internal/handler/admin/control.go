@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	core "github.com/ovaldezb/valheis-timbrado/internal/admin"
 	"github.com/ovaldezb/valheis-timbrado/internal/apperr"
@@ -20,19 +21,38 @@ const MaxFilasCSV = 25000
 
 var errDemasiadas = errors.New("detalle demasiado grande")
 
+func rango(r *http.Request) (desde, hasta time.Time, err error) {
+	d, err := timeParam(r, "from")
+	if err != nil {
+		return desde, hasta, err
+	}
+	a, err := timeParam(r, "to")
+	if err != nil {
+		return desde, hasta, err
+	}
+	if d == nil || a == nil {
+		return desde, hasta, apperr.Invalid("from", "from y to son obligatorios", "RFC 3339")
+	}
+	return *d, *a, nil
+}
+
+// filtro acota una consulta a lo que la sesión alcanza. El administrador de un cliente siempre
+// consulta su tenant, pida lo que pida (FR-001).
+func filtro(r *http.Request) core.Filtro {
+	q := r.URL.Query()
+	f := core.Filtro{TenantID: q.Get("tenant"), Emisor: strings.ToUpper(q.Get("emisor"))}
+	if ses := sesion(r); !ses.Global() {
+		f.TenantID = ses.TenantID
+	}
+	return f
+}
+
 func (h *Handler) resumenOperacion(w http.ResponseWriter, r *http.Request) error {
-	desde, err := timeParam(r, "from")
+	desde, hasta, err := rango(r)
 	if err != nil {
 		return err
 	}
-	hasta, err := timeParam(r, "to")
-	if err != nil {
-		return err
-	}
-	if desde == nil || hasta == nil {
-		return apperr.Invalid("from", "from y to son obligatorios", "RFC 3339")
-	}
-	res, err := h.Svc.ResumenOperacion(r.Context(), *desde, *hasta)
+	res, err := h.Svc.ResumenOperacion(r.Context(), filtro(r), desde, hasta)
 	if err != nil {
 		return err
 	}
@@ -40,22 +60,15 @@ func (h *Handler) resumenOperacion(w http.ResponseWriter, r *http.Request) error
 }
 
 func (h *Handler) tendencia(w http.ResponseWriter, r *http.Request) error {
-	desde, err := timeParam(r, "from")
+	desde, hasta, err := rango(r)
 	if err != nil {
 		return err
-	}
-	hasta, err := timeParam(r, "to")
-	if err != nil {
-		return err
-	}
-	if desde == nil || hasta == nil {
-		return apperr.Invalid("from", "from y to son obligatorios", "RFC 3339")
 	}
 	por := core.Granularidad(r.URL.Query().Get("por"))
 	if por == "" {
 		por = core.PorDia
 	}
-	t, err := h.Svc.Tendencia(r.Context(), *desde, *hasta, por)
+	t, err := h.Svc.Tendencia(r.Context(), filtro(r), desde, hasta, por)
 	if err != nil {
 		return err
 	}
@@ -67,10 +80,10 @@ func (h *Handler) buscarEventos(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	q := r.URL.Query()
-	f := core.FiltroEventos{TenantID: q.Get("tenant"), Emisor: strings.ToUpper(q.Get("emisor")), Evento: q.Get("evento"),
+	q, alcance := r.URL.Query(), filtro(r)
+	f := core.FiltroEventos{TenantID: alcance.TenantID, Emisor: alcance.Emisor, Evento: q.Get("evento"),
 		Responsable: q.Get("responsable"), Codigo: q.Get("codigo"), UUID: strings.ToUpper(q.Get("uuid")),
-		CorrelationID: q.Get("correlation_id"), Llave: q.Get("llave"), Referencia: q.Get("referencia"), Page: p}
+		CorrelationID: q.Get("correlation_id"), Llave: q.Get("llave"), Referencia: q.Get("referencia"), Operacion: q.Get("operacion"), Page: p}
 	if f.Desde, err = timeParam(r, "from"); err != nil {
 		return err
 	}
@@ -105,7 +118,13 @@ func (h *Handler) guardarTarifa(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) facturacion(w http.ResponseWriter, r *http.Request) error {
-	v, err := h.Svc.Facturacion(r.Context(), r.PathValue("periodo"))
+	var v core.VistaFacturacion
+	var err error
+	if ses := sesion(r); ses.Global() {
+		v, err = h.Svc.Facturacion(r.Context(), r.PathValue("periodo"))
+	} else {
+		v, err = h.Svc.FacturacionDe(r.Context(), r.PathValue("periodo"), ses.TenantID)
+	}
 	if err != nil {
 		return err
 	}

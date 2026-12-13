@@ -1,0 +1,528 @@
+<div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
+  <!-- El expediente: el sello se completa con cada paso -->
+  <aside
+    class="rounded-box bg-secondary p-6 text-secondary-content lg:sticky lg:top-24"
+    aria-label="Avance del alta"
+  >
+    <div class="flex items-center gap-5 lg:flex-col lg:items-start">
+      <app-sello
+        class="size-24 text-3xl lg:size-40 lg:text-5xl"
+        tono="accent"
+        [icono]="paso() === 'fin' ? 'ri-check-line' : 'ri-file-shield-2-fill'"
+        [avance]="listos().size"
+        [de]="pasos.length"
+        [trazar]="true"
+        [estampar]="paso() === 'fin'"
+      />
+      <div>
+        <h1 class="text-2xl font-semibold">Alta de RFC</h1>
+        <p class="text-secondary-content/90" aria-live="polite">
+          {{ listos().size }} de {{ pasos.length }} pasos listos
+        </p>
+      </div>
+    </div>
+    <ol class="mt-6 flex gap-1 overflow-x-auto lg:flex-col">
+      @for (p of pasos; track p.clave; let i = $index) {
+        @let listo = listos().has(p.clave);
+        <li class="shrink-0">
+          <button
+            type="button"
+            class="flex w-full items-center gap-3 rounded-field px-3 py-2 text-left transition-colors enabled:hover:bg-white/10 disabled:cursor-not-allowed"
+            [class.bg-primary]="paso() === p.clave"
+            [class.text-secondary-content/60]="!disponible(p.clave)"
+            [disabled]="!disponible(p.clave)"
+            [attr.aria-current]="paso() === p.clave ? 'step' : null"
+            (click)="abrir(p.clave)"
+          >
+            <span
+              class="grid size-6 shrink-0 place-items-center rounded-full border text-sm font-semibold transition-colors duration-300"
+              [class]="
+                listo
+                  ? 'border-accent bg-accent text-accent-content'
+                  : 'border-secondary-content/60'
+              "
+            >
+              @if (listo) {
+                <i class="ri-check-line motion-safe:animate-estampa" aria-hidden="true"></i>
+              } @else {
+                {{ i + 1 }}
+              }
+            </span>
+            {{ p.nombre }}
+            @if (listo) {
+              <span class="sr-only">(listo)</span>
+            }
+          </button>
+        </li>
+      }
+    </ol>
+    @if (tenant() || emisor()) {
+      <dl class="mt-6 space-y-3 border-t border-white/20 pt-5 text-sm">
+        @if (tenant(); as t) {
+          <div class="motion-safe:animate-aparece">
+            <dt class="text-secondary-content/80">Cliente</dt>
+            <dd class="font-medium">{{ t.name }}</dd>
+          </div>
+        }
+        @if (emisor(); as e) {
+          <div class="motion-safe:animate-aparece">
+            <dt class="text-secondary-content/80">RFC</dt>
+            <dd class="font-mono font-medium">{{ e.rfc }}</dd>
+          </div>
+        }
+      </dl>
+    }
+  </aside>
+
+  <div class="min-w-0">
+    @if (cargando()) {
+      <div class="skeleton h-96 w-full" aria-live="polite">
+        <span class="sr-only">Retomando el alta…</span>
+      </div>
+    } @else {
+      <!-- track por paso: cada uno entra deslizándose desde la derecha -->
+      @for (p of [paso()]; track p) {
+        <section
+          class="rounded-box border border-base-300 bg-base-100 p-6 motion-safe:animate-desliza sm:p-8"
+          aria-labelledby="paso-titulo"
+        >
+          @switch (p) {
+            @case ('cliente') {
+              <h2 id="paso-titulo" class="text-2xl font-semibold text-secondary">
+                ¿Para qué cliente es?
+              </h2>
+              <p class="mt-1 mb-6 max-w-prose text-base-content/75">
+                Un cliente puede tener varios RFC. Solo su gente verá lo suyo.
+              </p>
+              <div class="join mb-6" role="group" aria-label="Tipo de cliente">
+                <button
+                  type="button"
+                  class="btn join-item"
+                  [class.btn-primary]="nuevoCliente()"
+                  [attr.aria-pressed]="nuevoCliente()"
+                  (click)="nuevoCliente.set(true)"
+                >
+                  Cliente nuevo
+                </button>
+                <button
+                  type="button"
+                  class="btn join-item"
+                  [class.btn-primary]="!nuevoCliente()"
+                  [attr.aria-pressed]="!nuevoCliente()"
+                  (click)="nuevoCliente.set(false)"
+                >
+                  Ya es cliente
+                </button>
+              </div>
+              @if (nuevoCliente()) {
+                <form [formRoot]="clienteForm" novalidate class="max-w-lg space-y-5">
+                  <div>
+                    <label class="field-label" for="a-name">Nombre del cliente</label>
+                    <input
+                      id="a-name"
+                      class="input w-full"
+                      [formField]="clienteForm.name"
+                      (input)="sugerirId()"
+                    />
+                    @if (clienteForm.name().touched() && clienteForm.name().invalid()) {
+                      <p class="field-error">{{ clienteForm.name().errors()[0]?.message }}</p>
+                    }
+                  </div>
+                  <div>
+                    <span class="flex items-center gap-1">
+                      <label class="field-label !mb-0" for="a-id">Identificador</label>
+                      <app-ayuda termino="identificador"
+                        >Así aparece el cliente en la bitácora, los reportes y la facturación. Ya
+                        creado no se puede cambiar.</app-ayuda
+                      >
+                    </span>
+                    <input
+                      id="a-id"
+                      class="input mt-1 w-full font-mono"
+                      [formField]="clienteForm.id"
+                    />
+                    @if (clienteForm.id().touched() && clienteForm.id().invalid()) {
+                      <p class="field-error">{{ clienteForm.id().errors()[0]?.message }}</p>
+                    }
+                  </div>
+                  <app-problem [problem]="problem()" />
+                  <button type="submit" class="btn btn-primary" [disabled]="busy()">
+                    Crear cliente
+                  </button>
+                </form>
+              } @else {
+                <div class="max-w-lg space-y-5">
+                  <div>
+                    <label class="field-label" for="a-tenant">Cliente</label>
+                    <select
+                      id="a-tenant"
+                      class="select w-full"
+                      [value]="elegido()"
+                      (change)="elegido.set($any($event.target).value)"
+                    >
+                      <option value="">Elige…</option>
+                      @if (tenants.hasValue()) {
+                        @for (t of tenants.value(); track t.id) {
+                          <option [value]="t.id">{{ t.name }}</option>
+                        }
+                      }
+                    </select>
+                  </div>
+                  <app-problem [problem]="problem()" />
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    [disabled]="busy()"
+                    (click)="usarCliente()"
+                  >
+                    Continuar con este cliente
+                  </button>
+                </div>
+              }
+            }
+
+            @case ('rfc') {
+              <h2 id="paso-titulo" class="text-2xl font-semibold text-secondary">
+                ¿Qué RFC va a timbrar?
+              </h2>
+              <p class="mt-1 mb-6 max-w-prose text-base-content/75">
+                Cópialo de la constancia de situación fiscal: el SAT rechaza el timbre si el nombre
+                o el código postal no son idénticos.
+              </p>
+              @if (listos().has('rfc')) {
+                <div class="flex flex-wrap items-center gap-4">
+                  <p>
+                    <strong class="font-mono">{{ emisor()?.rfc }}</strong> ya quedó vinculado.
+                  </p>
+                  <button type="button" class="btn btn-primary" (click)="abrir('series')">
+                    Continuar a series
+                  </button>
+                </div>
+              } @else {
+                <form
+                  [formRoot]="rfcForm"
+                  novalidate
+                  class="grid grid-cols-1 max-w-2xl gap-5 sm:grid-cols-2"
+                >
+                  <div>
+                    <label class="field-label" for="a-rfc">RFC</label>
+                    <input
+                      id="a-rfc"
+                      class="input w-full font-mono"
+                      autocapitalize="characters"
+                      [formField]="rfcForm.rfc"
+                    />
+                    @if (rfcForm.rfc().touched() && rfcForm.rfc().invalid()) {
+                      <p class="field-error">{{ rfcForm.rfc().errors()[0]?.message }}</p>
+                    }
+                  </div>
+                  <div>
+                    <label class="field-label" for="a-cp">Código postal</label>
+                    <input
+                      id="a-cp"
+                      class="input w-full"
+                      inputmode="numeric"
+                      [formField]="rfcForm.codigo_postal"
+                    />
+                    @if (rfcForm.codigo_postal().touched() && rfcForm.codigo_postal().invalid()) {
+                      <p class="field-error">{{ rfcForm.codigo_postal().errors()[0]?.message }}</p>
+                    }
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="field-label" for="a-nombre">Nombre o razón social</label>
+                    <input
+                      id="a-nombre"
+                      class="input w-full"
+                      [formField]="rfcForm.nombre"
+                      aria-describedby="a-nombre-ayuda"
+                    />
+                    <p id="a-nombre-ayuda" class="mt-1 text-sm text-base-content/75">
+                      En mayúsculas y sin el régimen de capital (sin “S.A. de C.V.”).
+                    </p>
+                    @if (rfcForm.nombre().touched() && rfcForm.nombre().invalid()) {
+                      <p class="field-error">{{ rfcForm.nombre().errors()[0]?.message }}</p>
+                    }
+                  </div>
+                  <div>
+                    <span class="flex items-center gap-1">
+                      <label class="field-label !mb-0" for="a-regimen">Régimen fiscal</label>
+                      <app-ayuda termino="régimen fiscal"
+                        >La clave de 3 dígitos de la constancia. Por ejemplo, 601 es General de Ley
+                        Personas Morales.</app-ayuda
+                      >
+                    </span>
+                    <input
+                      id="a-regimen"
+                      class="input mt-1 w-full"
+                      inputmode="numeric"
+                      [formField]="rfcForm.regimen_fiscal"
+                    />
+                    @if (rfcForm.regimen_fiscal().touched() && rfcForm.regimen_fiscal().invalid()) {
+                      <p class="field-error">{{ rfcForm.regimen_fiscal().errors()[0]?.message }}</p>
+                    }
+                  </div>
+                  <div>
+                    <span class="flex items-center gap-1">
+                      <label class="field-label !mb-0" for="a-rp"
+                        >Registro patronal (opcional)</label
+                      >
+                      <app-ayuda termino="registro patronal"
+                        >El del IMSS. Solo hace falta para timbrar nómina.</app-ayuda
+                      >
+                    </span>
+                    <input
+                      id="a-rp"
+                      class="input mt-1 w-full"
+                      [formField]="rfcForm.registro_patronal"
+                    />
+                  </div>
+                  <div class="space-y-4 sm:col-span-2">
+                    <app-problem [problem]="problem()" />
+                    @if (existente(); as rfc) {
+                      <div
+                        class="flex flex-wrap items-center gap-4 rounded-box border border-warning p-4 motion-safe:animate-aparece"
+                        role="alert"
+                      >
+                        <p class="flex-1 basis-60">
+                          <strong class="font-mono">{{ rfc }}</strong> ya está dado de alta, con sus
+                          series y su certificado.
+                          @if (compartido(); as otros) {
+                            Lo usa {{ otros }}: si continúas, los dos podrán timbrar con él y
+                            renovar su certificado.
+                          } @else {
+                            Puedes dárselo a este cliente tal como está.
+                          }
+                        </p>
+                        <button
+                          type="button"
+                          class="btn btn-secondary"
+                          [disabled]="busy()"
+                          (click)="usarExistente(rfc)"
+                        >
+                          Usar ese RFC
+                        </button>
+                      </div>
+                    }
+                    <button type="submit" class="btn btn-primary" [disabled]="busy()">
+                      Dar de alta el RFC
+                    </button>
+                  </div>
+                </form>
+              }
+            }
+
+            @case ('series') {
+              <h2 id="paso-titulo" class="text-2xl font-semibold text-secondary">
+                ¿Con qué serie timbra cada tipo?
+              </h2>
+              <p class="mt-1 mb-6 max-w-prose text-base-content/75">
+                Deja vacío lo que no va a emitir. Si viene de otro sistema, escribe el folio que
+                sigue para no repetir ninguno.
+              </p>
+              <form [formRoot]="seriesForm" novalidate class="max-w-2xl space-y-5">
+                <div class="divide-y divide-base-300 border-y border-base-300">
+                  @for (t of tipos; track t.clave) {
+                    <fieldset
+                      class="grid grid-cols-2 items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[1fr_9rem_9rem]"
+                    >
+                      <legend class="contents">
+                        <span class="col-span-2 font-medium sm:col-span-1">{{ t.nombre }}</span>
+                      </legend>
+                      <div>
+                        <label class="text-sm text-base-content/75" [for]="'a-serie-' + t.clave"
+                          >Serie</label
+                        >
+                        <input
+                          class="input w-full font-mono"
+                          [id]="'a-serie-' + t.clave"
+                          [formField]="seriesForm.series[t.clave]"
+                        />
+                      </div>
+                      <div>
+                        <label class="text-sm text-base-content/75" [for]="'a-folio-' + t.clave"
+                          >Folio que sigue</label
+                        >
+                        <input
+                          class="input w-full font-mono"
+                          inputmode="numeric"
+                          placeholder="1"
+                          [id]="'a-folio-' + t.clave"
+                          [formField]="seriesForm.folios[t.clave]"
+                        />
+                      </div>
+                      @if (seriesForm.series[t.clave]().invalid()) {
+                        <p class="field-error col-span-full">
+                          {{ seriesForm.series[t.clave]().errors()[0]?.message }}
+                        </p>
+                      }
+                      @if (seriesForm.folios[t.clave]().invalid()) {
+                        <p class="field-error col-span-full">
+                          {{ seriesForm.folios[t.clave]().errors()[0]?.message }}
+                        </p>
+                      }
+                    </fieldset>
+                  }
+                </div>
+                <app-problem [problem]="problem()" />
+                <div class="flex flex-wrap gap-3">
+                  <button type="submit" class="btn btn-primary" [disabled]="busy()">
+                    Guardar series
+                  </button>
+                  <button type="button" class="btn btn-ghost" (click)="sugerirSeries()">
+                    Llenar con las usuales
+                  </button>
+                </div>
+              </form>
+            }
+
+            @case ('csd') {
+              <h2 id="paso-titulo" class="text-2xl font-semibold text-secondary">
+                Carga el certificado de sello digital
+              </h2>
+              <p class="mt-1 mb-6 max-w-prose text-base-content/75">
+                Con él se firma cada comprobante. Es el CSD, no la e.firma.
+              </p>
+              @if (listos().has('csd')) {
+                <div class="flex flex-wrap items-center gap-6">
+                  <app-sello
+                    class="size-28 text-4xl"
+                    tono="success"
+                    icono="ri-check-line"
+                    [estampar]="true"
+                    [trazar]="true"
+                  />
+                  <div class="space-y-3">
+                    <p class="text-lg font-semibold text-secondary">
+                      El PAC aceptó el certificado de
+                      <span class="font-mono">{{ emisor()?.rfc }}</span>
+                    </p>
+                    <button type="button" class="btn btn-primary" (click)="avanzar('token')">
+                      Continuar al token
+                    </button>
+                  </div>
+                </div>
+              } @else if (emisor(); as e) {
+                <app-csd-carga [rfc]="e.rfc" (cargado)="csdCargado()" />
+                <div class="mt-4"><app-problem [problem]="problem()" /></div>
+                <button type="button" class="btn btn-ghost btn-sm mt-4" (click)="avanzar('token')">
+                  Cargarlo después
+                </button>
+              }
+            }
+
+            @case ('token') {
+              <h2 id="paso-titulo" class="text-2xl font-semibold text-secondary">
+                Genera el token del cliente
+              </h2>
+              <p class="mt-1 mb-6 max-w-prose text-base-content/75">
+                Con él su sistema timbra por la API. Se muestra una sola vez.
+              </p>
+              @if (tenant(); as t) {
+                <app-tenant-tokens
+                  [tenantId]="t.id"
+                  [activo]="t.active"
+                  (emitido)="tokenEmitido()"
+                />
+              }
+              <button
+                type="button"
+                class="btn mt-6"
+                [class.btn-primary]="listos().has('token')"
+                [class.btn-ghost]="!listos().has('token')"
+                (click)="avanzar('acceso')"
+              >
+                {{ listos().has('token') ? 'Continuar al acceso' : 'Generarlo después' }}
+              </button>
+            }
+
+            @case ('acceso') {
+              <h2 id="paso-titulo" class="text-2xl font-semibold text-secondary">
+                ¿Quién administra la cuenta del cliente?
+              </h2>
+              <p class="mt-1 mb-6 max-w-prose text-base-content/75">
+                Esa persona renueva certificados, cambia tokens y ve reportes, solo de
+                {{ tenant()?.name }}. Le llega un correo con una contraseña temporal.
+              </p>
+              <form [formRoot]="accesoForm" novalidate class="max-w-lg space-y-5">
+                <div>
+                  <label class="field-label" for="a-unombre">Nombre</label>
+                  <input id="a-unombre" class="input w-full" [formField]="accesoForm.nombre" />
+                  @if (accesoForm.nombre().touched() && accesoForm.nombre().invalid()) {
+                    <p class="field-error">{{ accesoForm.nombre().errors()[0]?.message }}</p>
+                  }
+                </div>
+                <div>
+                  <label class="field-label" for="a-email">Correo</label>
+                  <input
+                    id="a-email"
+                    class="input w-full"
+                    type="email"
+                    autocomplete="off"
+                    [formField]="accesoForm.email"
+                  />
+                  @if (accesoForm.email().touched() && accesoForm.email().invalid()) {
+                    <p class="field-error">{{ accesoForm.email().errors()[0]?.message }}</p>
+                  }
+                </div>
+                <app-problem [problem]="problem()" />
+                <div class="flex flex-wrap gap-3">
+                  <button type="submit" class="btn btn-primary" [disabled]="busy()">
+                    Enviar invitación
+                  </button>
+                  <button type="button" class="btn btn-ghost" (click)="avanzar('fin')">
+                    Terminar sin invitar
+                  </button>
+                </div>
+              </form>
+            }
+
+            @case ('fin') {
+              <div class="flex flex-wrap items-center gap-8">
+                <app-sello
+                  class="size-44 text-6xl"
+                  [tono]="puede().length ? 'success' : 'warning'"
+                  [icono]="puede().length ? 'ri-check-line' : 'ri-hourglass-2-line'"
+                  [estampar]="true"
+                  [trazar]="true"
+                />
+                <div class="min-w-0 flex-1 basis-72 space-y-4">
+                  <h2 id="paso-titulo" class="text-3xl font-semibold text-secondary">
+                    @if (puede().length) {
+                      <span class="font-mono">{{ emisor()?.rfc }}</span> ya puede timbrar
+                    } @else {
+                      Falta poco para que <span class="font-mono">{{ emisor()?.rfc }}</span> timbre
+                    }
+                  </h2>
+                  @if (puede().length) {
+                    <ul class="flex flex-wrap gap-2" aria-label="Lo que ya puede timbrar">
+                      @for (n of puede(); track n) {
+                        <li class="badge badge-success gap-1">
+                          <i class="ri-check-line" aria-hidden="true"></i> {{ n }}
+                        </li>
+                      }
+                    </ul>
+                  } @else {
+                    <p>
+                      Los pasos sin marcar siguen pendientes. Puedes terminarlos cuando quieras.
+                    </p>
+                  }
+                  @if (invitado(); as correo) {
+                    <p class="text-base-content/75">La invitación va en camino a {{ correo }}.</p>
+                  }
+                  <div class="flex flex-wrap gap-3">
+                    <a class="btn btn-primary" [routerLink]="['/emisores', emisor()?.rfc]"
+                      >Ver el RFC</a
+                    >
+                    <button type="button" class="btn btn-ghost" (click)="otro()">
+                      Agregar otro RFC a {{ tenant()?.name }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          }
+        </section>
+      }
+    }
+  </div>
+</div>

@@ -19,7 +19,7 @@ func TestTendenciaPorDia(t *testing.T) {
 	m.Eventos.E = []stamping.Evento{borde, fallo, timbre("acme", "EKU9003173C9", "ingreso", hoy.Add(-80*time.Hour))}
 
 	// `from` a media mañana: la serie empieza al inicio de ese día.
-	r, err := f.Tendencia(ctx, hoy.Add(-72*time.Hour+10*time.Hour), t0, PorDia)
+	r, err := f.Tendencia(ctx, Filtro{}, hoy.Add(-72*time.Hour+10*time.Hour), t0, PorDia)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestTendenciaPorHora(t *testing.T) {
 	f, m := controlFixture(t)
 	h := PorHora.Trunca(t0)
 	m.Eventos.E = []stamping.Evento{timbre("acme", "EKU9003173C9", "ingreso", h.Add(-time.Minute))}
-	r, err := f.Tendencia(ctx, h.Add(-23*time.Hour), h.Add(30*time.Minute), PorHora)
+	r, err := f.Tendencia(ctx, Filtro{}, h.Add(-23*time.Hour), h.Add(30*time.Minute), PorHora)
 	if err != nil || len(r.Puntos) != 24 || r.Puntos[22].Timbrados != 1 || r.Puntos[23].Completo {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -60,10 +60,10 @@ func TestTendenciaErrores(t *testing.T) {
 		{t0.Add(-93 * 24 * time.Hour), t0, PorDia},
 		{t0.Add(-8 * 24 * time.Hour), t0, PorHora},
 	} {
-		_, err := f.Tendencia(ctx, c.desde, c.hasta, c.por)
+		_, err := f.Tendencia(ctx, Filtro{}, c.desde, c.hasta, c.por)
 		mustErr(t, err, apperr.Validation, "invalid_field")
 	}
 	m.Eventos.Fail = errors.New("mongo caído")
-	_, err := f.Tendencia(ctx, t0.Add(-time.Hour), t0, PorDia)
+	_, err := f.Tendencia(ctx, Filtro{}, t0.Add(-time.Hour), t0, PorDia)
 	mustErr(t, err, apperr.Unavailable, "")
 }

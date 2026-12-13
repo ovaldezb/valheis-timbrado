@@ -58,7 +58,8 @@ export function toSeries(m: EmisorModel['series']): Series {
 export function emisorSchema(p: SchemaPathTree<EmisorModel>, conRfc: boolean): void {
   if (conRfc) {
     required(p.rfc, { message: 'Escribe el RFC' });
-    pattern(p.rfc, RFC, { message: 'RFC no válido (mayúsculas, con homoclave)' });
+    // Al guardar se pasa a mayúsculas: escribirlo en minúsculas no es un error
+    pattern(p.rfc, new RegExp(RFC.source, 'iu'), { message: 'RFC no válido: revisa la homoclave' });
   }
   required(p.nombre, { message: 'Escribe el nombre o razón social' });
   maxLength(p.nombre, 254, { message: 'Máximo 254 caracteres' });

@@ -223,6 +223,34 @@ describe('AdminApi: cada operación con su método y ruta del contrato', () => {
       'GET',
       '/operacion/eventos?responsable=pac&referencia=TK%2F1%232&cursor=c1',
     ],
+    ['getYo', (a) => a.getYo(), 'GET', '/yo'],
+    ['listUsuarios', (a) => a.listUsuarios({ cursor: 'c1' }), 'GET', '/usuarios?cursor=c1'],
+    [
+      'createUsuario',
+      (a) =>
+        a.createUsuario({ email: 'a@example.com', nombre: 'A', rol: 'admin', tenant_id: 'acme' }),
+      'POST',
+      '/usuarios',
+      { email: 'a@example.com', nombre: 'A', rol: 'admin', tenant_id: 'acme' },
+    ],
+    [
+      'updateUsuario',
+      (a) => a.updateUsuario('u/1', { version: 2, active: false }),
+      'PATCH',
+      '/usuarios/u%2F1',
+      { version: 2, active: false },
+    ],
+    ['reinvitar', (a) => a.reinvitar('u1'), 'POST', '/usuarios/u1/invitacion'],
+    [
+      'getReporte',
+      (a) =>
+        a.getReporte('2026-12-01T06:00:00Z', '2026-12-08T06:00:00Z', {
+          tenant: 'acme',
+          emisor: '',
+        }),
+      'GET',
+      '/reportes/timbrado?from=2026-12-01T06%3A00%3A00Z&to=2026-12-08T06%3A00%3A00Z&tenant=acme',
+    ],
     ['listTarifas', (a) => a.listTarifas('acme'), 'GET', '/tenants/acme/tarifas'],
     [
       'setTarifa',

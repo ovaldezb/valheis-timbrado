@@ -16,6 +16,7 @@ jobs:
         ports:
           - 27017:27017
         options: >-
+          --ulimit nofile=64000:64000
           --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
           --health-interval 5s
           --health-timeout 5s

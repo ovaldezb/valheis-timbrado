@@ -49,7 +49,7 @@ func (r *MemEmisores) List(_ context.Context, f EmisorFilter, p Page) ([]emisor.
 	}
 	var keys []string
 	for k, e := range r.M {
-		if k > p.Cursor && (f.Active == nil || e.Active == *f.Active) {
+		if k > p.Cursor && (f.Active == nil || e.Active == *f.Active) && (f.RFCs == nil || slices.Contains(f.RFCs, k)) {
 			keys = append(keys, k)
 		}
 	}
@@ -377,6 +377,9 @@ type InMemory struct {
 	Cortes        *MemCortes
 	Saldos        *MemSaldos
 	SaldoMetricas *FakeSaldoMetricas
+	// Spec 013
+	Usuarios   *MemUsuarios
+	Directorio *FakeDirectorio
 }
 
 // NewInMemory arma un Service con todos sus puertos en memoria, salvo el catálogo, el reloj, la
@@ -396,10 +399,13 @@ func NewInMemory(cat catalog.Reader, now func() time.Time, rand io.Reader, log *
 		Cortes:        &MemCortes{M: map[string]Corte{}},
 		Saldos:        &MemSaldos{},
 		SaldoMetricas: &FakeSaldoMetricas{},
+		Usuarios:      &MemUsuarios{M: map[string]Usuario{}},
+		Directorio:    &FakeDirectorio{Cuentas: map[string]string{}, Deshabilitadas: map[string]bool{}},
 	}
 	s := &Service{Emisores: m.Emisores, Tenants: m.Tenants, Keys: m.Keys, Plantillas: m.Plantillas,
 		Folios: m.Folios, Audit: m.Audit, Gateway: m.Gateway, Pac: m.Pac, Catalog: cat,
 		Eventos: m.Eventos, Tarifas: m.Tarifas, Cortes: m.Cortes, Saldos: m.Saldos, SaldoMetricas: m.SaldoMetricas,
+		Usuarios: m.Usuarios, Directorio: m.Directorio,
 		Pepper: FixedSecret{V: "pepper-de-prueba"}, Now: now, Rand: rand, Log: log}
 	return s, m
 }

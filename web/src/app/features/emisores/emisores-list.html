@@ -1,8 +1,16 @@
-<header class="mb-8 motion-safe:animate-entrada">
-  <h1 class="page-title">
-    <i class="ri-file-list-3-line text-primary" aria-hidden="true"></i> Emisores
-  </h1>
-  <p class="mt-1 text-base-content/75">RFC, CSD, series, folios y plantillas de concepto.</p>
+<header class="mb-8 flex flex-wrap items-end justify-between gap-4 motion-safe:animate-entrada">
+  <div>
+    <h1 class="page-title">
+      <i class="ri-file-list-3-line text-primary" aria-hidden="true"></i>
+      {{ sesion.global() ? 'Emisores' : 'Mis RFC' }}
+    </h1>
+    <p class="mt-1 text-base-content/75">RFC, CSD, series, folios y plantillas de concepto.</p>
+  </div>
+  @if (sesion.puede('emisor.editar')) {
+    <a routerLink="/alta" class="btn btn-primary"
+      ><i class="ri-add-line" aria-hidden="true"></i> Dar de alta un RFC</a
+    >
+  }
 </header>
 <section
   class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
@@ -71,91 +79,92 @@
     }
   </div>
 </section>
-
-<section
-  class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
-  aria-labelledby="nuevo"
->
-  <div class="card-body">
-    <h2 class="section-title" id="nuevo">
-      <i class="ri-add-circle-line text-primary" aria-hidden="true"></i> Nuevo emisor
-    </h2>
-    <form [formRoot]="nuevo" novalidate class="grid gap-4 md:grid-cols-2">
-      <div>
-        <label class="field-label" for="e-rfc">RFC</label>
-        <input
-          class="input w-full"
-          id="e-rfc"
-          autocapitalize="characters"
-          [formField]="nuevo.rfc"
-        />
-        @if (nuevo.rfc().touched() && nuevo.rfc().invalid()) {
-          <p class="field-error">{{ nuevo.rfc().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label class="field-label" for="e-nombre"
-          >Nombre o razón social (como en la constancia, sin régimen societario)</label
-        >
-        <input class="input w-full" id="e-nombre" [formField]="nuevo.nombre" />
-        @if (nuevo.nombre().touched() && nuevo.nombre().invalid()) {
-          <p class="field-error">{{ nuevo.nombre().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label class="field-label" for="e-regimen">Régimen fiscal</label>
-        <input
-          class="input w-full"
-          id="e-regimen"
-          inputmode="numeric"
-          [formField]="nuevo.regimen_fiscal"
-        />
-        @if (nuevo.regimen_fiscal().touched() && nuevo.regimen_fiscal().invalid()) {
-          <p class="field-error">{{ nuevo.regimen_fiscal().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label class="field-label" for="e-cp">Código postal del domicilio fiscal</label>
-        <input
-          class="input w-full"
-          id="e-cp"
-          inputmode="numeric"
-          [formField]="nuevo.codigo_postal"
-        />
-        @if (nuevo.codigo_postal().touched() && nuevo.codigo_postal().invalid()) {
-          <p class="field-error">{{ nuevo.codigo_postal().errors()[0]?.message }}</p>
-        }
-      </div>
-      <div>
-        <label class="field-label" for="e-rp">Registro patronal (nómina, opcional)</label>
-        <input class="input w-full" id="e-rp" [formField]="nuevo.registro_patronal" />
-      </div>
-      <fieldset class="fieldset rounded-box border border-base-300 p-4 md:col-span-2">
-        <legend class="fieldset-legend px-1 text-secondary">
-          Serie por tipo de documento (vacío = no lo emite)
-        </legend>
-        <div class="grid gap-4 md:grid-cols-2">
-          @for (t of tipos; track t.clave) {
-            <div>
-              <label [for]="'e-serie-' + t.clave">{{ t.nombre }}</label>
-              <input
-                class="input w-full"
-                [id]="'e-serie-' + t.clave"
-                [formField]="nuevo.series[t.clave]"
-              />
-              @if (nuevo.series[t.clave]().invalid()) {
-                <p class="field-error">{{ nuevo.series[t.clave]().errors()[0]?.message }}</p>
-              }
-            </div>
+@if (sesion.puede('emisor.editar')) {
+  <section
+    class="card mb-6 border border-base-300 bg-base-100 shadow-sm motion-safe:animate-entrada"
+    aria-labelledby="nuevo"
+  >
+    <div class="card-body">
+      <h2 class="section-title" id="nuevo">
+        <i class="ri-add-circle-line text-primary" aria-hidden="true"></i> Nuevo emisor
+      </h2>
+      <form [formRoot]="nuevo" novalidate class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div>
+          <label class="field-label" for="e-rfc">RFC</label>
+          <input
+            class="input w-full"
+            id="e-rfc"
+            autocapitalize="characters"
+            [formField]="nuevo.rfc"
+          />
+          @if (nuevo.rfc().touched() && nuevo.rfc().invalid()) {
+            <p class="field-error">{{ nuevo.rfc().errors()[0]?.message }}</p>
           }
         </div>
-      </fieldset>
-      <app-problem class="md:col-span-2" [problem]="createProblem()" />
-      <div>
-        <button type="submit" class="btn btn-primary" [disabled]="nuevo().submitting()">
-          Crear
-        </button>
-      </div>
-    </form>
-  </div>
-</section>
+        <div>
+          <label class="field-label" for="e-nombre"
+            >Nombre o razón social (como en la constancia, sin régimen societario)</label
+          >
+          <input class="input w-full" id="e-nombre" [formField]="nuevo.nombre" />
+          @if (nuevo.nombre().touched() && nuevo.nombre().invalid()) {
+            <p class="field-error">{{ nuevo.nombre().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="e-regimen">Régimen fiscal</label>
+          <input
+            class="input w-full"
+            id="e-regimen"
+            inputmode="numeric"
+            [formField]="nuevo.regimen_fiscal"
+          />
+          @if (nuevo.regimen_fiscal().touched() && nuevo.regimen_fiscal().invalid()) {
+            <p class="field-error">{{ nuevo.regimen_fiscal().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="e-cp">Código postal del domicilio fiscal</label>
+          <input
+            class="input w-full"
+            id="e-cp"
+            inputmode="numeric"
+            [formField]="nuevo.codigo_postal"
+          />
+          @if (nuevo.codigo_postal().touched() && nuevo.codigo_postal().invalid()) {
+            <p class="field-error">{{ nuevo.codigo_postal().errors()[0]?.message }}</p>
+          }
+        </div>
+        <div>
+          <label class="field-label" for="e-rp">Registro patronal (nómina, opcional)</label>
+          <input class="input w-full" id="e-rp" [formField]="nuevo.registro_patronal" />
+        </div>
+        <fieldset class="fieldset rounded-box border border-base-300 p-4 md:col-span-2">
+          <legend class="fieldset-legend px-1 text-secondary">
+            Serie por tipo de documento (vacío = no lo emite)
+          </legend>
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            @for (t of tipos; track t.clave) {
+              <div>
+                <label [for]="'e-serie-' + t.clave">{{ t.nombre }}</label>
+                <input
+                  class="input w-full"
+                  [id]="'e-serie-' + t.clave"
+                  [formField]="nuevo.series[t.clave]"
+                />
+                @if (nuevo.series[t.clave]().invalid()) {
+                  <p class="field-error">{{ nuevo.series[t.clave]().errors()[0]?.message }}</p>
+                }
+              </div>
+            }
+          </div>
+        </fieldset>
+        <app-problem class="md:col-span-2" [problem]="createProblem()" />
+        <div>
+          <button type="submit" class="btn btn-primary" [disabled]="nuevo().submitting()">
+            Crear
+          </button>
+        </div>
+      </form>
+    </div>
+  </section>
+}

@@ -1,7 +1,14 @@
 <!--
 Sync Impact Report
-- Cambio de versión: 2.0.0 → 3.0.0 (MAJOR: se retira la obligación de guardar el XML timbrado y el
-  PDF en S3, y deja de generarse la representación impresa)
+- Cambio de versión: 3.0.0 → 3.1.0 (MINOR: roles y permisos en la administración, spec 013)
+- Motivo: los clientes entran al mismo portal que la plataforma y cada quien debe ver solo lo suyo
+- Principios modificados: V (rol y alcance de cada persona; la consola además del operador; las cuentas
+  de personas en la colección `usuarios`)
+- Secciones modificadas: Restricciones Técnicas (permiso de `usuarios` para el rol de administración)
+- Plantillas dependientes: leen la constitución en tiempo de ejecución; no se modificaron
+
+Enmienda anterior (2.0.0 → 3.0.0, 2026-12-11; MAJOR: se retira la obligación de guardar el XML timbrado
+y el PDF en S3, y deja de generarse la representación impresa)
 - Motivo: los clientes integran por API y necesitan el XML timbrado en la respuesta, no enlaces a
   archivos. La obligación de conservar los CFDI 5 años (CFF art. 30) es del contribuyente emisor,
   que recibe el XML; el SAT también los conserva.
@@ -132,8 +139,13 @@ las reglas fiscales.
   considera autenticación. Un tenant MAY tener varios tokens activos para rotarlos sin
   interrupción.
 - Acceso a la API de administración (`/v1/admin/...`): se autentica con IAM (firma SigV4) y solo
-  la puede invocar el rol de operador de su ambiente. Un token de tenant NUNCA da acceso a la
+  la pueden invocar el rol de operador de su ambiente y el rol de la consola web, que exige contraseña
+  y segundo factor. Un token de tenant NUNCA da acceso a la
   administración. Cada cambio administrativo queda registrado con la identidad IAM que lo hizo.
+- Cada persona de la consola tiene un rol (`super_admin` o `admin` de un tenant) guardado en MongoDB. La
+  API DEBE comprobar en cada petición el permiso y el alcance: una ruta que no los declara se niega, y
+  el administrador de un tenant NUNCA ve ni cambia datos de otro. La interfaz oculta lo que no se puede
+  usar, pero no es la que protege. Los intentos negados quedan en la auditoría.
 - El registro de tenants y tokens vive en MongoDB (una copia independiente por ambiente). Si la base
   de datos o el pepper no están disponibles, el acceso se niega: el autorizador falla cerrado y NO
   DEBE dejar en caché esa negativa.
@@ -266,7 +278,7 @@ paga. Las interfaces permiten probar cada regla sin AWS ni el PAC.
   3. **Mínimo privilegio**: cada ambiente tiene un usuario IAM por rol, todos limitados a la base
      de su ambiente: el de las Lambdas de timbrado (`readWrite`), el del autorizador (`read` sobre
      `tenants` y `api_keys`), el de la Lambda de administración (`readWrite` sobre las colecciones
-     de configuración: `tenants`, `api_keys`, `emisores`, `folios` y `admin_audit`) y el de
+     de configuración: `tenants`, `api_keys`, `usuarios`, `emisores`, `folios` y `admin_audit`) y el de
      operador (`readWrite` sobre `tenants` y `api_keys`).
   4. **Aislamiento por proyecto**: cada ambiente tiene su propio proyecto de Atlas, y los roles de
      un ambiente no existen como usuarios en el proyecto del otro.
@@ -330,4 +342,4 @@ paga. Las interfaces permiten probar cada regla sin AWS ni el PAC.
 - **Cumplimiento**: toda revisión de código verifica estos principios. Los cambios normativos del
   SAT (nuevas versiones de Anexo 20 o de complementos) disparan una revisión de esta constitución.
 
-**Version**: 3.0.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-11
+**Version**: 3.1.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-13

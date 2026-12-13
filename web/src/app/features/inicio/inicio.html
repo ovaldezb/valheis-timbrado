@@ -4,7 +4,11 @@
       <i class="ri-dashboard-3-line text-primary" aria-hidden="true"></i> Inicio
     </h1>
     <p class="mt-1 text-base-content/75">
-      Cuánto se timbra, hacia dónde va y hasta cuándo alcanza.
+      {{
+        sesion.global()
+          ? 'Cuánto se timbra, hacia dónde va y hasta cuándo alcanza.'
+          : 'Cuánto timbras y hacia dónde va.'
+      }}
     </p>
   </div>
   <div class="flex flex-wrap items-center gap-2">
@@ -37,20 +41,50 @@
   </div>
 </header>
 
+@if (urgentes()[0]; as u) {
+  <section
+    class="mb-6 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-box border bg-base-100 p-4 motion-safe:animate-aparece"
+    [class.border-error]="u.estado === 'vencido'"
+    [class.border-warning]="u.estado !== 'vencido'"
+    aria-label="Certificados por atender"
+  >
+    <app-sello
+      class="size-14 text-lg"
+      [tono]="u.estado === 'vencido' ? 'error' : 'warning'"
+      icono="ri-alarm-warning-fill"
+      [avance]="u.cert ? 1 - u.avance : 0"
+    />
+    <p class="flex-1 basis-60">
+      <strong class="text-secondary"
+        ><span class="font-mono">{{ u.emisor.rfc }}</span
+        >: {{ plazo(u).toLowerCase() }}.</strong
+      >
+      @if (urgentes().length > 1) {
+        Hay {{ urgentes().length - 1 }} más por atender.
+      }
+      Sin un CSD vigente no puede timbrar.
+    </p>
+    <a routerLink="/certificados" class="btn btn-primary btn-sm">Ir a Certificados</a>
+  </section>
+}
 <app-problem [problem]="serieProblem()" />
 
 @if (vacia()) {
   <section class="card mb-6 border border-base-300 bg-base-100" aria-labelledby="vacio">
     <div class="card-body items-start">
       <h2 id="vacio" class="section-title">Todavía no hay timbrado en este ambiente</h2>
-      <p class="text-base-content/75">
-        Las gráficas aparecen con la primera solicitud. Para empezar, da de alta un emisor y un
-        tenant con su token.
-      </p>
-      <div class="flex flex-wrap gap-2">
-        <a routerLink="/emisores" class="btn btn-sm btn-primary">Ir a Emisores</a>
-        <a routerLink="/tenants" class="btn btn-sm btn-outline btn-primary">Ir a Tenants</a>
-      </div>
+      @if (sesion.puede('tenant.editar')) {
+        <p class="text-base-content/75">
+          Las gráficas aparecen con la primera solicitud. Para empezar, da de alta un RFC: el
+          asistente te lleva hasta el token.
+        </p>
+        <a routerLink="/alta" class="btn btn-sm btn-primary">Dar de alta un RFC</a>
+      } @else {
+        <p class="text-base-content/75">
+          Las gráficas aparecen con tu primer timbre. Genera un token y ponlo en tu sistema.
+        </p>
+        <a routerLink="/tokens" class="btn btn-sm btn-primary">Ir a Tokens</a>
+      }
     </div>
   </section>
 } @else if (!serieProblem()) {
@@ -103,55 +137,94 @@
   </section>
 }
 
-<div class="grid gap-6 lg:grid-cols-3">
-  <section class="card border border-base-300 bg-base-100" aria-labelledby="saldo-titulo">
-    <div class="card-body">
-      <h2 id="saldo-titulo" class="section-title">Timbres del PAC</h2>
-      @if (saldo.hasValue()) {
-        @let s = saldo.value();
-        @if (s.ilimitado) {
-          <p class="grow-0 text-4xl font-semibold text-secondary">Ilimitados</p>
-        } @else {
-          <p
-            class="metric grow-0 text-4xl font-semibold"
-            [class.metric-warn]="s.timbres_disponibles < 100"
-            [class.text-error]="s.timbres_disponibles < 100"
-            [class.text-secondary]="s.timbres_disponibles >= 100"
-          >
-            <app-contador [valor]="s.timbres_disponibles" />
+<div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+  @if (sesion.puede('saldo.ver')) {
+    <section class="card border border-base-300 bg-base-100" aria-labelledby="saldo-titulo">
+      <div class="card-body">
+        <h2 id="saldo-titulo" class="section-title">Timbres del PAC</h2>
+        @if (saldo.hasValue()) {
+          @let s = saldo.value();
+          @if (s.ilimitado) {
+            <p class="grow-0 text-4xl font-semibold text-secondary">Ilimitados</p>
+          } @else {
+            <p
+              class="metric grow-0 text-4xl font-semibold"
+              [class.metric-warn]="s.timbres_disponibles < 100"
+              [class.text-error]="s.timbres_disponibles < 100"
+              [class.text-secondary]="s.timbres_disponibles >= 100"
+            >
+              <app-contador [valor]="s.timbres_disponibles" />
+            </p>
+            @if (s.timbres_disponibles < 100) {
+              <p class="flex grow-0 items-center gap-2 font-medium text-error">
+                <i class="ri-alert-line" aria-hidden="true"></i> Quedan pocos: recarga con SW
+              </p>
+            }
+            @if (alcance(); as a) {
+              <p class="grow-0" data-prueba="alcance">
+                @if (a.dia; as d) {
+                  Al ritmo proyectado alcanzan hasta el
+                  <strong class="text-secondary">{{ d.fecha | date: "d 'de' MMMM" }}</strong>{{
+                    d.dias === 0 ? ' (hoy)' : d.dias === 1 ? ' (1 día)' : ' (' + d.dias + ' días)'
+                  }}.
+                } @else {
+                  Al ritmo proyectado alcanzan para más de 6 meses.
+                }
+              </p>
+            }
+          }
+          <p class="mt-auto grow-0 text-xs text-base-content/75">
+            @if (s.timbres_usados !== undefined) {
+              {{ s.timbres_usados | number }} usados.
+            }
+            Consultado {{ s.consultado_at | date: 'medium' }}
           </p>
-          @if (s.timbres_disponibles < 100) {
-            <p class="flex grow-0 items-center gap-2 font-medium text-error">
-              <i class="ri-alert-line" aria-hidden="true"></i> Quedan pocos: recarga con SW
-            </p>
-          }
-          @if (alcance(); as a) {
-            <p class="grow-0" data-prueba="alcance">
-              @if (a.dia; as d) {
-                Al ritmo proyectado alcanzan hasta el
-                <strong class="text-secondary">{{ d.fecha | date: "d 'de' MMMM" }}</strong>{{
-                  d.dias === 0 ? ' (hoy)' : d.dias === 1 ? ' (1 día)' : ' (' + d.dias + ' días)'
-                }}.
-              } @else {
-                Al ritmo proyectado alcanzan para más de 6 meses.
-              }
-            </p>
-          }
+        } @else if (saldo.isLoading()) {
+          <div class="skeleton h-20 w-48" aria-live="polite">
+            <span class="sr-only">Consultando a SW…</span>
+          </div>
         }
-        <p class="mt-auto grow-0 text-xs text-base-content/75">
-          @if (s.timbres_usados !== undefined) {
-            {{ s.timbres_usados | number }} usados.
+        <app-problem [problem]="problem()" />
+      </div>
+    </section>
+  } @else {
+    <section class="card border border-base-300 bg-base-100" aria-labelledby="csd-titulo">
+      <div class="card-body">
+        <h2 id="csd-titulo" class="section-title">Tus certificados</h2>
+        @if (csds(); as l) {
+          @if (l[0]; as c) {
+            <div class="flex items-center gap-4">
+              <app-sello
+                class="size-24 text-2xl"
+                [tono]="
+                  c.estado === 'vigente' ? 'primary' : c.estado === 'vencido' ? 'error' : 'warning'
+                "
+                [avance]="c.cert ? 1 - c.avance : 0"
+                [trazar]="true"
+              />
+              <p>
+                <strong class="block text-xl text-secondary">{{ plazo(c) }}</strong>
+                <span class="font-mono text-sm">{{ c.emisor.rfc }}</span>
+              </p>
+            </div>
+            @if (l.length > 1) {
+              <p class="text-sm text-base-content/75">
+                Es el primero en vencer de {{ l.length }} RFC.
+              </p>
+            }
+          } @else {
+            <p class="text-base-content/75">Todavía no tienes un RFC dado de alta.</p>
           }
-          Consultado {{ s.consultado_at | date: 'medium' }}
-        </p>
-      } @else if (saldo.isLoading()) {
-        <div class="skeleton h-20 w-48" aria-live="polite">
-          <span class="sr-only">Consultando a SW…</span>
-        </div>
-      }
-      <app-problem [problem]="problem()" />
-    </div>
-  </section>
+          <a routerLink="/certificados" class="link link-primary mt-auto grow-0 text-sm"
+            >Ver todos</a
+          >
+        } @else if (!emisoresProblem()) {
+          <div class="skeleton h-24 w-full"></div>
+        }
+        <app-problem [problem]="emisoresProblem()" />
+      </div>
+    </section>
+  }
 
   @if (serie.hasValue() && !vacia()) {
     @for (
@@ -159,6 +232,8 @@
         {
           id: 'fallos',
           titulo: 'Solicitudes con fallo',
+          ayuda:
+            'De cada 100 solicitudes, cuántas no terminaron en un timbre. Es porcentaje porque al timbrar más también hay más fallos, y eso no es un problema.',
           leyenda: 'Con fallo',
           unidad: 'con fallo',
           tono: 'error',
@@ -168,6 +243,8 @@
         {
           id: 'latencia',
           titulo: 'Respuesta del PAC (p95)',
+          ayuda:
+            'El PAC es quien certifica el timbre ante el SAT. De cada 100 solicitudes, 95 tardan esto o menos.',
           leyenda: 'Milisegundos',
           unidad: 'ms',
           tono: 'primary',
@@ -183,7 +260,10 @@
         [attr.aria-labelledby]="g.id + '-titulo'"
       >
         <div class="card-body">
-          <h2 [id]="g.id + '-titulo'" class="section-title">{{ g.titulo }}</h2>
+          <h2 [id]="g.id + '-titulo'" class="section-title">
+            {{ g.titulo }}
+            <app-ayuda [termino]="g.titulo.toLowerCase()">{{ g.ayuda }}</app-ayuda>
+          </h2>
           <p class="flex min-h-10 grow-0 items-start gap-2 text-sm">
             <i
               [class]="g.d.lectura.icono + ' text-lg leading-5'"

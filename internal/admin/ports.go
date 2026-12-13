@@ -28,6 +28,8 @@ type Page struct {
 // EmisorFilter filtra el listado de emisores.
 type EmisorFilter struct {
 	Active *bool
+	// RFCs acota el listado; nil = todos, vacío = ninguno.
+	RFCs []string
 }
 
 // EmisorRepo persiste emisores.

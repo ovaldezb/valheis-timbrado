@@ -3,7 +3,13 @@ import { Component, computed, inject, resource, signal } from '@angular/core';
 import { FormField, FormRoot, form } from '@angular/forms/signals';
 
 import { AdminApi } from '../../core/api/admin-api';
-import type { Evento, EventosQuery, Responsable } from '../../core/api/models';
+import type {
+  Evento,
+  EventosQuery,
+  Operacion as TipoOperacion,
+  Responsable,
+} from '../../core/api/models';
+import { SesionStore } from '../../core/auth/sesion-store';
 import { RESPONSABLES, responsable } from '../../shared/control';
 import { Contador } from '../../shared/contador';
 import { conservar } from '../../shared/conservar';
@@ -34,6 +40,7 @@ export class Operacion {
   private readonly api = inject(AdminApi);
   private readonly errors = inject(ErrorReporter);
 
+  protected readonly sesion = inject(SesionStore);
   protected readonly responsables = RESPONSABLES;
   protected readonly responsable = responsable;
   protected readonly ventanas: readonly { clave: Ventana; nombre: string }[] = [
@@ -71,6 +78,17 @@ export class Operacion {
     return r?.solicitudes ? r.timbrados / r.solicitudes : null;
   });
 
+  protected readonly cancelaciones = computed(() => {
+    const c = this.tablero()?.cancelaciones;
+    if (!c || !(c.solicitadas + c.canceladas + c.rechazadas + c.pendientes)) return null;
+    return [
+      { nombre: 'Solicitadas', n: c.solicitadas, que: 'En proceso ante el SAT' },
+      { nombre: 'Canceladas', n: c.canceladas, que: 'El SAT las confirmó' },
+      { nombre: 'Rechazadas', n: c.rechazadas, que: 'El comprobante sigue vigente' },
+      { nombre: 'Sin confirmar', n: c.pendientes, que: 'Se reintentan solas' },
+    ];
+  });
+
   private query: EventosQuery = {};
   protected readonly pager = new Pager<Evento>(
     (cursor) => this.api.listEventos({ ...this.query, cursor }),
@@ -78,6 +96,7 @@ export class Operacion {
   );
 
   private readonly filtrosModel = signal({
+    operacion: '' as TipoOperacion | '',
     tenant: '',
     emisor: '',
     responsable: '' as Responsable | '',
@@ -111,20 +130,36 @@ export class Operacion {
     void this.pager.reload();
   }
 
-  /** Desde el tablero: filtra la bitácora por responsable o por código de error. */
+  /** Desde el tablero, que solo cuenta timbrado: filtra por responsable, código de error o cliente. */
   protected filtrar(cambio: { responsable?: Responsable; codigo?: string; tenant?: string }): void {
     this.filtrosModel.update((m) => ({
       ...m,
+      operacion: 'timbrado',
       responsable: cambio.responsable ?? m.responsable,
       codigo: cambio.codigo ?? m.codigo,
       tenant: cambio.tenant ?? m.tenant,
     }));
+    this.irABitacora();
+  }
+
+  protected verCancelaciones(): void {
+    this.filtrosModel.update((m) => ({
+      ...m,
+      operacion: 'cancelacion',
+      responsable: '',
+      codigo: '',
+    }));
+    this.irABitacora();
+  }
+
+  private irABitacora(): void {
     void this.buscar();
     document.getElementById('bitacora')?.scrollIntoView?.({ behavior: 'smooth' });
   }
 
   protected limpiar(): void {
     this.filtrosModel.set({
+      operacion: '',
       tenant: '',
       emisor: '',
       responsable: '',
@@ -142,6 +177,7 @@ export class Operacion {
   private buscar(): Promise<void> {
     const v = this.filtrosModel();
     this.query = {
+      operacion: v.operacion || undefined,
       tenant: v.tenant.trim() || undefined,
       emisor: v.emisor.trim().toUpperCase() || undefined,
       responsable: v.responsable || undefined,

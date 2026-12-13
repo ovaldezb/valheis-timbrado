@@ -1,10 +1,15 @@
 <header class="mb-8 flex flex-wrap items-end justify-between gap-4 motion-safe:animate-entrada">
   <div>
     <h1 class="page-title">
-      <i class="ri-bill-line text-primary" aria-hidden="true"></i> Facturación
+      <i class="ri-bill-line text-primary" aria-hidden="true"></i>
+      {{ sesion.global() ? 'Facturación' : 'Consumo' }}
     </h1>
     <p class="mt-1 text-base-content/75">
-      Timbres cobrables por tenant y mes (hora de la Ciudad de México), con su respaldo.
+      {{
+        sesion.global()
+          ? 'Timbres cobrables por cliente y mes (hora de la Ciudad de México), con su respaldo.'
+          : 'Tus timbres del mes (hora de la Ciudad de México) y lo que se te cobrará.'
+      }}
     </p>
   </div>
   <div>
@@ -78,14 +83,20 @@
       </div>
       @if (ec.cierre; as c) {
         <p class="text-sm">
-          Cerrado el {{ c.cerrado_at | date: 'medium' }} por <code>{{ c.actor }}</code>. Huella
-          SHA-256:
-          <code class="break-all select-all">{{ c.sha256 }}</code>
+          Cerrado el {{ c.cerrado_at | date: 'medium' }}
+          @if (c.sha256) {
+            por <code>{{ c.actor }}</code>. Huella SHA-256:
+            <code class="break-all select-all">{{ c.sha256 }}</code>
+          }
         </p>
       } @else {
         <p class="text-sm text-base-content/75">
-          Cálculo en vivo del {{ ec.calculado_at | date: 'medium' }}. Al cerrarlo queda fijo con su
-          huella SHA-256 y ya no admite cambios de tarifa.
+          Cálculo en vivo del {{ ec.calculado_at | date: "d 'de' MMMM, HH:mm" }}.
+          @if (sesion.puede('facturacion.cerrar')) {
+            Al cerrarlo queda fijo con su huella SHA-256 y ya no admite cambios de tarifa.
+          } @else {
+            Puede cambiar hasta que el mes se cierre.
+          }
         </p>
       }
       @if (ec.diferencias.length) {
@@ -129,16 +140,17 @@
   >
     <div class="card-body">
       <h2 id="cuentas" class="section-title">
-        <i class="ri-building-2-line text-primary" aria-hidden="true"></i> Por tenant
+        <i class="ri-building-2-line text-primary" aria-hidden="true"></i>
+        {{ sesion.global() ? 'Por cliente' : 'Detalle' }}
       </h2>
       <div class="table-box">
         <table class="table">
           <caption class="sr-only">
-            Estado de cuenta por tenant
+            Estado de cuenta
           </caption>
           <thead>
             <tr>
-              <th scope="col">Tenant</th>
+              <th scope="col">Cliente</th>
               <th scope="col" class="text-right">Timbres</th>
               <th scope="col">Tarifa</th>
               <th scope="col" class="text-right">Subtotal</th>
@@ -151,11 +163,15 @@
             @for (t of ec.tenants; track t.tenant_id) {
               <tr class="hover:bg-base-200">
                 <td>
-                  <a
-                    class="link link-primary font-medium"
-                    [routerLink]="['/tenants', t.tenant_id]"
-                    >{{ t.nombre || t.tenant_id }}</a
-                  >
+                  @if (sesion.puede('tenant.listar')) {
+                    <a
+                      class="link link-primary font-medium"
+                      [routerLink]="['/tenants', t.tenant_id]"
+                      >{{ t.nombre || t.tenant_id }}</a
+                    >
+                  } @else {
+                    <span class="font-medium">{{ t.nombre || t.tenant_id }}</span>
+                  }
                   @if (t.desglose.length) {
                     <details class="text-xs">
                       <summary class="cursor-pointer text-base-content/75">Desglose</summary>
@@ -177,7 +193,7 @@
                       >+ IVA {{ porcentaje(tf.iva_tasa) }} · desde {{ tf.vigente_desde }}</span
                     >
                   }
-                  @if (t.avisos.includes('sin_tarifa')) {
+                  @if (t.avisos.includes('sin_tarifa') && sesion.puede('tarifa.administrar')) {
                     <a
                       class="badge badge-warning gap-1"
                       [routerLink]="['/tenants', t.tenant_id]"

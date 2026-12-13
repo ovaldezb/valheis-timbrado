@@ -126,6 +126,9 @@ func (s EmisorStore) List(ctx context.Context, f admin.EmisorFilter, p admin.Pag
 	if f.Active != nil {
 		filter = append(filter, bson.E{Key: "active", Value: *f.Active})
 	}
+	if f.RFCs != nil {
+		filter = append(filter, bson.E{Key: "$and", Value: bson.A{byID(bson.D{{Key: "$in", Value: f.RFCs}})}})
+	}
 	cur, err := c.Find(ctx, filter, pageOpts(p))
 	items, err := decodeAll[emisor.Emisor](ctx, cur, err)
 	if err != nil {

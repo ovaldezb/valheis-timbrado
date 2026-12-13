@@ -12,8 +12,9 @@ import { RouterLink } from '@angular/router';
 
 import { AdminApi } from '../../core/api/admin-api';
 import { TIPOS, type Emisor, type Plantilla } from '../../core/api/models';
+import { SesionStore } from '../../core/auth/sesion-store';
+import { CsdCarga } from '../../shared/csd-carga';
 import { ErrorReporter, type Problem } from '../../shared/error-reporter';
-import { readAsBase64 } from '../../shared/files';
 import { Pager } from '../../shared/pager';
 import { ProblemBox } from '../../shared/problem-box';
 import { orNull } from '../../shared/text';
@@ -34,7 +35,7 @@ const MOTIVOS: Record<string, string> = {
 
 @Component({
   selector: 'app-emisor-detail',
-  imports: [DatePipe, DecimalPipe, RouterLink, FormField, FormRoot, ProblemBox],
+  imports: [DatePipe, DecimalPipe, RouterLink, FormField, FormRoot, ProblemBox, CsdCarga],
   templateUrl: './emisor-detail.html',
 })
 export class EmisorDetail {
@@ -43,6 +44,7 @@ export class EmisorDetail {
 
   private readonly api = inject(AdminApi);
   private readonly errors = inject(ErrorReporter);
+  protected readonly sesion = inject(SesionStore);
   protected readonly tipos = TIPOS;
 
   protected readonly emisor = resource({
@@ -101,48 +103,6 @@ export class EmisorDetail {
       },
     },
   });
-
-  // --- CSD: los archivos se leen en el navegador; la contraseña no se guarda en ningún lado ---
-  protected readonly cer = signal<File | null>(null);
-  protected readonly key = signal<File | null>(null);
-  private readonly csdModel = signal({ password: '' });
-  protected readonly csdForm = form(
-    this.csdModel,
-    (p) => required(p.password, { message: 'Escribe la contraseña de la llave' }),
-    {
-      submission: {
-        action: async (f) => {
-          const cer = this.cer();
-          const key = this.key();
-          if (!cer || !key) {
-            this.problem.set({
-              message: 'Elige el archivo .cer y el archivo .key.',
-              fields: [],
-              correlationId: null,
-            });
-            return undefined;
-          }
-          const password = f().value().password;
-          await this.mutate('CSD cargado y validado por SW.', async () => {
-            try {
-              await this.api.uploadCsd(this.rfc(), {
-                cer_base64: await readAsBase64(cer),
-                key_base64: await readAsBase64(key),
-                password,
-              });
-            } finally {
-              this.csdModel.set({ password: '' });
-            }
-            this.cer.set(null);
-            this.key.set(null);
-            this.csd.reload();
-            this.emisor.reload();
-          });
-          return undefined;
-        },
-      },
-    },
-  );
 
   // --- Folio inicial ---
   private readonly folioModel = signal({ serie: '', folio: 1 });
@@ -218,9 +178,22 @@ export class EmisorDetail {
     return MOTIVOS[m] ?? m;
   }
 
-  protected pick(which: 'cer' | 'key', ev: Event): void {
-    const file = (ev.target as HTMLInputElement).files?.item(0) ?? null;
-    (which === 'cer' ? this.cer : this.key).set(file);
+  /** Los datos fiscales y las series, de solo lectura para quien no puede editarlos. */
+  protected ficha(e: Emisor): { nombre: string; valor: string | null | undefined }[] {
+    return [
+      { nombre: 'Nombre o razón social', valor: e.nombre },
+      { nombre: 'Régimen fiscal', valor: e.regimen_fiscal },
+      { nombre: 'Código postal', valor: e.codigo_postal },
+      { nombre: 'Registro patronal', valor: e.registro_patronal },
+      ...TIPOS.map((t) => ({ nombre: `Serie de ${t.nombre}`, valor: e.series[t.clave] })),
+    ];
+  }
+
+  protected csdCargado(): void {
+    this.notice.set('CSD cargado y validado por el PAC.');
+    this.problem.set(null);
+    this.csd.reload();
+    this.emisor.reload();
   }
 
   protected async disableCsd(numero: string): Promise<void> {

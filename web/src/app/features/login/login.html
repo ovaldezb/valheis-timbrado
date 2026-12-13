@@ -1,4 +1,4 @@
-<main id="contenido" class="grid min-h-screen lg:grid-cols-2">
+<main id="contenido" class="grid grid-cols-1 min-h-screen lg:grid-cols-2">
   <section
     class="hidden flex-col justify-between bg-secondary p-12 text-secondary-content lg:flex"
     aria-hidden="true"
@@ -9,22 +9,20 @@
       </span>
       Timbrado
     </span>
-    <div class="space-y-6 motion-safe:animate-entrada">
-      <p class="text-4xl leading-tight font-semibold">Administración de la plataforma CFDI 4.0</p>
-      <ul class="space-y-3 text-secondary-content/90">
-        <li class="flex items-center gap-3">
-          <i class="ri-shield-keyhole-line text-2xl text-accent"></i> Segundo factor obligatorio
-        </li>
-        <li class="flex items-center gap-3">
-          <i class="ri-fingerprint-line text-2xl text-accent"></i> Cada cambio queda auditado con tu
-          nombre
-        </li>
-        <li class="flex items-center gap-3">
-          <i class="ri-lock-2-line text-2xl text-accent"></i> Credenciales temporales, firmadas
-        </li>
-      </ul>
+    <div class="space-y-8">
+      <app-sello
+        class="size-72 text-6xl"
+        tono="accent"
+        icono="ri-shield-keyhole-fill"
+        [trazar]="true"
+      />
+      <p class="max-w-md text-4xl leading-tight font-semibold">
+        Tus timbres, tus certificados y tus tokens, en un solo lugar.
+      </p>
     </div>
-    <span class="h-1 w-24 bg-accent"></span>
+    <p class="max-w-md text-secondary-content/90">
+      Entras con contraseña y un código de tu teléfono. Cada cambio queda registrado.
+    </p>
   </section>
 
   <div class="flex items-center justify-center bg-base-200 p-6">
@@ -36,7 +34,7 @@
         <header class="space-y-2">
           <h1 id="titulo-login" class="page-title">
             <i class="ri-login-box-line text-primary" aria-hidden="true"></i>
-            Consola de timbrado
+            Entrar
           </h1>
           <p class="flex items-center gap-2 text-sm text-base-content/75">
             Ambiente

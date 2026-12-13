@@ -54,3 +54,20 @@ export class Pager<T> {
     }
   }
 }
+
+/** Todas las páginas de un listado corto (RFC, clientes), para ordenarlo o elegir de él. */
+export async function todas<T>(
+  fetchPage: (q: { cursor?: string; limit: number }) => Promise<Page<T>>,
+): Promise<readonly T[]> {
+  const out: T[] = [];
+  let cursor: string | undefined;
+  do {
+    const p: Page<T> = await fetchPage({ cursor, limit: 200 });
+    out.push(...p.items);
+    const siguiente = p.next_cursor ?? undefined;
+    // Un cursor que no avanza no termina nunca: mejor fallar que congelar la página
+    if (siguiente && siguiente === cursor) throw new Error('El listado no avanza');
+    cursor = siguiente;
+  } while (cursor);
+  return out;
+}
