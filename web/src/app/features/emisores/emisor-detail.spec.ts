@@ -154,7 +154,14 @@ describe('EmisorDetail', () => {
       regimen_fiscal: '601',
       codigo_postal: '42501',
       registro_patronal: null,
-      series: { ingreso_carta_porte: null, ingreso: 'FA', pago: 'RP', egreso: null, nomina: null },
+      series: {
+        ingreso_carta_porte: null,
+        traslado_carta_porte: null,
+        ingreso: 'FA',
+        pago: 'RP',
+        egreso: null,
+        nomina: null,
+      },
       active: true,
     });
     expect(el.textContent).toContain('Datos guardados.');

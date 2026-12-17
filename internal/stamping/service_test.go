@@ -37,7 +37,8 @@ func emisorPrueba() emisor.Emisor {
 	return emisor.Emisor{
 		RFC: rfcPrueba, Persona: sat.Moral, Nombre: "ESCUELA KEMPER URGATE", RegimenFiscal: ptr("601"),
 		CodigoPostal: "42501", Active: true,
-		Series: emisor.Series{IngresoCartaPorte: ptr("CP"), Ingreso: ptr("F"), Pago: ptr("P"), Egreso: ptr("NC")},
+		Series: emisor.Series{IngresoCartaPorte: ptr("CP"), Ingreso: ptr("F"), Pago: ptr("P"), Egreso: ptr("NC"),
+			TrasladoCartaPorte: ptr("T")},
 		Certificados: []emisor.Certificado{{Numero: "30001000000500003416",
 			ValidoDesde: ahora.AddDate(-1, 0, 0), ValidoHasta: ahora.AddDate(2, 0, 0)}},
 	}
@@ -97,6 +98,7 @@ func TestTimbrarFlujoCompleto(t *testing.T) {
 		{emisor.Pago, "pago.json", "P"},
 		{emisor.Egreso, "egreso.json", "NC"},
 		{emisor.Nomina, "nomina.json", "N"},
+		{emisor.TrasladoCartaPorte, "traslado_carta_porte.json", "T"},
 	} {
 		t.Run(string(c.tipo), func(t *testing.T) {
 			e := nuevo(t)
@@ -123,7 +125,7 @@ func TestTimbrarFlujoCompleto(t *testing.T) {
 					t.Errorf("XML sin %s", want)
 				}
 			}
-			if c.tipo == emisor.IngresoCartaPorte && !strings.Contains(xml, `IdCCP="CCC`) {
+			if (c.tipo == emisor.IngresoCartaPorte || c.tipo == emisor.TrasladoCartaPorte) && !strings.Contains(xml, `IdCCP="CCC`) {
 				t.Error("falta IdCCP")
 			}
 			sol := e.mem.Solicitudes.Unica()

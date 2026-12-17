@@ -14,7 +14,8 @@ import (
 
 // relacionadosPropios aplica FR-026 a los CFDI relacionados que emitió este servicio: deben ser
 // del mismo emisor y receptor; en el REP, emitidos con PPD; en la nota de crédito, el total no
-// puede exceder el del CFDI original. Los UUID que el servicio no conoce no se validan (pueden ser
+// puede exceder el del CFDI original; en el traslado, el original debe ser del tipo que pide la
+// relación, y el receptor no se compara porque es el propio emisor. Los UUID que el servicio no conoce no se validan (pueden ser
 // de otro PAC). No se validan saldos ni parcialidades contra pagos previos.
 func (s *Service) relacionadosPropios(ctx context.Context, tipo emisor.TipoDoc, c *cfdi.Comprobante) error {
 	var fs apperr.Fields
@@ -33,7 +34,7 @@ func (s *Service) relacionadosPropios(ctx context.Context, tipo emisor.TipoDoc, 
 		if orig.RFC != c.Emisor.Rfc {
 			fs.Add(path, "el CFDI relacionado es de otro emisor", orig.RFC)
 		}
-		if orig.ReceptorRFC != receptor {
+		if tipo != emisor.TrasladoCartaPorte && orig.ReceptorRFC != receptor {
 			fs.Add(path, "el CFDI relacionado es de otro receptor", orig.ReceptorRFC)
 		}
 		return orig, true, nil
@@ -70,6 +71,26 @@ func (s *Service) relacionadosPropios(ctx context.Context, tipo emisor.TipoDoc, 
 				}
 				if ot, perr := money.Parse(orig.Total); perr == nil && orig.Moneda == c.Moneda && total.Cmp(ot) > 0 {
 					fs.Add("@Total", "la nota de crédito excede el total del CFDI relacionado", orig.Total)
+				}
+			}
+		}
+	case emisor.TrasladoCartaPorte:
+		for i, g := range c.CfdiRelacionados {
+			for j, r := range g.CfdiRelacionado {
+				path := fmt.Sprintf("CfdiRelacionados[%d].CfdiRelacionado[%d].@UUID", i, j)
+				orig, ok, err := revisar(path, r.UUID)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					continue
+				}
+				factura := orig.Tipo == emisor.Ingreso || orig.Tipo == emisor.IngresoCartaPorte || orig.Tipo == emisor.Egreso
+				switch {
+				case g.TipoRelacion == "05" && !factura:
+					fs.Add(path, "con TipoRelacion 05 el CFDI relacionado debe ser de ingreso o egreso", "")
+				case g.TipoRelacion == "04" && orig.Tipo != emisor.TrasladoCartaPorte:
+					fs.Add(path, "con TipoRelacion 04 un traslado solo sustituye a otro traslado", "")
 				}
 			}
 		}

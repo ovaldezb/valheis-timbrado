@@ -875,3 +875,32 @@ auditoría. El menú y las páginas salen de los mismos permisos, pero quien dec
 
 El administrador de un cliente ve su operación, reportes y consumo, carga o renueva sus CSD y administra
 sus tokens (máximo 3 activos). No edita emisores, series, tarifas ni usuarios, ni desactiva un CSD.
+
+## D-034 CFDI de traslado con Carta Porte (2026-12-17, spec 014)
+
+**Qué**: tipo nuevo `traslado_carta_porte` (`POST /v1/emisores/{rfc}/cfdi/traslado-carta-porte`), el CFDI
+tipo T de quien mueve su propia mercancía con sus propios medios. Enmienda 3.2.0 de la constitución.
+
+**Por qué así**:
+- **Tipo propio y no una variante de `ingreso-carta-porte`**: cambia el encabezado completo (totales en
+  cero, moneda XXX, sin cobro ni impuestos, receptor igual al emisor) y lleva su propia serie. El
+  complemento se valida con el mismo código que el de ingreso.
+- **El receptor se exige igual al emisor, no se rellena**: la constitución prohíbe corregir en silencio.
+  Se comparan RFC (CP107) y nombre. El código postal y el régimen no, porque el lugar de expedición
+  puede ser una sucursal y un contribuyente puede tener más de un régimen.
+- **`ClaveProdServ` contra `BienesTransp` se valida aquí** aunque la matriz del SAT no tenga código de
+  error para eso: lo pide el instructivo (pág. 43). Solo en un sentido: todo concepto debe estar en las
+  mercancías, no al revés.
+- **Empaques (31181701) y estibas (24112700)** resumen paquetes: no repiten la clave de la mercancía,
+  pero exigen `GuiasIdentificacion` (CP177). Basta con que una mercancía las traiga, porque un mismo
+  traslado puede combinar paquetes con mercancía suelta.
+- **Relaciones 01, 02, 06 y 07 se rechazan**: la guía del Anexo 20 las reserva a otros comprobantes. Si
+  el CFDI relacionado es nuestro, además se revisa su tipo (05: ingreso o egreso; 04: otro traslado).
+
+**Fuentes**: matriz de errores `Matriz_Errores_CCP_V31.xls`, instructivo de autotransporte 3.1 y guía de
+llenado del Anexo 20, las tres del sitio del SAT.
+
+**Límites**: solo autotransporte, como el ingreso, y sin el complemento de Comercio Exterior.
+
+**Operación**: sin cambios de infraestructura, permisos, índices ni Atlas. Cada emisor que vaya a
+trasladar necesita su serie (consola o `PATCH /v1/admin/emisores/{rfc}`).

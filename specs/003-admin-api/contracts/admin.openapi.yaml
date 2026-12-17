@@ -53,7 +53,7 @@ paths:
               nombre: ESCUELA KEMPER URGATE
               regimen_fiscal: "601"
               codigo_postal: "42501"
-              series: { ingreso: FA, ingreso_carta_porte: CP, pago: RP, egreso: NC, nomina: null }
+              series: { ingreso: FA, ingreso_carta_porte: CP, traslado_carta_porte: T, pago: RP, egreso: NC, nomina: null }
       responses:
         "201":
           description: Emisor creado
@@ -690,6 +690,7 @@ components:
       additionalProperties: false
       properties:
         ingreso_carta_porte: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
+        traslado_carta_porte: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
         ingreso: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
         pago: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
         egreso: { type: string, nullable: true, pattern: "^[A-Za-z0-9]{1,25}$" }
@@ -732,7 +733,7 @@ components:
         certificados: { type: array, items: { $ref: "#/components/schemas/Certificado" } }
         completitud:
           type: object
-          description: Por tipo de documento (ingreso_carta_porte, ingreso, pago, egreso, nomina)
+          description: Por tipo de documento (ingreso_carta_porte, traslado_carta_porte, ingreso, pago, egreso, nomina)
           additionalProperties:
             type: object
             required: [completo, motivos]

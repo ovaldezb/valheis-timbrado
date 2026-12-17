@@ -27,11 +27,12 @@ const TimeoutTimbrado = 10 * time.Second
 // Plantillas genéricas de PDF de SW por tipo de documento, con los templateId de
 // https://developers.sw.com.mx/knowledge-base/plantillas-pdf/ (consultada el 2026-12-08).
 var PlantillasPDF = map[emisor.TipoDoc]string{
-	emisor.IngresoCartaPorte: "billoflading40cp31",
-	emisor.Ingreso:           "cfdi40",
-	emisor.Egreso:            "cfdi40",
-	emisor.Pago:              "payment20",
-	emisor.Nomina:            "payroll40",
+	emisor.IngresoCartaPorte:  "billoflading40cp31",
+	emisor.Ingreso:            "cfdi40",
+	emisor.Egreso:             "cfdi40",
+	emisor.Pago:               "payment20",
+	emisor.Nomina:             "payroll40",
+	emisor.TrasladoCartaPorte: "billoflading40cp31",
 }
 
 var (

@@ -23,11 +23,12 @@ import (
 
 // tipos son los documentos de esta API.
 var tipos = map[string]emisor.TipoDoc{
-	"ingreso-carta-porte": emisor.IngresoCartaPorte,
-	"ingreso":             emisor.Ingreso,
-	"pago":                emisor.Pago,
-	"egreso":              emisor.Egreso,
-	"nomina":              emisor.Nomina,
+	"ingreso-carta-porte":  emisor.IngresoCartaPorte,
+	"ingreso":              emisor.Ingreso,
+	"pago":                 emisor.Pago,
+	"egreso":               emisor.Egreso,
+	"nomina":               emisor.Nomina,
+	"traslado-carta-porte": emisor.TrasladoCartaPorte,
 }
 
 // Handler atiende la API de timbrado.
@@ -218,7 +219,7 @@ func (h *Handler) consultar(w http.ResponseWriter, r *http.Request, a stamping.A
 		tipo, ok := tipos[q.Get("tipo")]
 		if !ok {
 			return apperr.Invalid("tipo", "obligatorio con referencia: la referencia es única por tipo de documento",
-				"ingreso-carta-porte, ingreso, pago, egreso o nomina")
+				"ingreso-carta-porte, traslado-carta-porte, ingreso, pago, egreso o nomina")
 		}
 		res, err = h.Svc.PorReferencia(r.Context(), a, rfc, tipo, q.Get("referencia"))
 	case q.Get("idempotency_key") != "" && q.Get("serie") == "" && q.Get("folio") == "":

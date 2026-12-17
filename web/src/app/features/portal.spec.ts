@@ -86,7 +86,14 @@ describe('alta: reglas', () => {
 
   it('una serie lleva una sola numeración', () => {
     const series = { ...SERIES_SUGERIDAS, pago: 'F' };
-    const nada = { ingreso: '', ingreso_carta_porte: '', pago: '', egreso: '', nomina: '' };
+    const nada = {
+      ingreso: '',
+      ingreso_carta_porte: '',
+      traslado_carta_porte: '',
+      pago: '',
+      egreso: '',
+      nomina: '',
+    };
     expect(foliosPorSerie(series, { ...nada, ingreso: '10', pago: '11' })).toEqual({
       conflicto: 'F',
     });

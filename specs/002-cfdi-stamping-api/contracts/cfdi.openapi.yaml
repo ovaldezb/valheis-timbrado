@@ -19,7 +19,7 @@ paths:
         - in: path
           name: tipo
           required: true
-          schema: { type: string, enum: [ingreso-carta-porte, ingreso, pago, egreso, nomina] }
+          schema: { type: string, enum: [ingreso-carta-porte, traslado-carta-porte, ingreso, pago, egreso, nomina] }
         - in: header
           name: Idempotency-Key
           required: true
@@ -101,7 +101,7 @@ paths:
         - { in: path, name: rfc, required: true, schema: { type: string } }
         - { in: query, name: idempotency_key, schema: { type: string } }
         - { in: query, name: referencia, schema: { type: string }, description: "Spec 008: X-Referencia del documento activo" }
-        - { in: query, name: tipo, schema: { type: string, enum: [ingreso-carta-porte, ingreso, pago, egreso, nomina] }, description: Obligatorio con referencia }
+        - { in: query, name: tipo, schema: { type: string, enum: [ingreso-carta-porte, traslado-carta-porte, ingreso, pago, egreso, nomina] }, description: Obligatorio con referencia }
         - { in: query, name: serie, schema: { type: string } }
         - { in: query, name: folio, schema: { type: integer } }
       responses:
@@ -137,7 +137,7 @@ components:
       type: object
       description: >
         cfdi:Comprobante del Anexo 20 (CFDI 4.0). Complemento: CartaPorte (3.1, autotransporte) para
-        ingreso-carta-porte; Pagos (2.0) para pago; Nomina (1.2) para nomina (spec 004). Ejemplos
+        ingreso-carta-porte y traslado-carta-porte (spec 014); Pagos (2.0) para pago; Nomina (1.2) para nomina (spec 004). Ejemplos
         en testdata/cfdi/.
       additionalProperties: true
     Resultado:

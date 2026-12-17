@@ -1,9 +1,11 @@
 // Tipos del contrato specs/003-admin-api/contracts/admin.openapi.yaml
 
-export type TipoDocumento = 'ingreso_carta_porte' | 'ingreso' | 'pago' | 'egreso' | 'nomina';
+export type TipoDocumento =
+  'ingreso_carta_porte' | 'traslado_carta_porte' | 'ingreso' | 'pago' | 'egreso' | 'nomina';
 
 export const TIPOS: readonly { readonly clave: TipoDocumento; readonly nombre: string }[] = [
   { clave: 'ingreso_carta_porte', nombre: 'Ingreso con Carta Porte' },
+  { clave: 'traslado_carta_porte', nombre: 'Traslado con Carta Porte' },
   { clave: 'ingreso', nombre: 'Ingreso' },
   { clave: 'pago', nombre: 'Recepción de pagos' },
   { clave: 'egreso', nombre: 'Nota de crédito' },

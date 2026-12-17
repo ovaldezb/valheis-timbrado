@@ -18,10 +18,12 @@ const (
 	Pago              TipoDoc = "pago"
 	Egreso            TipoDoc = "egreso"
 	Nomina            TipoDoc = "nomina"
+	// TrasladoCartaPorte es el CFDI tipo T de quien mueve su propia mercancía (spec 014).
+	TrasladoCartaPorte TipoDoc = "traslado_carta_porte"
 )
 
 // Tipos lista los tipos en orden estable.
-var Tipos = []TipoDoc{IngresoCartaPorte, Ingreso, Pago, Egreso, Nomina}
+var Tipos = []TipoDoc{IngresoCartaPorte, Ingreso, Pago, Egreso, Nomina, TrasladoCartaPorte}
 
 // AvisoVencimiento es la anticipación con que se advierte que el CSD vence.
 const AvisoVencimiento = 30 * 24 * time.Hour
@@ -38,11 +40,12 @@ const (
 
 // Series por tipo de documento; nil = sin serie.
 type Series struct {
-	IngresoCartaPorte *string `json:"ingreso_carta_porte" bson:"ingreso_carta_porte"`
-	Ingreso           *string `json:"ingreso" bson:"ingreso"`
-	Pago              *string `json:"pago" bson:"pago"`
-	Egreso            *string `json:"egreso" bson:"egreso"`
-	Nomina            *string `json:"nomina" bson:"nomina"`
+	IngresoCartaPorte  *string `json:"ingreso_carta_porte" bson:"ingreso_carta_porte"`
+	Ingreso            *string `json:"ingreso" bson:"ingreso"`
+	Pago               *string `json:"pago" bson:"pago"`
+	Egreso             *string `json:"egreso" bson:"egreso"`
+	Nomina             *string `json:"nomina" bson:"nomina"`
+	TrasladoCartaPorte *string `json:"traslado_carta_porte" bson:"traslado_carta_porte"`
 }
 
 // Get devuelve la serie del tipo.
@@ -58,6 +61,8 @@ func (s Series) Get(t TipoDoc) *string {
 		return s.Egreso
 	case Nomina:
 		return s.Nomina
+	case TrasladoCartaPorte:
+		return s.TrasladoCartaPorte
 	}
 	return nil
 }

@@ -37,11 +37,12 @@ type CreateEmisorInput struct {
 
 // SeriesPatch cambia solo las series enviadas.
 type SeriesPatch struct {
-	IngresoCartaPorte Opt[string] `json:"ingreso_carta_porte"`
-	Ingreso           Opt[string] `json:"ingreso"`
-	Pago              Opt[string] `json:"pago"`
-	Egreso            Opt[string] `json:"egreso"`
-	Nomina            Opt[string] `json:"nomina"`
+	IngresoCartaPorte  Opt[string] `json:"ingreso_carta_porte"`
+	Ingreso            Opt[string] `json:"ingreso"`
+	Pago               Opt[string] `json:"pago"`
+	Egreso             Opt[string] `json:"egreso"`
+	Nomina             Opt[string] `json:"nomina"`
+	TrasladoCartaPorte Opt[string] `json:"traslado_carta_porte"`
 }
 
 // UpdateEmisorInput es el cuerpo del cambio de emisor.
@@ -160,6 +161,7 @@ func applySeries(dst *emisor.Series, p *SeriesPatch) {
 	set(p.Pago, &dst.Pago)
 	set(p.Egreso, &dst.Egreso)
 	set(p.Nomina, &dst.Nomina)
+	set(p.TrasladoCartaPorte, &dst.TrasladoCartaPorte)
 }
 
 // UpdateEmisor cambia los campos enviados con control optimista (US1).

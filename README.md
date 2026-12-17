@@ -6,6 +6,7 @@ sistemas propios) envían el comprobante en JSON y reciben el XML timbrado en la
 | Documento | Ruta | Spec |
 |---|---|---|
 | Ingreso con Carta Porte 3.1 | `POST /v1/emisores/{rfc}/cfdi/ingreso-carta-porte` | 002 |
+| Traslado con Carta Porte 3.1 (mercancía propia) | `POST /v1/emisores/{rfc}/cfdi/traslado-carta-porte` | 014 |
 | Ingreso sin complemento | `POST /v1/emisores/{rfc}/cfdi/ingreso` | 002 |
 | Recepción de pagos (REP 2.0) | `POST /v1/emisores/{rfc}/cfdi/pago` | 002 |
 | Nota de crédito | `POST /v1/emisores/{rfc}/cfdi/egreso` | 002 |

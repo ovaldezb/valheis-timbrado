@@ -46,6 +46,7 @@ Formato:
 | Complemento de pago (1.ª parcialidad) | `…/cfdi/pago` | `pago-12345-1` | `12345-1` |
 | Complemento de pago (2.ª parcialidad) | `…/cfdi/pago` | `pago-12345-2` | `12345-2` |
 | Nota de crédito del ticket | `…/cfdi/egreso` | `egr-12345` | `12345` |
+| Traslado de mercancía propia (embarque 88) | `…/cfdi/traslado-carta-porte` | `tras-88` | `88` |
 
 - **La referencia es única por tipo de documento:** el ticket `12345` puede tener su ingreso y su
   nota de crédito sin chocar.
@@ -84,6 +85,27 @@ campo `xml`, junto con `estado`, `uuid`, `serie`, `folio`, `fecha_timbrado` y lo
 - **Tú lo conservas**: como emisor debes guardar el XML 5 años (CFF art. 30). La plataforma no guarda
   archivos para ti.
 
+## Carta Porte: ingreso o traslado
+
+- **`ingreso-carta-porte`**: cobras el flete. Eres el transportista y el receptor es tu cliente.
+- **`traslado-carta-porte`**: mueves **tu propia mercancía con tus propios medios** y no cobras nada.
+
+Un traslado lleva el mismo nodo `CartaPorte`, pero el comprobante cambia
+([ejemplo completo](../testdata/cfdi/traslado_carta_porte.json)):
+
+| Campo | Valor en un traslado |
+|---|---|
+| `@TipoDeComprobante` | `T` |
+| `@Moneda`, `@SubTotal`, `@Total` | `XXX`, `0`, `0` |
+| `@FormaPago`, `@MetodoPago`, `@CondicionesDePago`, `@TipoCambio`, `@Descuento`, `Impuestos` | No se mandan |
+| `Receptor` | Tus propios datos: mismo RFC y nombre que el emisor, con `@UsoCFDI` `S01` |
+| `Conceptos` | La mercancía: cada `@ClaveProdServ` es el `@BienesTransp` de una mercancía. `@ObjetoImp` `01`, sin impuestos ni descuento. `@ValorUnitario` puede ser `0` |
+| Concepto `31181701` (empaques) o `24112700` (estibas) | La mercancía lleva `GuiasIdentificacion` |
+| `CfdiRelacionados` (opcional) | `05` si la mercancía ya se facturó, `04` si sustituye otro traslado, `03` si es una devolución |
+
+Antes del primer traslado, el emisor necesita una serie para este tipo. Pídela a quien administra la
+plataforma; sin ella la respuesta es `422 emisor_incompleto`.
+
 ## Consultar el estado de un ticket
 
 ```http
@@ -91,7 +113,7 @@ GET /v1/emisores/{rfc}/cfdi?referencia=12345&tipo=ingreso
 GET /v1/emisores/{rfc}/cfdi?idempotency_key=ing-12345
 ```
 
-`tipo` es uno de `ingreso-carta-porte`, `ingreso`, `pago`, `egreso` o `nomina`. La consulta por
+`tipo` es uno de `ingreso-carta-porte`, `traslado-carta-porte`, `ingreso`, `pago`, `egreso` o `nomina`. La consulta por
 referencia devuelve el documento timbrado, pendiente o en proceso. Si se rechazó, consulta por la
 llave.
 

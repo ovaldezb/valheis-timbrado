@@ -34,7 +34,8 @@ administrador ──▶ Lambda catalogos (Python) ──▶ catálogos del SAT
 | 008 | Referencia del cliente (ticket) contra facturas duplicadas | #10 |
 | 009 | Cancelación de CFDI y seguimiento ante el SAT | #11 |
 | 012 | Tendencias, proyección y gráficas | #21 |
-| 013 | Portal por roles: clientes, alta de RFC, CSD, reportes y usuarios | este |
+| 013 | Portal por roles: clientes, alta de RFC, CSD, reportes y usuarios | #22 |
+| 014 | CFDI de traslado con Carta Porte 3.1 (D-034) | este |
 
 ---
 

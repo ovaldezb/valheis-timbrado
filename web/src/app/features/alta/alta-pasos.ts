@@ -50,6 +50,7 @@ export function idSugerido(nombre: string): string {
 export const SERIES_SUGERIDAS: Record<TipoDocumento, string> = {
   ingreso: 'F',
   ingreso_carta_porte: 'CP',
+  traslado_carta_porte: 'T',
   pago: 'P',
   egreso: 'NC',
   nomina: 'N',
