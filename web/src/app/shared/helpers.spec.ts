@@ -23,6 +23,7 @@ describe('formularios de emisor', () => {
     m.ingreso = 'FA';
     expect(toSeries(m)).toEqual({
       ingreso_carta_porte: null,
+      traslado_carta_porte: null,
       ingreso: 'FA',
       pago: null,
       egreso: null,

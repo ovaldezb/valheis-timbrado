@@ -17,11 +17,12 @@ const (
 
 // tipoComprobante es el TipoDeComprobante que corresponde a cada tipo de documento.
 var tipoComprobante = map[emisor.TipoDoc]string{
-	emisor.IngresoCartaPorte: "I",
-	emisor.Ingreso:           "I",
-	emisor.Egreso:            "E",
-	emisor.Pago:              "P",
-	emisor.Nomina:            "N",
+	emisor.IngresoCartaPorte:  "I",
+	emisor.Ingreso:            "I",
+	emisor.Egreso:             "E",
+	emisor.Pago:               "P",
+	emisor.Nomina:             "N",
+	emisor.TrasladoCartaPorte: "T",
 }
 
 func (r *run) comprobante(tipo emisor.TipoDoc, c *cfdi.Comprobante) {
@@ -53,6 +54,11 @@ func (r *run) comprobante(tipo emisor.TipoDoc, c *cfdi.Comprobante) {
 		r.complementos(c, compNomina)
 		r.nomina(c)
 		return
+	case emisor.TrasladoCartaPorte:
+		r.traslado(c)
+		r.complementos(c, compCartaPorte)
+		r.cartaPorte(c)
+		return
 	}
 	r.tipoCambio(c.Moneda, c.TipoCambio)
 	r.metodoYForma(c)
@@ -79,7 +85,7 @@ const (
 )
 
 var faltaComplemento = map[string]string{
-	compCartaPorte: "obligatorio para ingreso con Carta Porte",
+	compCartaPorte: "obligatorio para ingreso o traslado con Carta Porte",
 	compPagos:      "obligatorio para el REP",
 	compNomina:     "obligatorio para el recibo de nómina",
 }

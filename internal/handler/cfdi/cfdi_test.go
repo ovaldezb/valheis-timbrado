@@ -40,7 +40,7 @@ func newEnv(t *testing.T) env {
 	svc, mem := stamping.NewInMemory(&validate.Validator{Catalog: catalog.Timbrado(), Now: clk}, clk, log)
 	mem.Emisores.M[rfc] = emisor.Emisor{RFC: rfc, Persona: sat.Moral, Nombre: "ESCUELA KEMPER URGATE", RegimenFiscal: sp("601"),
 		CodigoPostal: "42501", Active: true,
-		Series:       emisor.Series{IngresoCartaPorte: sp("CP"), Ingreso: sp("F"), Pago: sp("P"), Egreso: sp("NC")},
+		Series:       emisor.Series{IngresoCartaPorte: sp("CP"), Ingreso: sp("F"), Pago: sp("P"), Egreso: sp("NC"), TrasladoCartaPorte: sp("T")},
 		Certificados: []emisor.Certificado{{Numero: "30001000000500003416", ValidoDesde: now.AddDate(-1, 0, 0), ValidoHasta: now.AddDate(1, 0, 0)}}}
 	return env{h: New(svc, log), mem: mem, logs: logs}
 }
@@ -104,6 +104,7 @@ func TestTimbrarYReintentar(t *testing.T) {
 		{"ingreso", "ingreso.json", "F"},
 		{"pago", "pago.json", "P"},
 		{"egreso", "egreso.json", "NC"},
+		{"traslado-carta-porte", "traslado_carta_porte.json", "T"},
 	} {
 		r := req{method: "POST", path: "/v1/emisores/eku9003173c9/cfdi/" + c.tipo, body: vector(t, c.vector), llave: "k-" + c.tipo}
 		st, out, resp := e.call(t, r)

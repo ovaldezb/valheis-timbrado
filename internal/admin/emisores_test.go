@@ -112,13 +112,13 @@ func decodePatch(t *testing.T, s string) UpdateEmisorInput {
 func TestUpdateEmisor(t *testing.T) {
 	f := newFixture()
 	f.seedEmisor()
-	in := decodePatch(t, `{"version":1,"nombre":"ESCUELA KEMPER","regimen_fiscal":"626","series":{"pago":null,"egreso":"NC"},"registro_patronal":"B5510768108","active":false,"codigo_postal":"50130"}`)
+	in := decodePatch(t, `{"version":1,"nombre":"ESCUELA KEMPER","regimen_fiscal":"626","series":{"pago":null,"egreso":"NC","traslado_carta_porte":"T"},"registro_patronal":"B5510768108","active":false,"codigo_postal":"50130"}`)
 	v, err := f.UpdateEmisor(ctx, actor, "EKU9003173C9", in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v.Version != 2 || v.Nombre != "ESCUELA KEMPER" || *v.RegimenFiscal != "626" || v.Series.Pago != nil ||
-		*v.Series.Egreso != "NC" || *v.Series.Ingreso != "FA" || v.Active || v.CodigoPostal != "50130" {
+		*v.Series.Egreso != "NC" || *v.Series.TrasladoCartaPorte != "T" || *v.Series.Ingreso != "FA" || v.Active || v.CodigoPostal != "50130" {
 		t.Errorf("%+v", v.Emisor)
 	}
 	rec := f.audit.Last()

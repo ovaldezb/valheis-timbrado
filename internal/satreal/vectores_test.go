@@ -44,6 +44,7 @@ func TestVectoresContraCatalogosReales(t *testing.T) {
 	vectores := map[string]emisor.TipoDoc{
 		"ingreso_carta_porte.json": emisor.IngresoCartaPorte, "ingreso.json": emisor.Ingreso,
 		"pago.json": emisor.Pago, "egreso.json": emisor.Egreso, "nomina.json": emisor.Nomina,
+		"traslado_carta_porte.json": emisor.TrasladoCartaPorte,
 	}
 	for n, tipo := range vectores {
 		t.Run(n, func(t *testing.T) {

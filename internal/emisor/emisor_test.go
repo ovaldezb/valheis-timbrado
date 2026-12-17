@@ -18,7 +18,7 @@ func completo() Emisor {
 	return Emisor{
 		RFC: "EKU9003173C9", Active: true, RegimenFiscal: ptr("601"), CodigoPostal: "42501",
 		Series: Series{IngresoCartaPorte: ptr("CP"), Ingreso: ptr("FA"), Pago: ptr("RP"),
-			Egreso: ptr("NC"), Nomina: ptr("NO")},
+			Egreso: ptr("NC"), Nomina: ptr("NO"), TrasladoCartaPorte: ptr("T")},
 		RegistroPatronal: ptr("B5510768108"),
 		Certificados:     []Certificado{cert(now.AddDate(-1, 0, 0), now.AddDate(3, 0, 0))},
 	}

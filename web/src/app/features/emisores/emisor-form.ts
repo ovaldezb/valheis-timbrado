@@ -24,7 +24,14 @@ export function emptyEmisor(): EmisorModel {
     regimen_fiscal: '',
     codigo_postal: '',
     registro_patronal: '',
-    series: { ingreso_carta_porte: '', ingreso: '', pago: '', egreso: '', nomina: '' },
+    series: {
+      ingreso_carta_porte: '',
+      traslado_carta_porte: '',
+      ingreso: '',
+      pago: '',
+      egreso: '',
+      nomina: '',
+    },
     active: true,
   };
 }

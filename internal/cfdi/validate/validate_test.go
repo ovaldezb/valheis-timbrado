@@ -32,7 +32,7 @@ func vector(t *testing.T, nombre string) *cfdi.Comprobante {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nombre == nom {
+	if nombre == nom || nombre == tra {
 		// En el servicio, Completar pone los datos del emisor antes de validar.
 		c.Completar(cfdi.Datos{Serie: "N", Folio: 1, Rfc: "EKU9003173C9", Nombre: "ESCUELA KEMPER URGATE",
 			RegimenFiscal: "601", LugarExpedicion: "42501", RegistroPatronal: "B5510768108"})
@@ -41,11 +41,12 @@ func vector(t *testing.T, nombre string) *cfdi.Comprobante {
 }
 
 var tipoVector = map[string]emisor.TipoDoc{
-	"ingreso_carta_porte.json": emisor.IngresoCartaPorte,
-	"ingreso.json":             emisor.Ingreso,
-	"pago.json":                emisor.Pago,
-	"egreso.json":              emisor.Egreso,
-	"nomina.json":              emisor.Nomina,
+	"ingreso_carta_porte.json":  emisor.IngresoCartaPorte,
+	"ingreso.json":              emisor.Ingreso,
+	"pago.json":                 emisor.Pago,
+	"egreso.json":               emisor.Egreso,
+	"nomina.json":               emisor.Nomina,
+	"traslado_carta_porte.json": emisor.TrasladoCartaPorte,
 }
 
 func TestVectoresValidos(t *testing.T) {
@@ -96,6 +97,7 @@ const (
 	pag = "pago.json"
 	egr = "egreso.json"
 	nom = "nomina.json"
+	tra = "traslado_carta_porte.json"
 )
 
 func concepto(c *cfdi.Comprobante) *cfdi.Concepto { return &c.Conceptos.Concepto[0] }

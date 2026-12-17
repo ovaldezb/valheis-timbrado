@@ -12,7 +12,7 @@ Base `valheis_timbrado_<stage>`. Fechas en UTC. Todos los documentos editables l
 | `nombre` | string | 1–254 caracteres, sin régimen societario (el operador lo captura así) |
 | `regimen_fiscal` | string \| null | clave de `c_RegimenFiscal` que aplique a `persona` |
 | `codigo_postal` | string | 5 dígitos, existe en `c_CodigoPostal` |
-| `series` | objeto | `ingreso_carta_porte`, `ingreso`, `pago`, `egreso`, `nomina`: string 1–25 `[A-Za-z0-9]` o null |
+| `series` | objeto | `ingreso_carta_porte`, `traslado_carta_porte`, `ingreso`, `pago`, `egreso`, `nomina`: string 1–25 `[A-Za-z0-9]` o null |
 | `registro_patronal` | string \| null | 1–20 caracteres; necesario para `nomina` |
 | `active` | bool | `false` impide timbrar con el emisor |
 | `certificados` | array | `{numero, valido_desde, valido_hasta, cargado_at}`; nunca la llave |
@@ -24,6 +24,7 @@ Base `valheis_timbrado_<stage>`. Fechas en UTC. Todos los documentos editables l
 |---|---|
 | todos | `active`, `regimen_fiscal`, `codigo_postal`, un certificado vigente |
 | `ingreso_carta_porte` | `series.ingreso_carta_porte` |
+| `traslado_carta_porte` | `series.traslado_carta_porte` (spec 014) |
 | `ingreso` | `series.ingreso` |
 | `pago` | `series.pago` |
 | `egreso` | `series.egreso` |

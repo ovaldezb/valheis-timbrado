@@ -145,7 +145,7 @@ func TestNormalizar(t *testing.T) {
 // después de un cambio intencional: go test ./internal/cfdi -run TestXMLReferencia -update
 // y revisar el diff contra el Anexo 20.
 func TestXMLReferencia(t *testing.T) {
-	for _, n := range []string{"ingreso_carta_porte", "ingreso", "pago", "egreso", "nomina"} {
+	for _, n := range []string{"ingreso_carta_porte", "ingreso", "pago", "egreso", "nomina", "traslado_carta_porte"} {
 		t.Run(n, func(t *testing.T) {
 			c := decodificar(t, n+".json")
 			c.Completar(datosPrueba)

@@ -485,7 +485,7 @@ campos del template.
 ### Fuera de alcance (esta versión)
 
 - Cancelación de CFDI y consulta de su estatus ante el SAT.
-- CFDI de traslado con Carta Porte, retenciones e información de pagos, nómina u otros
+- CFDI de traslado con Carta Porte (agregado en la spec 014), retenciones e información de pagos, nómina u otros
   complementos.
 - Envío de comprobantes por correo electrónico al receptor.
 - Portal web o interfaz gráfica.

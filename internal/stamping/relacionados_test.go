@@ -77,3 +77,50 @@ func TestRelacionadosPropios(t *testing.T) {
 	_, err = e.svc.Timbrar(ctx, e.entrada(t, emisor.Pago, "pago.json", "p-3"))
 	tipoErr(t, err, apperr.Unavailable, "")
 }
+
+// Un traslado solo se relaciona con CFDI propios del tipo que pide la guía del Anexo 20. El receptor
+// no se compara: el de la factura es el cliente y el del traslado es el propio emisor.
+func TestRelacionadosTraslado(t *testing.T) {
+	ctx := context.Background()
+	e := nuevo(t)
+	factura, err := e.svc.Timbrar(ctx, e.entrada(t, emisor.Ingreso, "ingreso.json", "f-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	traslado := func(llave, tipoRelacion, uuid string) Entrada {
+		in := e.entrada(t, emisor.TrasladoCartaPorte, "traslado_carta_porte.json", llave)
+		in.Body = bytes.Replace(in.Body, []byte(`    "Receptor": {`), []byte(`"CfdiRelacionados": [{"@TipoRelacion": "`+
+			tipoRelacion+`", "CfdiRelacionado": [{"@UUID": "`+uuid+`"}]}], "Receptor": {`), 1)
+		return in
+	}
+	const path = "CfdiRelacionados[0].CfdiRelacionado[0].@UUID"
+
+	previo, err := e.svc.Timbrar(ctx, traslado("t-1", "05", factura.UUID))
+	if err != nil {
+		t.Fatalf("%+v", apperr.As(err))
+	}
+	if r := e.mem.Comprobantes.M[previo.UUID].Relacionados; len(r) != 1 || r[0].TipoRelacion != "05" {
+		t.Fatalf("relacionados = %+v", r)
+	}
+	if _, err := e.svc.Timbrar(ctx, traslado("t-2", "04", previo.UUID)); err != nil {
+		t.Fatalf("%+v", apperr.As(err))
+	}
+	_, err = e.svc.Timbrar(ctx, traslado("t-3", "05", previo.UUID))
+	campo(t, err, path, "ingreso o egreso")
+	_, err = e.svc.Timbrar(ctx, traslado("t-4", "04", factura.UUID))
+	campo(t, err, path, "otro traslado")
+
+	comp := e.mem.Comprobantes.M[factura.UUID]
+	comp.RFC = "OTRO"
+	e.mem.Comprobantes.M[factura.UUID] = comp
+	_, err = e.svc.Timbrar(ctx, traslado("t-5", "05", factura.UUID))
+	campo(t, err, path, "otro emisor")
+
+	// Un UUID de otro PAC no se valida; una falla de lectura es 503.
+	if _, err := e.svc.Timbrar(ctx, traslado("t-6", "05", uuidVector)); err != nil {
+		t.Fatalf("%+v", apperr.As(err))
+	}
+	e.mem.Comprobantes.FailLeer = errors.New("mongo")
+	_, err = e.svc.Timbrar(ctx, traslado("t-7", "05", factura.UUID))
+	tipoErr(t, err, apperr.Unavailable, "")
+}

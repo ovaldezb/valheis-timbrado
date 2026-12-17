@@ -242,6 +242,8 @@ func (r *run) mercancia(q string, x *cfdi.Mercancia, internacional, entrada bool
 		r.claveReq(at(q+".DocumentacionAduanera", i)+".@TipoDocumento", catalog.DocumentoAduanero, d.TipoDocumento)
 	}
 
+	r.guias(q, x.GuiasIdentificacion)
+
 	// Material peligroso según c_ClaveProdServCP.
 	peligrosa := x.MaterialPeligroso == "Sí"
 	if x.MaterialPeligroso != "" && x.MaterialPeligroso != "Sí" && x.MaterialPeligroso != "No" {

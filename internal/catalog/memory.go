@@ -88,7 +88,7 @@ func Timbrado() *Memory {
 		return Entry{Clave: c, Attrs: map[string]string{"fisica": fisica, "moral": moral, "regimen_receptor": regimenes}}
 	}
 	m.Add(CodigoPostal, Entry{Clave: "64000"}, Entry{Clave: "86991"})
-	m.Add(ClaveProdServ, Entry{Clave: "78101802"})
+	m.Add(ClaveProdServ, Entry{Clave: "78101802"}, Entry{Clave: "24112700"}, Entry{Clave: "24131510"})
 	m.Add(ClaveUnidad, Entry{Clave: "XBX"}, Entry{Clave: "KGM"})
 	m.Add(Moneda, moneda("MXN", "2"), moneda("USD", "2"), moneda("XXX", "0"), moneda("JPY", "0"))
 	m.Add(FormaPago, Entry{Clave: "01"}, Entry{Clave: "03"}, Entry{Clave: "99"})
@@ -100,7 +100,7 @@ func Timbrado() *Memory {
 		uso("S01", "Sí", "Sí", ""),
 	)
 	m.Add(Exportacion, Entry{Clave: "01"}, Entry{Clave: "02"})
-	m.Add(TipoRelacion, Entry{Clave: "01"}, Entry{Clave: "03"}, Entry{Clave: "04"}, Entry{Clave: "07"})
+	m.Add(TipoRelacion, Entry{Clave: "01"}, Entry{Clave: "03"}, Entry{Clave: "04"}, Entry{Clave: "05"}, Entry{Clave: "06"}, Entry{Clave: "07"})
 	m.Add(Periodicidad, Entry{Clave: "01"}, Entry{Clave: "04"})
 	m.Add(Meses, Entry{Clave: "01"}, Entry{Clave: "12"})
 	m.Add(Pais, Entry{Clave: "MEX"}, Entry{Clave: "USA"})
@@ -111,6 +111,7 @@ func Timbrado() *Memory {
 	m.Add(ClaveUnidadPeso, Entry{Clave: "KGM"})
 	m.Add(ClaveProdServCP,
 		Entry{Clave: "24112700", Attrs: map[string]string{"material_peligroso": "0,1"}},
+		Entry{Clave: "24131510", Attrs: map[string]string{"material_peligroso": "0,1"}},
 		Entry{Clave: "12352104", Attrs: map[string]string{"material_peligroso": "1"}},
 		Entry{Clave: "50202201", Attrs: map[string]string{"material_peligroso": "0"}},
 	)

@@ -1,6 +1,11 @@
 <!--
 Sync Impact Report
-- Cambio de versión: 3.0.0 → 3.1.0 (MINOR: roles y permisos en la administración, spec 013)
+- Cambio de versión: 3.1.0 → 3.2.0 (MINOR: CFDI de traslado con Carta Porte 3.1, spec 014)
+- Motivo: los emisores que mueven su propia mercancía necesitan ampararla con un CFDI tipo T
+- Principios modificados: I (tipos de comprobante soportados)
+- Plantillas dependientes: leen la constitución en tiempo de ejecución; no se modificaron
+
+Enmienda anterior (3.0.0 → 3.1.0, 2026-12-13; MINOR: roles y permisos en la administración, spec 013)
 - Motivo: los clientes entran al mismo portal que la plataforma y cada quien debe ver solo lo suyo
 - Principios modificados: V (rol y alcance de cada persona; la consola además del operador; las cuentas
   de personas en la colección `usuarios`)
@@ -54,9 +59,9 @@ y el PDF en S3, y deja de generarse la representación impresa)
 
 - Todo comprobante emitido DEBE cumplir el Anexo 20 vigente (CFDI 4.0), sus guías de llenado y
   los complementos soportados: Carta Porte 3.1, Recepción de Pagos 2.0 y Nómina 1.2.
-- Tipos de comprobante soportados: Ingreso con Carta Porte 3.1, Pago (REP), Egreso (nota de
-  crédito relacionada por UUID), Ingreso sin complemento y Nómina (recibo de nómina con complemento
-  Nómina 1.2). Cualquier tipo adicional requiere una enmienda o una especificación aprobada.
+- Tipos de comprobante soportados: Ingreso con Carta Porte 3.1, Traslado con Carta Porte
+  3.1 (mercancía propia con medios propios), Pago (REP), Egreso (nota de crédito relacionada por
+  UUID), Ingreso sin complemento y Nómina (recibo de nómina con complemento Nómina 1.2). Cualquier tipo adicional requiere una enmienda o una especificación aprobada.
 - El backend DEBE validar estructura, catálogos SAT, reglas condicionales y cuadre de importes
   ANTES de enviar al PAC. Un error detectable localmente nunca debe consumir un timbre.
 - El backend DEBE recalcular importes, impuestos por concepto, totales del comprobante y totales
@@ -342,4 +347,4 @@ paga. Las interfaces permiten probar cada regla sin AWS ni el PAC.
 - **Cumplimiento**: toda revisión de código verifica estos principios. Los cambios normativos del
   SAT (nuevas versiones de Anexo 20 o de complementos) disparan una revisión de esta constitución.
 
-**Version**: 3.1.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-13
+**Version**: 3.2.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-17

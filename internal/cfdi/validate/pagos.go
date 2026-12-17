@@ -15,21 +15,7 @@ var reParcialidad = regexp.MustCompile(`^[1-9][0-9]{0,2}$`)
 
 // encabezadoPago: en el REP el comprobante va en cero, moneda XXX y sin forma ni método de pago.
 func (r *run) encabezadoPago(c *cfdi.Comprobante) {
-	r.igual("@SubTotal", c.SubTotal, "0")
-	r.igual("@Total", c.Total, "0")
-	r.igual("@Moneda", c.Moneda, "XXX")
-	for _, f := range [][2]string{
-		{"@FormaPago", c.FormaPago}, {"@MetodoPago", c.MetodoPago}, {"@CondicionesDePago", c.CondicionesDePago},
-		{"@Descuento", c.Descuento}, {"@TipoCambio", c.TipoCambio},
-	} {
-		r.ausente(f[0], f[1], "comprobante de pago")
-	}
-	if c.Impuestos != nil {
-		r.add("Impuestos", "no debe registrarse en el comprobante de pago", "")
-	}
-	if c.Receptor != nil {
-		r.igual("Receptor.@UsoCFDI", c.Receptor.UsoCFDI, "CP01")
-	}
+	r.sinImportes(c, "comprobante de pago", "CP01")
 }
 
 // conceptosPago: un solo concepto con los valores fijos del Anexo 20 para el REP.

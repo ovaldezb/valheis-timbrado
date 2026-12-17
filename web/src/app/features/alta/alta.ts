@@ -31,7 +31,14 @@ import {
   type ClavePaso,
 } from './alta-pasos';
 
-const SIN_FOLIOS = { ingreso_carta_porte: '', ingreso: '', pago: '', egreso: '', nomina: '' };
+const SIN_FOLIOS = {
+  ingreso_carta_porte: '',
+  traslado_carta_porte: '',
+  ingreso: '',
+  pago: '',
+  egreso: '',
+  nomina: '',
+};
 
 /**
  * Alta guiada: cliente, RFC, series, certificado, token y acceso (spec 013). Cada paso se guarda en la
